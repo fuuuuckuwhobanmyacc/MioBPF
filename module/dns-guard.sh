@@ -35,6 +35,9 @@ read_conf() {
       block_dns53) [ "$v" = "true" ] && CONF_DNS53=1 ;;
     esac
   done < "$CONF"
+  # Last config line may leave a failed `[ ... ] && ...` test as the loop's
+  # exit status; always report success once the file was read.
+  return 0
 }
 
 del_rule_set() { # $1=tool $2=iface $3=proto $4=port

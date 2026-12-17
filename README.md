@@ -6,18 +6,19 @@
 
 | 路径 | 说明 |
 |---|---|
-| `dist/MioBPF-v1.0.0.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集、可选 WebUI |
+| `dist/MioBPF-v1.0.1.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集、可选 WebUI（v1.0.1：真机测试修复 DNS 守卫配置解析） |
 | `module/` | 模块源目录（`module.prop`、`defaults/`、`webroot/`、`bin/mihomo`） |
 | `mihomoctl/` | Go 控制 CLI 源码（`gopkg.in/yaml.v3` Node API、单元测试） |
 | `tests/integration.sh` + `tests/http_server.py` | 主机侧端到端集成测试（使用同提交真实 mihomo 做 `-t` 校验） |
 | `build.sh` | 构建 `mihomoctl`（linux/arm64）、组装模块、自动生成 `versionCode` 并打包 zip |
+| `docs/real-device-test-2026-12-18.md` | 真机（vivo V2217A / Android 16 / KernelSU，内核 5.10 GKI）实测报告：通过项、发现并修复的问题、未覆盖项 |
 | `build/host/mihomoctl(.exe)`、`build/mihomoctl-arm64` | 本机构建产物（模块包内已含 arm64 CLI） |
 
 关键哈希（本次构建）：
 
-- `dist/MioBPF-v1.0.0.zip`：`872b1666f71a3f55746753a42706fc24e969b35dd6f8e65945cf90e21c48c238`
+- `dist/MioBPF-v1.0.1.zip`：`b71a289c951ad8e42aa5fbe215e2891855aac9fb1f57d3f130a53fbfd7ef6d9c`（27,265,709 字节）
 - `module/bin/mihomo`（固定核心）：`d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`
-- `build/mihomoctl-arm64`：`bf7d15a3e18b24c4924a339d32ad054b0aaf294c52fa913890ed120513b53238`
+- `build/mihomoctl-arm64`：`3ba0b6b60e3e838892dd143c8f5d663b72a3634187c5cc5c6d1da3debdaa8bf4`
 - 离线规则：`cn_ip.mrs` `aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7`；`cn_domain.mrs` `0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6`
 
 ---
@@ -133,7 +134,7 @@ listeners:
 ### 刷入
 
 1. 确认设备 arm64-v8a 且已 Root（Magisk / KernelSU / APatch）。
-2. 刷入 `dist/MioBPF-v1.0.0.zip` 并重启。
+2. 刷入 `dist/MioBPF-v1.0.1.zip` 并重启。
 3. 查看 `/data/adb/mihomo-ebpf/data/logs/service.log` 与 `mihomo.log`。
 4. **Android 设置 → 网络 → 私人 DNS（Private DNS）设为“关闭”**（不要选“自动”，否则 DoT 853 会绕过 53 端口劫持）。
 5. CLI 入口：`/data/adb/modules/mihomo-ebpf/bin/mihomoctl`（建议 `alias mihomoctl=/data/adb/modules/mihomo-ebpf/bin/mihomoctl`；以下命令均在 root shell 执行）。
@@ -231,7 +232,7 @@ block_dns53=false   # 可选：阻断上游接口 53（可能影响 bypass 应�
 ## 构建与测试
 
 ```bash
-bash build.sh            # 构建 linux/arm64 CLI、组装 build/module、生成 dist/MioBPF-v1.0.0.zip
+bash build.sh            # 构建 linux/arm64 CLI、组装 build/module、生成 dist/MioBPF-v1.0.1.zip
 ```
 
 - 构建环境：Go 1.22+（本次使用 Go 1.27.0，纯 Go、`CGO_ENABLED=0`）。`build.sh` 会优先使用 `GO_BIN`、PATH 中的 `go`，或 `D:/AgentTools/_toolchain` 下的工具链；`versionCode` 由构建自动生成为 `YYYYMMDD`，`version` 手动维护。
@@ -258,6 +259,20 @@ bash tests/integration.sh
 | 分应用多用户 | `app-policy.conf` 按 `<user-id>:<package> <mode>` 保存；解析 `userId*100000+appId`，支持 user 10 等多用户 |
 | 诚实状态 | `probe` 未探测到一律 `unknown`；`shared` 无下游报 `pending`；运行态获取失败记录 `api_error` 而非伪造正常 |
 | 离线启动 | 模块内置双栈 `cn_ip.mrs` 与 `cn_domain.mrs`，默认关闭 `prefer-asn`/`uselightgbm`/`collectdata` |
+
+## 真机测试结果（2026-12-18，v1.0.1）
+
+已在 vivo V2217A（Android 16 / SDK 36 / 内核 5.10.246 GKI / arm64-v8a / KernelSU / SELinux Enforcing）上完成真机测试，详见 `docs/real-device-test-2026-12-18.md`。摘要：
+
+- **安装/升级/启动**：`customize.sh` 识别 KernelSU；覆盖升级 v1.0.0→v1.0.1 后配置、订阅、规则 SHA-256 完全一致；`ksud module install` 正式安装并重启生效；连续重启未卡开机，`service.sh` 由 KernelSU 自动拉起核心（`u:r:ksu:s0`），核心被 `kill -9` 后巡检约 5 秒自动重启恢复。
+- **eBPF 与流量**：`/ebpf` 显示 `mode=local`、`local_data_plane=cgroup`，6 个 cgroup 程序已挂载；fake-ip（`www.google.com → 198.18.0.7`）与 UDP 接管（NTP）生效；`su -c curl` 经透明代理出站成功（`www.google.com` 204、`api.country.is` 显示节点国家 JP/SG、wikipedia 经英国节点 200），CN IP 在 eBPF 层旁路直连。
+- **订阅/规则/分应用/预选**：真实 25 节点 Clash 订阅导入（自定义 Header、脱敏、热重载）、节点测速 433ms、Smart 自动选路、订阅更新失效节点回退、失败保留旧文件、disable/enable、规则热更新、`apps` 解析 `com.tencent.mm` UID 10375 并热重载、`preselect PROXY SMART` 重启后保持，全部通过。
+- **核心/诊断/内置脚本**：`core update`（同版 arm64 核心副本）备份并重启健康检查通过、`core rollback` 通过、非法核心拒绝；`diagnose` 40KB 诊断包确认无 secret / 订阅 URL / 节点 UUID / 域名；`uninstall.sh` 停服并清理 `/dev/mihomo-ebpf` 且保留 `/data/adb/mihomo-ebpf`。
+- **真机测试发现并修复的问题**：`module/dns-guard.sh` 的 `read_conf()` 在最后一行配置项测试为假（如 `block_dns53=false`）时返回非零，导致启用时误报“无配置文件”。v1.0.1 已修复，真机实测 `iptables`/`ip6tables` 在 `wlan0` 的 OUTPUT 添加 tcp/udp 853 REJECT，`disable` 后规则 0 残留。
+- **同机冲突提示**：NetProxy 等同样占用 `127.0.0.1:9090` 或使用 cgroup/TC 接管的模块不能与 MioBPF 同时运行；测试结束后已恢复设备原 NetProxy 运行、MioBPF 置 `disable` 保留数据。
+- **尚未在真机覆盖**：热点/USB 共享（shared/hybrid 实际热点）、VoLTE/VoNR/IMS 真实通话、不同版本 arm64 核心更新、`bpftool` 级别残留列举（设备无 bpftool）。
+
+---
 
 ## 需在真机完成的最终验收（主机无法替代）
 
