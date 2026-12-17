@@ -1,0 +1,146 @@
+package com.miobpf.manager.core
+
+data class ServiceStatus(
+    val running: Boolean = false,
+    val reachable: Boolean = false,
+    val pid: Int = 0,
+    val controllerVersion: String = "",
+    val controller: String = "",
+    val ebpfMode: String = "",
+    val ebpfInbounds: Int = 0,
+    val startedAt: String = "",
+    val lastError: String = "",
+    val stoppedByUser: Boolean = false,
+    val sharedEnabled: Boolean = false,
+    val sharedState: String = "",
+) {
+    /** Whether the tile has a confirmed state (otherwise unavailable). */
+    val tileConfirmed: Boolean?
+        get() = when {
+            running && reachable -> true
+            !running && pid == 0 -> false
+            else -> null
+        }
+}
+
+data class UserInfo(
+    val upload: Long = 0,
+    val download: Long = 0,
+    val total: Long = 0,
+    val expire: Long = 0,
+) {
+    val used: Long get() = (upload + download).coerceAtLeast(0)
+}
+
+data class SubInfo(
+    val name: String,
+    val profileTitle: String = "",
+    val kind: String = "",
+    val enabled: Boolean = false,
+    val intervalHours: Int = 0,
+    val nodeCount: Int = 0,
+    val updatedAt: String = "",
+    val addedAt: String = "",
+    val lastStatus: String = "",
+    val lastError: String = "",
+    val sourceMasked: String = "",
+    val userInfo: UserInfo? = null,
+)
+
+data class CurrentSubscription(
+    val name: String,
+    val profileTitle: String = "",
+    val selection: String = "",
+    val nodeCount: Int = 0,
+    val updatedAt: String = "",
+    val userInfo: UserInfo? = null,
+    val used: Long = 0,
+    val total: Long = 0,
+    val remaining: Long? = null,
+    val expire: Long = 0,
+    val enabledCount: Int = 0,
+    val enabledNames: List<String> = emptyList(),
+)
+
+data class NodeInfo(
+    val name: String,
+    val type: String = "",
+    val provider: String = "",
+)
+
+data class GroupInfo(
+    val name: String,
+    val type: String = "",
+    val defaultSelected: String = "",
+    val hidden: Boolean = false,
+    val members: List<String> = emptyList(),
+)
+
+data class NodesData(
+    val groups: List<GroupInfo> = emptyList(),
+    val nodes: Map<String, NodeInfo> = emptyMap(),
+) {
+    fun group(name: String): GroupInfo? = groups.firstOrNull { it.name == name }
+}
+
+data class RuleFileInfo(
+    val name: String,
+    val path: String = "",
+    val sha256: String = "",
+    val size: Long = 0,
+    val valid: Boolean = false,
+    val url: String = "",
+)
+
+data class AppPolicyEntry(
+    val line: Int = 0,
+    val userId: Int = 0,
+    val packageName: String,
+    val mode: String, // proxy | bypass
+    val uids: List<Int> = emptyList(),
+    val resolved: Boolean = false,
+) {
+    val key: String get() = "$userId:$packageName"
+    val isProxy: Boolean get() = mode == "proxy"
+}
+
+data class AppsPolicy(
+    val mode: String = "blacklist",
+    val entries: List<AppPolicyEntry> = emptyList(),
+    val includeUid: List<Int> = emptyList(),
+    val excludeUid: List<Int> = emptyList(),
+    val unresolved: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
+)
+
+data class CoreStatus(
+    val path: String = "",
+    val sha256: String = "",
+    val version: String = "",
+    val pinnedVersion: String = "",
+    val pinnedSha256: String = "",
+    val matchesPin: Boolean = false,
+    val backupPresent: Boolean = false,
+    val running: Boolean = false,
+) {
+    val shortSha: String get() = if (sha256.length >= 12) sha256.take(12) else sha256
+}
+
+data class ProbeItem(
+    val key: String,
+    val label: String,
+    val status: String,
+    val value: String,
+    val detail: String = "",
+)
+
+data class DiagnosticResult(
+    val bundlePath: String,
+    val bytes: Long,
+    val files: Int,
+)
+
+data class DelayOutcome(
+    val delays: Map<String, Long> = emptyMap(),
+    val errors: List<String> = emptyList(),
+)

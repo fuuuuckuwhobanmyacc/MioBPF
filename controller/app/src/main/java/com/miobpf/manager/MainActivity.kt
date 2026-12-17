@@ -1,0 +1,294 @@
+package com.miobpf.manager
+
+import android.app.StatusBarManager
+import android.graphics.drawable.Icon
+import android.content.ComponentName
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.miobpf.manager.feature.dashboard.DashboardScreen
+import com.miobpf.manager.feature.nodes.NodesScreen
+import com.miobpf.manager.feature.settings.AppsScreen
+import com.miobpf.manager.feature.settings.CoreScreen
+import com.miobpf.manager.feature.settings.LogsScreen
+import com.miobpf.manager.feature.settings.ProbeScreen
+import com.miobpf.manager.feature.settings.RulesScreen
+import com.miobpf.manager.feature.settings.SettingsScreen
+import com.miobpf.manager.feature.subscriptions.SubscriptionsScreen
+import com.miobpf.manager.navigation.MainBottomBar
+import com.miobpf.manager.navigation.MainTab
+import com.miobpf.manager.service.MioBpfTileService
+import com.miobpf.manager.ui.component.rememberBlurBackdrop
+import com.miobpf.manager.ui.theme.MioBpfTheme
+import com.miobpf.manager.ui.theme.THEME_SYSTEM
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SnackbarHost
+import top.yukonga.miuix.kmp.basic.SnackbarHostState
+
+/** Secondary pages pushed above the four-tab pager. */
+sealed interface Route {
+    data object Main : Route
+    data object Apps : Route
+    data object Rules : Route
+    data object Probe : Route
+    data object Core : Route
+    data object Logs : Route
+}
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_MioBpf)
+        super.onCreate(savedInstanceState)
+
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+
+        setContent {
+            var themeMode by remember {
+                mutableStateOf(Graph.prefs.getString("theme_mode", THEME_SYSTEM) ?: THEME_SYSTEM)
+            }
+            MioBpfTheme(darkMode = themeMode) {
+                val darkNow = when (themeMode) {
+                    "dark" -> true
+                    "light" -> false
+                    else -> androidx.compose.foundation.isSystemInDarkTheme()
+                }
+                val composeView = LocalView.current
+                SideEffect {
+                    WindowCompat.getInsetsController(window, composeView).apply {
+                        isAppearanceLightStatusBars = !darkNow
+                        isAppearanceLightNavigationBars = !darkNow
+                    }
+                }
+                val viewModel: AppViewModel = viewModel()
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                val snackbarHostState = remember { SnackbarHostState() }
+
+                LaunchedEffect(state.noticeId) {
+                    state.notice?.let {
+                        snackbarHostState.showSnackbar(message = it)
+                        viewModel.consumeNotice()
+                    }
+                }
+
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_RESUME -> {
+                                viewModel.startPolling()
+                                viewModel.refresh()
+                            }
+                            Lifecycle.Event.ON_PAUSE -> viewModel.stopPolling()
+                            else -> {}
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                        viewModel.stopPolling()
+                    }
+                }
+
+                var stack by remember { mutableStateOf(listOf<Route>(Route.Main)) }
+                var mainTab by rememberSaveable { mutableStateOf(0) }
+                var bottomBarHeight by remember { mutableStateOf(0.dp) }
+                val push: (Route) -> Unit = { route -> stack = stack + route }
+                val pop: () -> Unit = { if (stack.size > 1) stack = stack.dropLast(1) }
+                BackHandler(enabled = stack.size > 1) { pop() }
+
+                Scaffold(
+                    snackbarHost = {
+                        SnackbarHost(
+                            state = snackbarHostState,
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .padding(bottom = if (stack.last() == Route.Main) bottomBarHeight else 0.dp, top = 8.dp),
+                        )
+                    },
+                    contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
+                ) { innerPadding ->
+                    Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                        when (stack.last()) {
+                            Route.Main -> MainPager(
+                                state = state,
+                                viewModel = viewModel,
+                                initialTab = mainTab,
+                                onTabChanged = { mainTab = it },
+                                themeMode = themeMode,
+                                onThemeChange = { themeMode = it },
+                                onRequestAddTile = { requestAddTile() },
+                                onOpenApps = { push(Route.Apps) },
+                                onOpenRules = { push(Route.Rules) },
+                                onOpenProbe = { push(Route.Probe) },
+                                onOpenCore = { push(Route.Core) },
+                                onOpenLogs = { push(Route.Logs) },
+                                onBottomBarHeight = { bottomBarHeight = it },
+                            )
+                            Route.Apps -> AppsScreen(state = state, viewModel = viewModel, onBack = pop)
+                            Route.Rules -> RulesScreen(state = state, viewModel = viewModel, onBack = pop)
+                            Route.Probe -> ProbeScreen(state = state, viewModel = viewModel, onBack = pop)
+                            Route.Core -> CoreScreen(state = state, viewModel = viewModel, onBack = pop)
+                            Route.Logs -> LogsScreen(state = state, viewModel = viewModel, onBack = pop)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun requestAddTile() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                val sbm = getSystemService(StatusBarManager::class.java)
+                val component = ComponentName(this, MioBpfTileService::class.java)
+                sbm.requestAddTileService(
+                    component,
+                    getString(R.string.tile_label),
+                    Icon.createWithResource(this, R.drawable.ic_qs_inactive),
+                    mainExecutor,
+                ) { result ->
+                    val msg = when (result) {
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> getString(R.string.tile_added)
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> getString(R.string.tile_already_added)
+                        else -> getString(R.string.tile_add_failed)
+                    }
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                }
+            }.onFailure {
+                Toast.makeText(this, R.string.tile_add_failed, Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(this, R.string.settings_tile_hint, Toast.LENGTH_LONG).show()
+        }
+    }
+
+}
+
+@Composable
+private fun MainPager(
+    state: UiState,
+    viewModel: AppViewModel,
+    initialTab: Int,
+    onTabChanged: (Int) -> Unit,
+    themeMode: String,
+    onThemeChange: (String) -> Unit,
+    onRequestAddTile: () -> Unit,
+    onOpenApps: () -> Unit,
+    onOpenRules: () -> Unit,
+    onOpenProbe: () -> Unit,
+    onOpenCore: () -> Unit,
+    onOpenLogs: () -> Unit,
+    onBottomBarHeight: (androidx.compose.ui.unit.Dp) -> Unit = {},
+) {
+    val pagerState = rememberPagerState(
+        initialPage = initialTab.coerceIn(0, MainTab.entries.lastIndex),
+        pageCount = { MainTab.entries.size },
+    )
+    val backdrop = rememberBlurBackdrop()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(pagerState.currentPage) {
+        onTabChanged(pagerState.currentPage)
+        when (MainTab.entries[pagerState.currentPage]) {
+            MainTab.Dashboard -> viewModel.refresh(true)
+            MainTab.Proxies -> viewModel.loadNodes()
+            MainTab.Subscriptions -> viewModel.loadSubscriptions()
+            MainTab.Settings -> {}
+        }
+    }
+
+    Scaffold(
+        bottomBar = {
+            MainBottomBar(
+                selectedIndex = pagerState.currentPage,
+                onSelect = { index ->
+                    scope.launch { pagerState.animateScrollToPage(index) }
+                },
+                blurBackdrop = backdrop,
+            )
+        },
+        contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
+    ) { innerPadding ->
+        LaunchedEffect(innerPadding) {
+            onBottomBarHeight(innerPadding.calculateBottomPadding())
+        }
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding()),
+        ) { page ->
+            when (MainTab.entries[page]) {
+                MainTab.Dashboard -> DashboardScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    blurBackdrop = backdrop,
+                    onOpenNodes = { scope.launch { pagerState.animateScrollToPage(1) } },
+                    onOpenSubscriptions = { scope.launch { pagerState.animateScrollToPage(2) } },
+                )
+                MainTab.Proxies -> NodesScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    blurBackdrop = backdrop,
+                )
+                MainTab.Subscriptions -> SubscriptionsScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    blurBackdrop = backdrop,
+                )
+                MainTab.Settings -> SettingsScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    blurBackdrop = backdrop,
+                    themeMode = themeMode,
+                    onThemeChange = onThemeChange,
+                    onRequestAddTile = onRequestAddTile,
+                    onOpenApps = onOpenApps,
+                    onOpenRules = onOpenRules,
+                    onOpenProbe = onOpenProbe,
+                    onOpenCore = onOpenCore,
+                    onOpenLogs = onOpenLogs,
+                )
+            }
+        }
+    }
+}

@@ -3,3 +3,10 @@ build/
 .workbuddy/
 *.log
 __pycache__/
+
+# Controller Gradle outputs / local config
+controller/.gradle/
+controller/.kotlin/
+controller/local.properties
+controller/**/build/
+controller/build/

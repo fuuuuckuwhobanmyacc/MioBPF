@@ -1,0 +1,100 @@
+package com.miobpf.manager.core
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * Minimal client for the mihomo external controller on 127.0.0.1:9090.
+ * The bearer secret is read from config/base.yaml via root once and cached.
+ */
+object MihomoApi {
+    private const val BASE = "http://127.0.0.1:9090"
+    private val secretRe = Regex("""(?m)^secret:\s*"?([^"\s#]+)"?""")
+
+    @Volatile
+    private var secretCache: String? = null
+
+    suspend fun secret(force: Boolean = false): String? {
+        if (!force) secretCache?.let { return it }
+        val res = RootShell.raw("cat ${RootShell.quote(RootShell.DATA_DIR + "/config/base.yaml")}", 15)
+        val m = secretRe.find(res.stdout) ?: return null
+        val v = m.groupValues[1].trim()
+        if (v.isNotEmpty()) secretCache = v
+        return v.ifEmpty { null }
+    }
+
+    private suspend fun request(method: String, path: String, body: String? = null, timeoutMs: Int = 5000): Pair<Int, String>? =
+        withContext(Dispatchers.IO) {
+            var conn: HttpURLConnection? = null
+            try {
+                val sec = secret() ?: return@withContext null
+                conn = (URL(BASE + path).openConnection() as HttpURLConnection).apply {
+                    requestMethod = method
+                    connectTimeout = timeoutMs
+                    readTimeout = timeoutMs
+                    setRequestProperty("Authorization", "Bearer $sec")
+                    if (body != null) {
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                    }
+                }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+                code to text
+            } catch (_: Throwable) {
+                null
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
+    suspend fun getJson(path: String): JSONObject? {
+        val (code, text) = request("GET", path) ?: return null
+        if (code !in 200..299) return null
+        return runCatching { JSONObject(text) }.getOrNull()
+    }
+
+    suspend fun proxyNow(group: String): String? {
+        val obj = getJson("/proxies/" + enc(group)) ?: return null
+        return obj.optString("now", "").takeIf { it.isNotBlank() }
+    }
+
+    private fun isSmartPlaceholder(s: String): Boolean =
+        s.equals("SMART", ignoreCase = true) || s.startsWith("Smart", ignoreCase = true) || s.contains("- Select", ignoreCase = true)
+
+    /**
+     * Live selected node for PROXY. The fork reports SMART as "Smart - Select"
+     * (a pseudo label), in which case SMART (auto) is returned.
+     */
+    suspend fun selectedNode(): String? {
+        val now = proxyNow("PROXY") ?: return null
+        if (!isSmartPlaceholder(now)) return now
+        val smart = proxyNow("SMART")
+        return if (!smart.isNullOrBlank() && !isSmartPlaceholder(smart)) smart else "SMART"
+    }
+
+    suspend fun switchProxy(group: String, node: String): Boolean {
+        val body = JSONObject().put("name", node).toString()
+        val res = request("PUT", "/proxies/" + enc(group), body) ?: return false
+        return res.first in 200..299
+    }
+
+    data class Traffic(val uploadTotal: Long, val downloadTotal: Long, val connections: Int)
+
+    suspend fun traffic(): Traffic? {
+        val obj = getJson("/connections") ?: return null
+        return Traffic(
+            uploadTotal = obj.optLong("uploadTotal", 0),
+            downloadTotal = obj.optLong("downloadTotal", 0),
+            connections = obj.optJSONArray("connections")?.length() ?: 0,
+        )
+    }
+
+    private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+}

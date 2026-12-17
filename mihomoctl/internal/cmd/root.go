@@ -61,6 +61,7 @@ Lifecycle & config:
   stop                          stop core gracefully
   restart                       stop then start
   status                        configured + effective status (shared without hotspot = pending)
+  mode [rule|global|direct]     show or change top-level mode in config/base.yaml (validates; hot reloads when running)
 
 Probe & diagnostics:
   probe                         read-only device capability probe (kernel/cgroup2/bpf/tc/SELinux/Private DNS/route)
@@ -73,7 +74,10 @@ Stopped-core node browsing:
 
 Subscriptions (local type:file providers):
   sub list
+  sub add [--url <url>] [--name <name>] [--interval hours] [--header 'Name: Value']...
+                                  add a subscription; omit/blank name (or use '-') to take the airport title
   sub add <name> <url|local-path> [--interval hours] [--header 'Name: Value']...
+  sub current [--node <name>]   currently used subscription with usage/expiry info (for dashboard)
   sub remove <name>
   sub enable <name> | sub disable <name>
   sub update <name|all>         fetch, validate, atomic replace; hot reload provider when running
@@ -140,6 +144,8 @@ func Run(args []string) int {
 		val, err = cmdRestart(rest)
 	case "status":
 		val, err = cmdStatus(rest)
+	case "mode":
+		val, err = cmdMode(rest)
 	case "probe":
 		val, err = cmdProbe(rest)
 	case "diagnose":

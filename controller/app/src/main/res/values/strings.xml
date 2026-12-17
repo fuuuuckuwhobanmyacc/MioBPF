@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MioBPF</string>
+    <string name="tile_label">MioBPF</string>
+
+    <!-- Navigation -->
+    <string name="nav_dashboard">仪表盘</string>
+    <string name="nav_proxies">节点</string>
+    <string name="nav_subscriptions">订阅</string>
+    <string name="nav_settings">设置</string>
+
+    <!-- Common -->
+    <string name="common_refresh">刷新</string>
+    <string name="common_cancel">取消</string>
+    <string name="common_confirm">确定</string>
+    <string name="common_save">保存</string>
+    <string name="common_delete">删除</string>
+    <string name="common_edit">编辑</string>
+    <string name="common_loading">加载中…</string>
+    <string name="common_none">无</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_title">仪表盘</string>
+    <string name="service_status">服务状态</string>
+    <string name="status_running">运行中</string>
+    <string name="status_stopped">已停止</string>
+    <string name="status_starting">正在启动…</string>
+    <string name="status_stopping">正在停止…</string>
+    <string name="status_unknown">状态未知</string>
+    <string name="dashboard_uptime">已运行</string>
+    <string name="cpu_usage">CPU 占用</string>
+    <string name="mem_usage">内存占用</string>
+    <string name="dashboard_lan_ip">内网 IP</string>
+    <string name="dashboard_total_traffic">累计流量</string>
+    <string name="dashboard_traffic">↑ %1$s · ↓ %2$s</string>
+    <string name="dashboard_outbound_mode">出站模式</string>
+    <string name="dashboard_current_node">当前节点</string>
+    <string name="mode_rule">规则</string>
+    <string name="mode_global">全局</string>
+    <string name="mode_direct">直连</string>
+    <string name="dashboard_sub_title">当前订阅</string>
+    <string name="sub_none">未添加订阅</string>
+    <string name="sub_no_usage">机场未提供用量信息，点击“更新订阅”获取</string>
+    <string name="sub_used_total">已用 %1$s / %2$s</string>
+    <string name="sub_used_only">已用 %1$s / 总量未知</string>
+    <string name="sub_expire">到期 %1$s（剩 %2$d 天）</string>
+    <string name="sub_expired">已过期 %1$d 天（%2$s）</string>
+    <string name="sub_no_expire">到期时间未提供</string>
+    <string name="sub_updated">更新于 %1$s</string>
+    <string name="sub_update_now">更新订阅</string>
+    <string name="sub_other_enabled">另有 %1$d 个启用订阅</string>
+    <string name="warn_no_root">未获得 Root 授权：请在 KernelSU / Magisk 中允许 MioBPF 使用 Root，然后下拉刷新</string>
+    <string name="warn_no_module">未找到 MioBPF 模块（/data/adb/modules/mihomo-ebpf），请先刷入模块</string>
+
+    <!-- Nodes -->
+    <string name="nodes_title">节点</string>
+    <string name="nodes_test_all">测速</string>
+    <string name="nodes_empty">暂无可用节点，请先在“订阅”页添加订阅</string>
+    <string name="nodes_preselect">点击节点立即切换并持久化</string>
+    <string name="nodes_smart_tip">SMART 自动选择最快节点，如需固定节点请在 PROXY 标签选择</string>
+    <string name="nodes_delay_testing">测速中…</string>
+    <string name="nodes_delay_timeout">超时</string>
+    <string name="node_smart_auto">SMART（自动选路）</string>
+    <string name="node_direct">直连</string>
+    <string name="node_none">未选择</string>
+    <string name="node_count">%1$d 节点</string>
+
+    <!-- Subscriptions -->
+    <string name="subs_title">订阅</string>
+    <string name="subs_add">添加订阅</string>
+    <string name="subs_update_all">更新全部</string>
+    <string name="subs_update">更新</string>
+    <string name="subs_enable">启用</string>
+    <string name="subs_disable">停用</string>
+    <string name="subs_in_use">使用中</string>
+    <string name="subs_disabled">已停用</string>
+    <string name="subs_empty">还没有订阅，点击右上角 + 添加</string>
+    <string name="subs_name">名称（可选）</string>
+    <string name="subs_name_hint">留空则使用机场名称：Profile-Title → 下载文件名 → 域名 → “订阅”</string>
+    <string name="subs_url">订阅链接</string>
+    <string name="subs_ua">User-Agent（可选，默认 clash.meta）</string>
+    <string name="subs_interval">更新间隔（小时，0 为不自动）</string>
+    <string name="subs_delete_title">删除订阅</string>
+    <string name="subs_delete_message">确定删除订阅“%1$s”吗？其节点将从代理组移除。</string>
+    <string name="subs_updated_at">更新于</string>
+    <string name="subs_last_error">最近错误</string>
+    <string name="subs_no_userinfo">机场未提供用量信息，点击“更新”获取</string>
+
+    <!-- Settings -->
+    <string name="settings_title">设置</string>
+    <string name="settings_section_proxy">代理</string>
+    <string name="settings_section_core">核心</string>
+    <string name="settings_section_general">通用</string>
+    <string name="settings_section_about">关于</string>
+    <string name="settings_apps">分应用代理</string>
+    <string name="settings_apps_summary">按应用设置接管 / 放行（黑名单 / 白名单）</string>
+    <string name="settings_rules">规则集</string>
+    <string name="settings_rules_summary">查看与更新离线 cn_ip / cn_domain 规则集</string>
+    <string name="settings_probe">运行环境探测</string>
+    <string name="settings_probe_summary">内核、cgroup2、BPF、TC、SELinux、私人 DNS、默认路由</string>
+    <string name="settings_core">核心管理</string>
+    <string name="settings_core_summary">查看版本与 SHA，支持更新与自动回滚</string>
+    <string name="settings_tile">状态栏磁贴</string>
+    <string name="settings_tile_summary">一键启停 MioBPF</string>
+    <string name="settings_tile_hint">请在系统快捷开关编辑界面中手动添加 MioBPF 磁贴（长按磁贴可打开本应用）</string>
+    <string name="settings_theme">主题</string>
+    <string name="settings_logs">日志</string>
+    <string name="settings_logs_summary">查看核心日志与服务日志</string>
+    <string name="settings_diagnose">生成诊断包</string>
+    <string name="settings_diagnose_summary">脱敏后分享给开发者</string>
+    <string name="settings_diagnose_ok">诊断包已生成</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="tile_added">磁贴已添加</string>
+    <string name="tile_already_added">磁贴已存在</string>
+    <string name="tile_add_failed">未添加磁贴，请在快捷开关中手动添加</string>
+
+    <!-- Apps -->
+    <string name="apps_title">分应用代理</string>
+    <string name="apps_mode_blacklist">黑名单模式：除“放行”应用外全部接管</string>
+    <string name="apps_mode_whitelist">白名单模式：仅“代理”应用被接管，其余直连</string>
+    <string name="apps_mode_unknown">未知模式</string>
+    <string name="apps_add">添加策略</string>
+    <string name="apps_empty">暂无策略条目</string>
+    <string name="apps_policy_bypass">放行</string>
+    <string name="apps_policy_proxy">代理</string>
+    <string name="apps_picked_title">选择应用</string>
+    <string name="apps_picked_search">搜索应用</string>
+    <string name="apps_unresolved">未解析的包</string>
+
+    <!-- Rules / Probe / Core / Logs -->
+    <string name="rules_title">规则集</string>
+    <string name="rules_update">更新</string>
+    <string name="rules_valid">有效</string>
+    <string name="rules_invalid">无效</string>
+    <string name="rules_empty">暂无规则集文件</string>
+    <string name="probe_title">运行环境</string>
+    <string name="core_title">核心管理</string>
+    <string name="core_state">运行状态</string>
+    <string name="core_running">运行中</string>
+    <string name="core_stopped">已停止</string>
+    <string name="core_version">核心版本</string>
+    <string name="core_sha">SHA-256</string>
+    <string name="core_backup">备份核心</string>
+    <string name="core_rollback">回滚到备份核心</string>
+    <string name="core_rollback_confirm">回滚会用 bin/mihomo.bak 替换当前核心并重启，继续吗？</string>
+    <string name="core_update_url">从 URL 更新核心</string>
+    <string name="core_update_confirm">将下载并校验 arm64 ELF、执行 -t 后替换并重启，失败自动回滚。</string>
+    <string name="logs_title">日志</string>
+    <string name="logs_service">服务日志</string>
+    <string name="logs_core">核心日志</string>
+    <string name="logs_empty">（暂无日志）</string>
+
+    <!-- About -->
+    <string name="about_desc">MioBPF 控制器 — 面向 mihomo eBPF 模块的图形化管理器</string>
+    <string name="app_version">控制器版本</string>
+    <string name="module_version">模块版本</string>
+</resources>

@@ -30,8 +30,6 @@ import (
 
 const DefaultUA = "clash.meta/1.19.0 mihomo/1.19.0"
 
-var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$`)
-
 type UserInfo struct {
 	Upload   int64 `json:"upload"`
 	Download int64 `json:"download"`
@@ -41,6 +39,7 @@ type UserInfo struct {
 
 type Sub struct {
 	Name          string            `json:"name"`
+	ProfileTitle  string            `json:"profile_title,omitempty"`
 	Source        string            `json:"source"`
 	Kind          string            `json:"kind"` // remote | local
 	IntervalHours int               `json:"interval_hours,omitempty"`
@@ -118,17 +117,12 @@ func ParseUserInfo(header string) *UserInfo {
 	return ui
 }
 
-func validateName(name string) error {
-	if !nameRe.MatchString(name) {
-		return errs.New(errs.CodeUsage, "invalid subscription name %q (allowed: letters, digits, _ . -, 1-48 chars)", name)
-	}
-	return nil
-}
-
 type fetched struct {
-	data    []byte
-	headers string
-	kind    string
+	data         []byte
+	headers      string
+	profileTitle string
+	disposition  string
+	kind         string
 }
 
 func isHTML(data []byte) bool {
@@ -195,6 +189,8 @@ func fetch(p paths.Paths, src string, headers map[string]string) (*fetched, erro
 			return nil, errs.Wrap(errs.CodeFetch, err, "download subscription")
 		}
 		defer resp.Body.Close()
+		profileTitle := resp.Header.Get("Profile-Title")
+		disposition := resp.Header.Get("Content-Disposition")
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			_ = tmp.Close()
 			return nil, errs.New(errs.CodeFetch, "subscription server returned HTTP %d", resp.StatusCode)
@@ -216,7 +212,13 @@ func fetch(p paths.Paths, src string, headers map[string]string) (*fetched, erro
 		if err != nil {
 			return nil, errs.Wrap(errs.CodeFetch, err, "read downloaded subscription")
 		}
-		return &fetched{data: data, headers: resp.Header.Get("Subscription-Userinfo"), kind: "remote"}, nil
+		return &fetched{
+			data:         data,
+			headers:      resp.Header.Get("Subscription-Userinfo"),
+			profileTitle: profileTitle,
+			disposition:  disposition,
+			kind:         "remote",
+		}, nil
 	}
 
 	local := src
@@ -453,9 +455,15 @@ func patchGroupUseRemoveAll(root *yaml.Node, provider string) {
 }
 
 // Add fetches, validates, and installs a new subscription atomically.
+// An empty name uses the airport-provided title (Profile-Title -> filename ->
+// host -> "订阅"), matching NetProxy's naming rules.
 func Add(p paths.Paths, name, src string, opts AddOptions) (*Sub, *configx.BuildResult, *OpResult, error) {
-	if err := validateName(name); err != nil {
-		return nil, nil, nil, err
+	name = strings.TrimSpace(name)
+	autoNamed := name == ""
+	if !autoNamed {
+		if err := validateName(name); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	var sub *Sub
 	var build *configx.BuildResult
@@ -465,8 +473,10 @@ func Add(p paths.Paths, name, src string, opts AddOptions) (*Sub, *configx.Build
 		if err != nil {
 			return err
 		}
-		if _, exists := meta.Subscriptions[name]; exists {
-			return errs.New("already_exists", "subscription %q already exists", name)
+		if !autoNamed {
+			if _, exists := meta.Subscriptions[name]; exists {
+				return errs.New("already_exists", "subscription %q already exists", name)
+			}
 		}
 		doc, root, _, hash, err := loadProxyGroups(p)
 		if err != nil {
@@ -483,11 +493,18 @@ func Add(p paths.Paths, name, src string, opts AddOptions) (*Sub, *configx.Build
 		if err != nil {
 			return err
 		}
+		if autoNamed {
+			name = uniqueAutoName(meta, autoName(f, src))
+			if err := validateName(name); err != nil {
+				return err
+			}
+		}
+		title := decodeProfileTitle(f.profileTitle)
 		snap := txn.Capture(p.SubMeta(), p.ProviderFile(name), p.ConfigFragment("proxy-groups.yaml"),
 			p.RuntimeConfig(), p.RuntimeConfigBak(), p.NodesIndex(), p.RevisionsFile())
 		now := time.Now().UTC().Format(time.RFC3339)
 		sub = &Sub{
-			Name: name, Source: src, Kind: f.kind, IntervalHours: opts.IntervalHours,
+			Name: name, ProfileTitle: title, Source: src, Kind: f.kind, IntervalHours: opts.IntervalHours,
 			Enabled: true, Headers: opts.Headers, AddedAt: now, UpdatedAt: now,
 			LastStatus: "ok", SHA256: fsx.SHA256Bytes(f.data), NodeCount: ps.NodeCount,
 			UserInfo: ParseUserInfo(f.headers),
@@ -858,6 +875,9 @@ func updateOneLocked(p paths.Paths, name string) (*UpdateResult, error) {
 	sub.NodeCount = ps.NodeCount
 	if ui := ParseUserInfo(f.headers); ui != nil {
 		sub.UserInfo = ui
+	}
+	if title := decodeProfileTitle(f.profileTitle); title != "" {
+		sub.ProfileTitle = title
 	}
 	if err := SaveMeta(p, meta); err != nil {
 		return res, rollback(err)

@@ -50,13 +50,51 @@ func cmdSub(args []string) (any, error) {
 			return nil, err
 		}
 		return obj(map[string]any{"subscriptions": subs, "count": len(subs)}), nil
+	case "current":
+		a, err := nest.Parse(args[1:], "quiet")
+		if err != nil {
+			return fail(errs.Wrap(errs.CodeUsage, err, "sub current"))
+		}
+		if len(a.Pos) != 0 {
+			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub current [--node <live-selected-node>]"))
+		}
+		res, cerr := subx.Current(p, a.Get("node", ""))
+		if cerr != nil {
+			return nil, cerr
+		}
+		return obj(map[string]any{
+			"current":       res.Current,
+			"enabled_count": res.EnabledCount,
+			"enabled_names": res.EnabledNames,
+		}), nil
 	case "add":
 		a, err := nest.Parse(args[1:], "quiet")
 		if err != nil {
 			return fail(errs.Wrap(errs.CodeUsage, err, "sub add"))
 		}
-		if len(a.Pos) != 2 {
-			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub add <name> <url|local-path> [--interval hours] [--header 'Name: Value']..."))
+		usage := "usage: mihomoctl sub add [--url <url>] [--name <name>] [--interval hours] [--header 'Name: Value']... | sub add <name> <url|local-path>"
+		var name, src string
+		autoNamed := false
+		if u := a.Get("url", ""); u != "" {
+			src = u
+			name = a.Get("name", "")
+			if len(a.Pos) == 1 && name == "" {
+				name = a.Pos[0]
+			} else if len(a.Pos) != 0 {
+				return fail(errs.New(errs.CodeUsage, usage))
+			}
+		} else {
+			if len(a.Pos) != 2 {
+				return fail(errs.New(errs.CodeUsage, usage))
+			}
+			name, src = a.Pos[0], a.Pos[1]
+			if name == "-" {
+				name = ""
+			}
+		}
+		if strings.TrimSpace(name) == "" {
+			autoNamed = true
+			name = ""
 		}
 		interval := 0
 		if v := a.Get("interval", ""); v != "" {
@@ -70,12 +108,13 @@ func cmdSub(args []string) (any, error) {
 		if herr != nil {
 			return nil, herr
 		}
-		sub, build, op, aerr := subx.Add(p, a.Pos[0], a.Pos[1], subx.AddOptions{IntervalHours: interval, Headers: headers})
+		sub, build, op, aerr := subx.Add(p, name, src, subx.AddOptions{IntervalHours: interval, Headers: headers})
 		if aerr != nil {
 			return nil, aerr
 		}
 		return obj(map[string]any{
 			"subscription":   sub,
+			"auto_named":     autoNamed,
 			"hot_reloaded":   op.HotReloaded,
 			"warnings":       op.Warnings,
 			"runtime_sha256": build.SHA256,

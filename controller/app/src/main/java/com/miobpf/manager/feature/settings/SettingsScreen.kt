@@ -1,0 +1,297 @@
+package com.miobpf.manager.feature.settings
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import com.miobpf.manager.AppViewModel
+import com.miobpf.manager.BuildConfig
+import com.miobpf.manager.Graph
+import com.miobpf.manager.R
+import com.miobpf.manager.UiState
+import com.miobpf.manager.ui.component.AdaptiveTopAppBar
+import com.miobpf.manager.ui.component.BlurredBar
+import com.miobpf.manager.ui.component.CardItem
+import com.miobpf.manager.ui.component.groupedCardSection
+import com.miobpf.manager.ui.formatIso
+import com.miobpf.manager.ui.shortSha
+import com.miobpf.manager.ui.theme.THEME_DARK
+import com.miobpf.manager.ui.theme.THEME_LIGHT
+import com.miobpf.manager.ui.theme.THEME_SYSTEM
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+
+@Composable
+fun SettingsScreen(
+    state: UiState,
+    viewModel: AppViewModel,
+    blurBackdrop: LayerBackdrop?,
+    bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    themeMode: String,
+    onThemeChange: (String) -> Unit,
+    onRequestAddTile: () -> Unit,
+    onOpenApps: () -> Unit,
+    onOpenRules: () -> Unit,
+    onOpenProbe: () -> Unit,
+    onOpenCore: () -> Unit,
+    onOpenLogs: () -> Unit,
+) {
+    val scrollBehavior = MiuixScrollBehavior()
+    val barColor = if (blurBackdrop != null) Color.Transparent else colorScheme.surface
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showTheme by remember { mutableStateOf(false) }
+    val secProxy = stringResource(R.string.settings_section_proxy)
+    val secCore = stringResource(R.string.settings_section_core)
+    val secGeneral = stringResource(R.string.settings_section_general)
+    val secAbout = stringResource(R.string.settings_section_about)
+
+    Scaffold(
+        topBar = {
+            BlurredBar(blurBackdrop) {
+                AdaptiveTopAppBar(
+                    title = stringResource(R.string.settings_title),
+                    color = barColor,
+                    scrollBehavior = scrollBehavior,
+                )
+            }
+        },
+        contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .scrollEndHaptic()
+                .overScrollVertical()
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .padding(horizontal = 12.dp),
+            contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding(),
+                bottom = innerPadding.calculateBottomPadding() + bottomPadding + 16.dp,
+            ),
+            overscrollEffect = null,
+        ) {
+            groupedCardSection(
+                keyPrefix = "settings_proxy",
+                title = secProxy,
+                items = listOf(
+                    CardItem("apps") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_apps),
+                            summary = stringResource(R.string.settings_apps_summary),
+                            onClick = { onOpenApps() },
+                        )
+                    },
+                    CardItem("rules") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_rules),
+                            summary = stringResource(R.string.settings_rules_summary),
+                            onClick = { onOpenRules() },
+                        )
+                    },
+                    CardItem("probe") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_probe),
+                            summary = stringResource(R.string.settings_probe_summary),
+                            onClick = { onOpenProbe() },
+                        )
+                    },
+                ),
+            )
+
+            groupedCardSection(
+                keyPrefix = "settings_core",
+                title = secCore,
+                items = listOf(
+                    CardItem("core") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_core),
+                            summary = if (state.status.controllerVersion.isNotBlank()) {
+                                state.status.controllerVersion
+                            } else {
+                                stringResource(R.string.settings_core_summary)
+                            },
+                            onClick = { onOpenCore() },
+                        )
+                    },
+                ),
+            )
+
+            groupedCardSection(
+                keyPrefix = "settings_general",
+                title = secGeneral,
+                items = listOf(
+                    CardItem("tile") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_tile),
+                            summary = stringResource(R.string.settings_tile_summary),
+                            onClick = { onRequestAddTile() },
+                        )
+                    },
+                    CardItem("theme") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_theme),
+                            summary = themeLabel(themeMode),
+                            onClick = { showTheme = true },
+                        )
+                    },
+                    CardItem("logs") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_logs),
+                            summary = stringResource(R.string.settings_logs_summary),
+                            onClick = { onOpenLogs() },
+                        )
+                    },
+                    CardItem("diagnose") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_diagnose),
+                            summary = stringResource(R.string.settings_diagnose_summary),
+                            onClick = {
+                                scope.launch {
+                                    val f = viewModel.generateDiagnoseFile()
+                                    if (f != null) shareDiagnose(context, f)
+                                }
+                            },
+                        )
+                    },
+                ),
+            )
+
+            groupedCardSection(
+                keyPrefix = "settings_about",
+                title = secAbout,
+                items = listOf(
+                    CardItem("about") {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(text = stringResource(R.string.app_name), style = MiuixTheme.textStyles.body1)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.about_desc),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "${stringResource(R.string.app_version)}: ${BuildConfig.VERSION_NAME}",
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                            Text(
+                                text = "${stringResource(R.string.module_version)}: ${state.moduleVersion.ifBlank { "—" }}",
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                            Text(
+                                text = "${stringResource(R.string.core_version)}: ${state.status.controllerVersion.ifBlank { "—" }}",
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    text = "GitHub",
+                                    onClick = {
+                                        runCatching {
+                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fuuuuckuwhobanmyacc/MioBPF"))
+                                            context.startActivity(intent)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    },
+                ),
+            )
+        }
+    }
+
+    if (showTheme) {
+        val options = listOf(
+            THEME_SYSTEM to R.string.theme_system,
+            THEME_LIGHT to R.string.theme_light,
+            THEME_DARK to R.string.theme_dark,
+        )
+        OverlayDialog(
+            show = true,
+            title = stringResource(R.string.settings_theme),
+            onDismissRequest = { showTheme = false },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                options.forEach { (value, labelRes) ->
+                    TextButton(
+                        text = stringResource(labelRes) + if (value == themeMode) "  ✓" else "",
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = if (value == themeMode) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
+                        onClick = {
+                            showTheme = false
+                            Graph.prefs.edit().putString("theme_mode", value).apply()
+                            onThemeChange(value)
+                        },
+                    )
+                }
+                TextButton(
+                    text = stringResource(R.string.common_cancel),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { showTheme = false },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun themeLabel(mode: String): String = when (mode) {
+    THEME_LIGHT -> stringResource(R.string.theme_light)
+    THEME_DARK -> stringResource(R.string.theme_dark)
+    else -> stringResource(R.string.theme_system)
+}
+
+private fun shareDiagnose(context: Context, file: java.io.File) {
+    runCatching {
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "MioBPF diagnose bundle")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, context.getString(R.string.settings_diagnose)))
+    }
+}

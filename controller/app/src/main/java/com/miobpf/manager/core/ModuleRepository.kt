@@ -1,0 +1,463 @@
+package com.miobpf.manager.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Typed wrapper over mihomoctl + mihomo API used by the controller UI. */
+class ModuleRepository {
+
+    suspend fun probeRoot(): Pair<Boolean, Boolean> = RootShell.probe()
+
+    private fun cliErr(e: RootShell.CmdResult): Nothing =
+        throw RootShell.ModuleCommandException(e.code.ifBlank { "cmd_failed" }, e.message.ifBlank { "操作失败" })
+
+    // ---- service ----
+
+    suspend fun status(): ServiceStatus {
+        val j = RootShell.runCli("status").requireOk()
+        val eff = j.optJSONObject("effective") ?: JSONObject()
+        val cfg = j.optJSONObject("configured") ?: JSONObject()
+        val es = eff.optJSONObject("effective_state") ?: JSONObject()
+        val ebpf = eff.optJSONObject("ebpf")
+        val shared = j.optJSONObject("shared") ?: JSONObject()
+        return ServiceStatus(
+            running = eff.optBoolean("running", false),
+            reachable = eff.optBoolean("reachable", false),
+            pid = eff.optInt("pid", 0),
+            controllerVersion = eff.optString("controller_version", ""),
+            controller = cfg.optString("controller", ""),
+            ebpfMode = cfg.optString("ebpf_mode", cfg.optString("mode", "")),
+            ebpfInbounds = ebpf?.optJSONArray("inbounds")?.length() ?: 0,
+            startedAt = es.optString("started_at", ""),
+            lastError = es.optString("last_error", ""),
+            stoppedByUser = es.optBoolean("stopped_by_user", false),
+            sharedEnabled = shared.optBoolean("enabled", false),
+            sharedState = shared.optString("state", ""),
+        )
+    }
+
+    suspend fun start() {
+        val r = RootShell.runCli("start", "--timeout", "30", timeoutSec = 50)
+        if (!r.ok) cliErr(r)
+    }
+
+    suspend fun stop() {
+        val r = RootShell.runCli("stop", timeoutSec = 25)
+        if (!r.ok) cliErr(r)
+    }
+
+    suspend fun restart() {
+        val r = RootShell.runCli("restart", "--timeout", "30", timeoutSec = 70)
+        if (!r.ok) cliErr(r)
+    }
+
+    suspend fun reload() {
+        val r = RootShell.runCli("reload", timeoutSec = 50)
+        if (!r.ok) cliErr(r)
+    }
+
+    suspend fun mode(): String {
+        val j = RootShell.runCli("mode").requireOk()
+        return j.optString("mode", "rule")
+    }
+
+    suspend fun setMode(mode: String) {
+        val r = RootShell.runCli("mode", mode, timeoutSec = 60)
+        if (!r.ok) cliErr(r)
+    }
+
+    // ---- nodes ----
+
+    suspend fun nodes(): NodesData {
+        val j = RootShell.runCli("nodes", "list").requireOk()
+        val groups = mutableListOf<GroupInfo>()
+        val ga = j.optJSONArray("groups")
+        if (ga != null) {
+            for (i in 0 until ga.length()) {
+                val g = ga.optJSONObject(i) ?: continue
+                groups.add(
+                    GroupInfo(
+                        name = g.optString("name"),
+                        type = g.optString("type"),
+                        defaultSelected = g.optString("default_selected", ""),
+                        hidden = g.optBoolean("hidden", false),
+                        members = strList(g.optJSONArray("members")),
+                    )
+                )
+            }
+        }
+        val nodes = mutableMapOf<String, NodeInfo>()
+        val na = j.optJSONObject("nodes")
+        if (na != null) {
+            val keys = na.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val n = na.optJSONObject(k)
+                nodes[k] = NodeInfo(
+                    name = n?.optString("name") ?: k,
+                    type = n?.optString("type", "") ?: "",
+                    provider = n?.optString("provider", "") ?: "",
+                )
+            }
+        }
+        return NodesData(groups, nodes)
+    }
+
+    /** Persist PROXY's default-selected and switch the running core instantly. */
+    suspend fun selectProxy(node: String): Boolean {
+        val r = RootShell.runCli("nodes", "preselect", "PROXY", node)
+        if (!r.ok) cliErr(r)
+        return runCatching { MihomoApi.switchProxy("PROXY", node) }.getOrDefault(false)
+    }
+
+    suspend fun selectInGroup(group: String, node: String): Boolean {
+        val pre = RootShell.runCli("nodes", "preselect", group, node)
+        if (pre.ok) {
+            runCatching { MihomoApi.switchProxy(group, node) }
+        }
+        return pre.ok
+    }
+
+    suspend fun delayGroup(group: String, timeoutMs: Int = 5000): Map<String, Long> {
+        val r = RootShell.runCli("delay", "group", group, "--timeout", timeoutMs.toString(), timeoutSec = 70)
+        if (!r.ok) cliErr(r)
+        val delays = r.json!!.optJSONObject("delays") ?: JSONObject()
+        val out = linkedMapOf<String, Long>()
+        val keys = delays.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = delays.opt(k)
+            when (v) {
+                is Number -> out[k] = v.toLong()
+                is JSONObject -> {
+                    val d = v.optLong("delay", 0)
+                    if (d > 0) out[k] = d
+                }
+            }
+        }
+        return out
+    }
+
+    suspend fun delayProxy(node: String, timeoutMs: Int = 5000): Long? {
+        val r = RootShell.runCli("delay", "proxy", node, "--timeout", timeoutMs.toString(), timeoutSec = 20)
+        if (!r.ok) return null
+        val j = r.json!!
+        if (j.has("delay_ms")) return j.optLong("delay_ms").takeIf { it > 0 }
+        val raw = j.optJSONObject("raw")
+        val d = raw?.optLong("delay", 0) ?: 0
+        return d.takeIf { it > 0 }
+    }
+
+    // ---- subscriptions ----
+
+    private fun parseUserInfo(o: JSONObject?): UserInfo? {
+        if (o == null) return null
+        return UserInfo(
+            upload = o.optLong("upload", 0),
+            download = o.optLong("download", 0),
+            total = o.optLong("total", 0),
+            expire = o.optLong("expire", 0),
+        )
+    }
+
+    private fun parseSub(o: JSONObject): SubInfo = SubInfo(
+        name = o.optString("name"),
+        profileTitle = o.optString("profile_title", ""),
+        kind = o.optString("kind", ""),
+        enabled = o.optBoolean("enabled", false),
+        intervalHours = o.optInt("interval_hours", 0),
+        nodeCount = o.optInt("node_count", 0),
+        updatedAt = o.optString("updated_at", ""),
+        addedAt = o.optString("added_at", ""),
+        lastStatus = o.optString("last_status", ""),
+        lastError = o.optString("last_error", ""),
+        sourceMasked = o.optString("source", ""),
+        userInfo = parseUserInfo(o.optJSONObject("userinfo")),
+    )
+
+    suspend fun subList(): List<SubInfo> {
+        val j = RootShell.runCli("sub", "list").requireOk()
+        val arr = j.optJSONArray("subscriptions") ?: return emptyList()
+        val out = mutableListOf<SubInfo>()
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let { out.add(parseSub(it)) }
+        }
+        return out
+    }
+
+    suspend fun subAdd(name: String, url: String, intervalHours: Int, userAgent: String): JSONObject {
+        val args = mutableListOf("sub", "add", "--url", url)
+        if (name.isNotBlank()) {
+            args.add("--name"); args.add(name.trim())
+        }
+        if (intervalHours > 0) {
+            args.add("--interval"); args.add(intervalHours.toString())
+        }
+        if (userAgent.isNotBlank()) {
+            args.add("--header"); args.add("User-Agent: ${userAgent.trim()}")
+        }
+        val r = RootShell.runCli(*args.toTypedArray(), timeoutSec = 100)
+        if (!r.ok) cliErr(r)
+        return r.json!!
+    }
+
+    suspend fun subUpdate(target: String) {
+        val r = RootShell.runCli("sub", "update", target, timeoutSec = 120)
+        if (!r.ok) cliErr(r)
+        // sub update all returns result list with per-item failures but overall may still be ok
+        val failed = r.json?.optJSONArray("results")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                if (!o.optBoolean("ok", true)) o.optString("name", "?") + ": " + o.optString("error", "失败") else null
+            }
+        } ?: emptyList()
+        if (failed.isNotEmpty()) {
+            throw RootShell.ModuleCommandException("partial_failure", failed.joinToString("\n"))
+        }
+    }
+
+    suspend fun subSetEnabled(name: String, enable: Boolean) {
+        val r = RootShell.runCli("sub", if (enable) "enable" else "disable", name, timeoutSec = 60)
+        if (!r.ok) cliErr(r)
+    }
+
+    suspend fun subRemove(name: String) {
+        val r = RootShell.runCli("sub", "remove", name, timeoutSec = 60)
+        if (!r.ok) cliErr(r)
+    }
+
+    suspend fun subCurrent(nodeHint: String): CurrentSubscription? {
+        val args = mutableListOf("sub", "current")
+        if (nodeHint.isNotBlank()) {
+            args.add("--node"); args.add(nodeHint)
+        }
+        val j = RootShell.runCli(*args.toTypedArray()).requireOk()
+        val cur = j.optJSONObject("current") ?: return null
+        val ui = parseUserInfo(cur.optJSONObject("userinfo"))
+        return CurrentSubscription(
+            name = cur.optString("name"),
+            profileTitle = cur.optString("profile_title", ""),
+            selection = cur.optString("selection", ""),
+            nodeCount = cur.optInt("node_count", 0),
+            updatedAt = cur.optString("updated_at", ""),
+            userInfo = ui,
+            used = cur.optLong("used", 0),
+            total = cur.optLong("total", 0),
+            remaining = if (cur.has("remaining")) cur.optLong("remaining") else null,
+            expire = cur.optLong("expire", 0),
+            enabledCount = j.optInt("enabled_count", 0),
+            enabledNames = strList(j.optJSONArray("enabled_names")),
+        )
+    }
+
+    // ---- rules ----
+
+    suspend fun rulesList(): Pair<List<RuleFileInfo>, Map<String, String>> {
+        val j = RootShell.runCli("rules", "list").requireOk()
+        val files = mutableListOf<RuleFileInfo>()
+        val fa = j.optJSONArray("files")
+        if (fa != null) {
+            for (i in 0 until fa.length()) {
+                val f = fa.optJSONObject(i) ?: continue
+                files.add(
+                    RuleFileInfo(
+                        name = f.optString("name"),
+                        path = f.optString("path", ""),
+                        sha256 = f.optString("sha256", ""),
+                        size = f.optLong("size", 0),
+                        valid = f.optBoolean("valid", false),
+                    )
+                )
+            }
+        }
+        val sources = mutableMapOf<String, String>()
+        val sa = j.optJSONArray("sources")
+        if (sa != null) {
+            for (i in 0 until sa.length()) {
+                val s = sa.optJSONObject(i) ?: continue
+                sources[s.optString("name")] = s.optString("url", "")
+            }
+        } else {
+            j.optJSONObject("sources")?.let { obj ->
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val o = obj.optJSONObject(k)
+                    sources[k] = o?.optString("url", "") ?: ""
+                }
+            }
+        }
+        return files to sources
+    }
+
+    suspend fun rulesUpdate(name: String, url: String = "") {
+        val args = mutableListOf("rules", "update", name)
+        if (url.isNotBlank()) {
+            args.add("--url"); args.add(url.trim())
+        }
+        val r = RootShell.runCli(*args.toTypedArray(), timeoutSec = 120)
+        if (!r.ok) cliErr(r)
+    }
+
+    // ---- apps ----
+
+    suspend fun appsPolicy(): AppsPolicy {
+        val j = RootShell.runCli("apps", "list").requireOk()
+        val entries = mutableListOf<AppPolicyEntry>()
+        val ea = j.optJSONArray("entries")
+        if (ea != null) {
+            for (i in 0 until ea.length()) {
+                val e = ea.optJSONObject(i) ?: continue
+                entries.add(
+                    AppPolicyEntry(
+                        line = e.optInt("line", 0),
+                        userId = e.optInt("user_id", 0),
+                        packageName = e.optString("package"),
+                        mode = e.optString("mode", "bypass"),
+                        uids = intList(e.optJSONArray("uids")),
+                        resolved = e.optBoolean("resolved", false),
+                    )
+                )
+            }
+        }
+        return AppsPolicy(
+            mode = j.optString("mode", "blacklist"),
+            entries = entries,
+            includeUid = intList(j.optJSONArray("include_uid")),
+            excludeUid = intList(j.optJSONArray("exclude_uid")),
+            unresolved = strList(j.optJSONArray("unresolved")),
+            warnings = strList(j.optJSONArray("warnings")),
+        )
+    }
+
+    suspend fun appsSet(spec: String, mode: String) {
+        val r = RootShell.runCli("apps", "set", spec, mode, timeoutSec = 60)
+        if (!r.ok) cliErr(r)
+    }
+
+    suspend fun appsRemove(spec: String) {
+        val r = RootShell.runCli("apps", "remove", spec, timeoutSec = 60)
+        if (!r.ok) cliErr(r)
+    }
+
+    // ---- probe / diagnose ----
+
+    suspend fun probe(): List<ProbeItem> {
+        val j = RootShell.runCli("probe").requireOk()
+        val r = j.optJSONObject("result") ?: JSONObject()
+        val labels = linkedMapOf(
+            "kernel" to "内核",
+            "root" to "Root",
+            "cgroup2" to "cgroup2",
+            "bpffs" to "BPF 文件系统",
+            "tc" to "TC 工具",
+            "selinux" to "SELinux",
+            "private_dns_mode" to "私人 DNS",
+            "default_route" to "默认路由",
+        )
+        val out = mutableListOf<ProbeItem>()
+        for ((k, label) in labels) {
+            val o = r.optJSONObject(k)
+            if (o != null) {
+                out.add(
+                    ProbeItem(
+                        key = k,
+                        label = label,
+                        status = o.optString("status", "unknown"),
+                        value = o.optString("value", ""),
+                        detail = o.optString("detail", ""),
+                    )
+                )
+            } else if (r.has(k)) {
+                out.add(ProbeItem(key = k, label = label, status = "ok", value = r.optString(k, "")))
+            }
+        }
+        out.add(
+            ProbeItem(
+                key = "architecture",
+                label = "架构支持",
+                status = if (r.optBoolean("supported", false)) "ok" else "warn",
+                value = r.optString("architecture_support", if (r.optBoolean("supported", false)) "supported" else "unsupported"),
+            )
+        )
+        return out
+    }
+
+    suspend fun diagnose(): DiagnosticResult {
+        val j = RootShell.runCli("diagnose", timeoutSec = 45).requireOk()
+        return DiagnosticResult(
+            bundlePath = j.optString("bundle_path", ""),
+            bytes = j.optLong("bytes", 0),
+            files = j.optInt("files", 0),
+        )
+    }
+
+    // ---- core ----
+
+    suspend fun coreStatus(): CoreStatus {
+        val j = RootShell.runCli("core", "status").requireOk()
+        val s = j.optJSONObject("status") ?: JSONObject()
+        return CoreStatus(
+            path = s.optString("path", ""),
+            sha256 = s.optString("sha256", ""),
+            version = s.optString("version", ""),
+            pinnedVersion = s.optString("pinned_version", ""),
+            pinnedSha256 = s.optString("pinned_sha256", ""),
+            matchesPin = s.optBoolean("matches_pin", false),
+            backupPresent = s.optBoolean("backup_present", false),
+            running = s.optBoolean("running", false),
+        )
+    }
+
+    suspend fun coreRollback() {
+        val r = RootShell.runCli("core", "rollback", timeoutSec = 90)
+        if (!r.ok) cliErr(r)
+    }
+
+    suspend fun coreUpdate(url: String, sha256: String = "") {
+        val args = mutableListOf("core", "update", url.trim())
+        if (sha256.isNotBlank()) {
+            args.add("--sha256"); args.add(sha256.trim())
+        }
+        val r = RootShell.runCli(*args.toTypedArray(), timeoutSec = 180)
+        if (!r.ok) cliErr(r)
+    }
+
+    // ---- misc ----
+
+    suspend fun moduleVersion(): String {
+        val r = RootShell.raw("cat ${RootShell.quote(RootShell.MODULE_DIR + "/module.prop")}", 15)
+        return Regex("""(?m)^version=(.+)$""").find(r.stdout)?.groupValues?.get(1)?.trim() ?: ""
+    }
+
+    suspend fun logs(which: String, lines: Int = 400): String {
+        val file = if (which == "service") {
+            RootShell.DATA_DIR + "/data/logs/service.log"
+        } else {
+            RootShell.DATA_DIR + "/data/logs/mihomo.log"
+        }
+        val r = RootShell.raw("tail -n $lines ${RootShell.quote(file)} 2>/dev/null", 20)
+        return r.stdout
+    }
+
+    suspend fun readFile(path: String, timeoutSec: Long = 30): String {
+        return RootShell.raw("cat ${RootShell.quote(path)}", timeoutSec).stdout
+    }
+
+    private fun strList(a: JSONArray?): List<String> {
+        if (a == null) return emptyList()
+        val out = mutableListOf<String>()
+        for (i in 0 until a.length()) {
+            val s = a.optString(i, "")
+            if (s.isNotEmpty()) out.add(s)
+        }
+        return out
+    }
+
+    private fun intList(a: JSONArray?): List<Int> {
+        if (a == null) return emptyList()
+        val out = mutableListOf<Int>()
+        for (i in 0 until a.length()) out.add(a.optInt(i, 0))
+        return out
+    }
+}

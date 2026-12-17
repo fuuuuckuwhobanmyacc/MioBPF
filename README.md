@@ -6,19 +6,24 @@
 
 | 路径 | 说明 |
 |---|---|
-| `dist/MioBPF-v1.0.1.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集、可选 WebUI（v1.0.1：真机测试修复 DNS 守卫配置解析） |
+| `dist/MioBPF-v1.0.2.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集、可选 WebUI（v1.0.2：`mode` 命令、订阅留空自动取名、`sub current`） |
+| `dist/MioBPF-Controller-v1.0.0.apk` | Android 控制器 App（NetProxy 同款 Miuix 界面：仪表盘/节点/订阅/设置 + 状态栏磁贴，见 `docs/controller.md`） |
+| `controller/` | 控制器 App 源码（Kotlin + Jetpack Compose + Miuix 0.9.4，纯离线可构建） |
 | `module/` | 模块源目录（`module.prop`、`defaults/`、`webroot/`、`bin/mihomo`） |
 | `mihomoctl/` | Go 控制 CLI 源码（`gopkg.in/yaml.v3` Node API、单元测试） |
 | `tests/integration.sh` + `tests/http_server.py` | 主机侧端到端集成测试（使用同提交真实 mihomo 做 `-t` 校验） |
-| `build.sh` | 构建 `mihomoctl`（linux/arm64）、组装模块、自动生成 `versionCode` 并打包 zip |
-| `docs/real-device-test-2026-12-18.md` | 真机（vivo V2217A / Android 16 / KernelSU，内核 5.10 GKI）实测报告：通过项、发现并修复的问题、未覆盖项 |
+| `build.sh` | 构建 `mihomoctl`（linux/arm64）、组装模块、打包 `dist/MioBPF-v<version>.zip` |
+| `docs/real-device-test-2026-12-18.md` | 真机（vivo V2217A / Android 16 / KernelSU，内核 5.10 GKI）实测报告：模块与控制器通过项、修复的问题、未覆盖项 |
+| `docs/controller.md` | 控制器 App 使用说明（页面功能、磁贴、留空取名、构建、限制）与 `docs/screenshots/` 真机截图 |
+| `build-controller.sh` | 构建控制器 APK 并输出到 `dist/MioBPF-Controller-v1.0.0.apk` |
 | `build/host/mihomoctl(.exe)`、`build/mihomoctl-arm64` | 本机构建产物（模块包内已含 arm64 CLI） |
 
 关键哈希（本次构建）：
 
-- `dist/MioBPF-v1.0.1.zip`：`b71a289c951ad8e42aa5fbe215e2891855aac9fb1f57d3f130a53fbfd7ef6d9c`（27,265,709 字节）
+- `dist/MioBPF-v1.0.2.zip`：`8cc8ca0e56a9d46d93b836154787c0bbbd60cacbad263d213c864e9409bad137`（27,281,095 字节）
+- `dist/MioBPF-Controller-v1.0.0.apk`：`12815224a8b41170fa49b84b156b584bea4f8bbe8b39896aa93d826a9631d515`（12,747,417 字节）
 - `module/bin/mihomo`（固定核心）：`d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`
-- `build/mihomoctl-arm64`：`3ba0b6b60e3e838892dd143c8f5d663b72a3634187c5cc5c6d1da3debdaa8bf4`
+- `build/mihomoctl-arm64`：`ff33d8dea0ab6877e6c300903b788063af3abf1e20b8318db6f0ad2bb5e00be3`
 - 离线规则：`cn_ip.mrs` `aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7`；`cn_domain.mrs` `0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6`
 
 ---
@@ -134,15 +139,18 @@ listeners:
 ### 刷入
 
 1. 确认设备 arm64-v8a 且已 Root（Magisk / KernelSU / APatch）。
-2. 刷入 `dist/MioBPF-v1.0.1.zip` 并重启。
-3. 查看 `/data/adb/mihomo-ebpf/data/logs/service.log` 与 `mihomo.log`。
-4. **Android 设置 → 网络 → 私人 DNS（Private DNS）设为“关闭”**（不要选“自动”，否则 DoT 853 会绕过 53 端口劫持）。
-5. CLI 入口：`/data/adb/modules/mihomo-ebpf/bin/mihomoctl`（建议 `alias mihomoctl=/data/adb/modules/mihomo-ebpf/bin/mihomoctl`；以下命令均在 root shell 执行）。
+2. 刷入 `dist/MioBPF-v1.0.2.zip` 并重启。
+3. 安装控制器 App（推荐）：`adb install -r dist/MioBPF-Controller-v1.0.0.apk`，打开 **MioBPF** 并在 KernelSU/Magisk 中允许一次 Root；页面与磁贴说明见 `docs/controller.md`。
+4. 查看 `/data/adb/mihomo-ebpf/data/logs/service.log` 与 `mihomo.log`。
+5. **Android 设置 → 网络 → 私人 DNS（Private DNS）设为“关闭”**（不要选“自动”，否则 DoT 853 会绕过 53 端口劫持）；从“自动”改为“关闭”后建议开关一次 Wi-Fi，让解析器立即生效。
+6. CLI 入口：`/data/adb/modules/mihomo-ebpf/bin/mihomoctl`（建议 `alias mihomoctl=/data/adb/modules/mihomo-ebpf/bin/mihomoctl`；以下命令均在 root shell 执行）。
+7. **同机冲突**：NetProxy 等同样占用 `127.0.0.1:9090` 或使用 eBPF 接管的模块不能同时运行；切换前停止并禁用对方模块。
 
 ### 常用命令
 
 ```sh
 mihomoctl status                    # configured + effective；shared 无热点显示 pending
+mihomoctl mode [rule|global|direct] # 查看/切换出站模式（改 config/base.yaml，运行中热重载）
 mihomoctl probe                     # uname/cgroup2/bpffs/tc/getenforce/private_dns_mode/默认路由
 mihomoctl merge                     # 合并 config/*.yaml → mihomo -t → 原子写 runtime/config.yaml
 mihomoctl reload                    # merge 后 PUT /configs 热重载
@@ -157,7 +165,10 @@ mihomoctl nodes preselect PROXY SMART       # 切到 Smart 自动选择
 
 # 订阅（本地 type: file 路线）
 mihomoctl sub add demo "https://example.com/sub?token=..." --interval 12 --header "User-Agent: ClashMeta/1.0"
-mihomoctl sub list                           # URL / header 值脱敏
+mihomoctl sub add --url "https://example.com/sub?token=..." --interval 12   # 名称留空：Profile-Title → 文件名 → 域名 → “订阅”
+mihomoctl sub add --url "https://example.com/sub?token=..." --name "自定义名称"  # 支持中文名称（禁止 \ / : * ? " < > |）
+mihomoctl sub list                           # URL / header 值脱敏，含 profile_title / userinfo / node_count
+mihomoctl sub current [--node <节点>]         # 仪表盘“当前订阅”：usage/到期/剩余 + 归属选择
 mihomoctl sub update demo | all              # 拉取→校验→原子替换→失效节点回退→运行中 PUT 热重载
 mihomoctl sub enable|disable|remove demo
 
@@ -232,8 +243,11 @@ block_dns53=false   # 可选：阻断上游接口 53（可能影响 bypass 应�
 ## 构建与测试
 
 ```bash
-bash build.sh            # 构建 linux/arm64 CLI、组装 build/module、生成 dist/MioBPF-v1.0.1.zip
+bash build.sh            # 构建 linux/arm64 CLI、组装 module、生成 dist/MioBPF-v1.0.2.zip
+bash build-controller.sh # 构建控制器 App（Gradle 9.9.1 离线），生成 dist/MioBPF-Controller-v1.0.0.apk
 ```
+
+- 控制器单测：`JAVA_HOME=D:/AgentTools/jdk-17.0.2 GRADLE_USER_HOME=D:/AgentTools/gradle-home D:/AgentTools/_toolchain/gradle-9.9.1/bin/gradle --offline -p controller :app:testDebugUnitTest`（格式化/到期天数/磁贴状态映射/shell 引用）。
 
 - 构建环境：Go 1.22+（本次使用 Go 1.27.0，纯 Go、`CGO_ENABLED=0`）。`build.sh` 会优先使用 `GO_BIN`、PATH 中的 `go`，或 `D:/AgentTools/_toolchain` 下的工具链；`versionCode` 由构建自动生成为 `YYYYMMDD`，`version` 手动维护。
 - 单元测试：`cd mihomoctl && go test ./...`（覆盖 YAML 注释保留 Patch、脱敏、多用户 app-policy、mrs/ELF 校验、订阅校验、路由解析、参数解析等）。
@@ -271,6 +285,19 @@ bash tests/integration.sh
 - **真机测试发现并修复的问题**：`module/dns-guard.sh` 的 `read_conf()` 在最后一行配置项测试为假（如 `block_dns53=false`）时返回非零，导致启用时误报“无配置文件”。v1.0.1 已修复，真机实测 `iptables`/`ip6tables` 在 `wlan0` 的 OUTPUT 添加 tcp/udp 853 REJECT，`disable` 后规则 0 残留。
 - **同机冲突提示**：NetProxy 等同样占用 `127.0.0.1:9090` 或使用 cgroup/TC 接管的模块不能与 MioBPF 同时运行；测试结束后已恢复设备原 NetProxy 运行、MioBPF 置 `disable` 保留数据。
 - **尚未在真机覆盖**：热点/USB 共享（shared/hybrid 实际热点）、VoLTE/VoNR/IMS 真实通话、不同版本 arm64 核心更新、`bpftool` 级别残留列举（设备无 bpftool）。
+
+---
+
+### v1.0.2 + 控制器 App 真机验证（2026-12-18 04:37–04:50）
+
+- **模块升级**：覆盖升级到 v1.0.2，`吹雪云` 订阅与节点保留；`mihomoctl mode global` / `mode rule` 均 `validated:true`、`hot_reloaded:true`，真机流量正常（热重载后约 2–5 秒内 fake-ip 缓存刷新，期间首包可能失败一次）。
+- **订阅自动取名 / 当前订阅**：App 对话框留空名称添加测试源（返回 `Profile-Title: base64:5ZC56Zuq5LqR` + `Subscription-Userinfo` + `Content-Disposition`），自动命名为 `吹雪云`、`profile_title=吹雪云`、25 节点并热重载；`mihomoctl sub add --url …/sub_disp.yaml`（仅 Content-Disposition）自动命名 `备用机场`；`mihomoctl sub current` 返回 `used=22000000000 / total=50000000000 / remaining=28000000000 / expire=1799910981`。
+- **控制器 App（v1.0.0，`com.miobpf.manager`）**：真机安装并授予 Root；仪表盘显示 服务状态/实时速率折线/CPU 0.1%/内存 0.8%（86.68 MB）/内网 IP/累计流量/**当前订阅卡（吹雪云 · 已用 20.49 GB / 46.57 GB · 44.0% 进度条 · 到期 2027-01-14 剩 27 天 · 更新于 2026-12-18 04:38 · 更新订阅按钮）**/出站模式（规则·全局·直连，实测 UI 切换成功）/当前节点 `SMART（自动选路）`。
+- **页面**：节点（PROXY/SMART 标签、双列节点卡、延迟绿/橙分级、SMART/DIRECT 特殊卡、点击选中持久化并即时切换）、订阅（卡片/添加对话框/自动命名/用量）、设置（分应用代理 + 应用选择器、规则集、运行环境探测、核心管理、日志、主题浅色/深色/跟随系统、诊断包、关于）均在真机打开验证，无崩溃。
+- **状态栏磁贴**：`cmd statusbar add-tile` 添加成功；磁贴随状态显示 ACTIVE/INACTIVE（服务停止时显示 `false`，启动后可达为 `true`）；实体点按可停止/启动核心（用户与自动化各验证一次，核心 pid 变化 `15903` 正常）；`cmd statusbar click-tile` 在该 ROM 不触发点击，属系统限制。
+- **主题**：浅色/深色切换正常；修复了强制浅色时状态栏图标仍为白色的问题（按 App 主题设置 `isAppearanceLightStatusBars/NavigationBars`）。
+- **设备最终状态**：MioBPF v1.0.2 启用运行（pid 15903、`reachable:true`），私人 DNS 关闭，`吹雪云`（25 节点快照，源为测试期临时本地地址）为当前订阅；NetProxy 服务已停止且模块置 `disable`；控制器 App 与磁贴已安装。
+- **注意**：App「更新订阅」对当前测试源会失败（临时地址）；正式使用请删除后以可达的真实订阅地址重新添加，节点快照与当前配置不受影响。
 
 ---
 
