@@ -2,15 +2,15 @@
 
 面向 MioBPF（mihomo eBPF 模块）的图形化控制器，界面与布局参照 NetProxy（`Fanju6/NetProxy-Magisk`，用户设备上的 v8.6.2）的仪表盘 / 节点 / 订阅 / 设置四页结构，并支持状态栏快捷磁贴。
 
-- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.0.0`
-- 产物：`dist/MioBPF-Controller-v1.0.0.apk`（debug 签名，可直接 `adb install` 或手机上安装）
+- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.0.1`
+- 产物：`dist/MioBPF-Controller-v1.0.1.apk`（debug 签名，可直接 `adb install` 或手机上安装；SHA-256 `72197c28966803a82aec6bef016fec5a47b835481ae5df7fdad1189d8f84d01e`）
 - 源码：`controller/`（Kotlin + Jetpack Compose + Miuix 0.9.4，与 NetProxy 同款组件库）
 - 最低系统：Android 8.0（API 26）；targetSdk 37；arm64 设备通用（纯 Kotlin，无 native 库）
 
 ## 安装与首次使用
 
 ```sh
-adb install -r dist/MioBPF-Controller-v1.0.0.apk
+adb install -r dist/MioBPF-Controller-v1.0.1.apk
 # 或把 APK 拷到手机点击安装
 ```
 
@@ -25,8 +25,8 @@ adb install -r dist/MioBPF-Controller-v1.0.0.apk
 
 | 页面 | 功能 |
 |---|---|
-| 仪表盘 | 服务状态开关（启动/停止，显示运行时长、实时速率与折线）、CPU/内存占用（核心进程 pid / RSS）、内网 IP 与累计流量、**当前订阅卡片**（名称/`Profile-Title`、已用/总量与进度条、到期日与剩余天数、更新时间、“更新订阅”按钮、多订阅提示）、出站模式（规则/全局/直连，持久化到 `config/base.yaml` 并在运行中热重载）、当前节点（点击跳到节点页） |
-| 节点 | `PROXY` / `SMART` 组标签切换；双列节点卡（协议、延迟按阈值绿/橙/红着色、选中青色描边）；右上刷新执行 `delay group` 一键测速；`PROXY` 标签含 `SMART` / `DIRECT` 特殊卡与订阅节点，点击即 `nodes preselect PROXY <node>` + 运行中 API 立即切换；`SMART` 标签仅展示自动选路结果与实际节点延迟 |
+| 仪表盘 | 服务状态开关（启动/停止，显示运行时长、实时速率与折线）、CPU/内存占用（核心进程 pid / RSS）、内网 IP 与累计流量、**当前订阅卡片**（名称/`Profile-Title`、已用/总量与进度条、到期日与剩余天数、更新时间、“更新订阅”按钮、多订阅提示）、出站模式（原版 Miuix `OverlayDropdownPreference` 下拉菜单：规则/全局/直连，持久化到 `config/base.yaml` 并在运行中热重载）、当前节点（`ArrowPreference`，点击跳到节点页） |
+| 节点 | `PROXY` / `SMART` 组标签切换；双列节点卡（协议、延迟按阈值绿/橙/红着色、选中青色描边且始终只有一个选中框）；右上刷新执行 `delay group` 一键测速；`PROXY` 标签含 `SMART` / `DIRECT` 特殊卡与订阅节点，点击即 `nodes preselect PROXY <node>` + 运行中 API 立即切换；`SMART` 标签仅展示自动选路结果与实际节点延迟 |
 | 订阅 | 卡片显示 使用中/已停用、`Profile-Title`、已用/总量、到期日、更新时间与节点数、最近错误；右上 `↻` 更新全部、`+` 添加；卡片操作：更新 / 启停 / 删除；**名称留空自动使用机场名称**（`Profile-Title`（含 `base64:`）→ `Content-Disposition` 文件名 → URL 主机名 → “订阅”，重名自动追加 ` (2)`） |
 | 设置 | 代理：分应用代理（黑/白名单模式说明、策略条目、应用选择器 → `apps set/remove`）、规则集（查看/更新 `cn_ip` / `cn_domain`，失败保留旧文件）、运行环境探测（内核/cgroup2/BPF/TC/SELinux/私人 DNS/默认路由/架构）；核心：核心管理（版本、SHA-256、固定版本校验、备份、从 URL 更新、回滚到 `bin/mihomo.bak`）；通用：状态栏磁贴（Android 13+ 直接唤起系统添加面板）、主题（跟随系统/浅色/深色）、日志（核心/服务日志）、生成诊断包（脱敏后分享）；关于：控制器/模块/核心版本与项目地址 |
 
@@ -42,14 +42,19 @@ adb install -r dist/MioBPF-Controller-v1.0.0.apk
 
 ```sh
 bash build-controller.sh
-# 产物：dist/MioBPF-Controller-v1.0.0.apk
+# 产物：dist/MioBPF-Controller-v1.0.1.apk
 # 单测：JAVA_HOME=... GRADLE_USER_HOME=D:/AgentTools/gradle-home \
 #        D:/AgentTools/_toolchain/gradle-9.9.1/bin/gradle --offline -p controller :app:testDebugUnitTest
 ```
 
 工具链（本机已缓存可离线构建）：Gradle 9.9.1、AGP 9.4.1、Kotlin 2.4.20、Compose BOM 2026.09.00、Miuix 0.9.4、JDK 17、Android SDK 37.2 / build-tools 37.0.0。构建脚本会自动生成 `controller/local.properties`（已忽略提交）。
 
-## 已知限制（v1.0.0）
+## 变更记录
+
+- **v1.0.1**：修复节点页从 SMART 切到具体节点时出现两个选中框（PROXY 仅按持久化选择唯一高亮，切换后重载节点索引）；出站模式改为 NetProxy 原版 Miuix `OverlayDropdownPreference` 下拉菜单并采用默认配色（移除居中按钮弹窗）；当前节点改为 `ArrowPreference`。
+- **v1.0.0**：首版（四页布局、当前订阅卡、分应用/规则/探测/核心/日志/诊断、状态栏磁贴、主题切换）。
+
+## 已知限制（v1.0.1）
 
 - 需要一次 Root 授权（未实现模块本地 HTTP 管理守护进程，因此不是免 Root 管理器）。
 - 订阅抓取由 `mihomoctl` 直接发起（不经代理）；若订阅域名在当前网络被阻断，请用可直连的机场地址或本地文件导入。`sub update` 失败时保留旧节点与旧用量。

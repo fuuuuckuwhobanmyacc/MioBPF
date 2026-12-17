@@ -7,7 +7,7 @@
 | 路径 | 说明 |
 |---|---|
 | `dist/MioBPF-v1.0.2.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集、可选 WebUI（v1.0.2：`mode` 命令、订阅留空自动取名、`sub current`） |
-| `dist/MioBPF-Controller-v1.0.0.apk` | Android 控制器 App（NetProxy 同款 Miuix 界面：仪表盘/节点/订阅/设置 + 状态栏磁贴，见 `docs/controller.md`） |
+| `dist/MioBPF-Controller-v1.0.1.apk` | Android 控制器 App（NetProxy 同款 Miuix 界面：仪表盘/节点/订阅/设置 + 状态栏磁贴，见 `docs/controller.md`；v1.0.1 修复节点双高亮，出站模式改为原版下拉菜单） |
 | `controller/` | 控制器 App 源码（Kotlin + Jetpack Compose + Miuix 0.9.4，纯离线可构建） |
 | `module/` | 模块源目录（`module.prop`、`defaults/`、`webroot/`、`bin/mihomo`） |
 | `mihomoctl/` | Go 控制 CLI 源码（`gopkg.in/yaml.v3` Node API、单元测试） |
@@ -15,13 +15,13 @@
 | `build.sh` | 构建 `mihomoctl`（linux/arm64）、组装模块、打包 `dist/MioBPF-v<version>.zip` |
 | `docs/real-device-test-2026-12-18.md` | 真机（vivo V2217A / Android 16 / KernelSU，内核 5.10 GKI）实测报告：模块与控制器通过项、修复的问题、未覆盖项 |
 | `docs/controller.md` | 控制器 App 使用说明（页面功能、磁贴、留空取名、构建、限制）与 `docs/screenshots/` 真机截图 |
-| `build-controller.sh` | 构建控制器 APK 并输出到 `dist/MioBPF-Controller-v1.0.0.apk` |
+| `build-controller.sh` | 构建控制器 APK 并输出到 `dist/MioBPF-Controller-v1.0.1.apk` |
 | `build/host/mihomoctl(.exe)`、`build/mihomoctl-arm64` | 本机构建产物（模块包内已含 arm64 CLI） |
 
 关键哈希（本次构建）：
 
 - `dist/MioBPF-v1.0.2.zip`：`8cc8ca0e56a9d46d93b836154787c0bbbd60cacbad263d213c864e9409bad137`（27,281,095 字节）
-- `dist/MioBPF-Controller-v1.0.0.apk`：`12815224a8b41170fa49b84b156b584bea4f8bbe8b39896aa93d826a9631d515`（12,747,417 字节）
+- `dist/MioBPF-Controller-v1.0.1.apk`：`72197c28966803a82aec6bef016fec5a47b835481ae5df7fdad1189d8f84d01e`（12,747,421 字节）
 - `module/bin/mihomo`（固定核心）：`d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`
 - `build/mihomoctl-arm64`：`ff33d8dea0ab6877e6c300903b788063af3abf1e20b8318db6f0ad2bb5e00be3`
 - 离线规则：`cn_ip.mrs` `aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7`；`cn_domain.mrs` `0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6`
@@ -140,7 +140,7 @@ listeners:
 
 1. 确认设备 arm64-v8a 且已 Root（Magisk / KernelSU / APatch）。
 2. 刷入 `dist/MioBPF-v1.0.2.zip` 并重启。
-3. 安装控制器 App（推荐）：`adb install -r dist/MioBPF-Controller-v1.0.0.apk`，打开 **MioBPF** 并在 KernelSU/Magisk 中允许一次 Root；页面与磁贴说明见 `docs/controller.md`。
+3. 安装控制器 App（推荐）：`adb install -r dist/MioBPF-Controller-v1.0.1.apk`，打开 **MioBPF** 并在 KernelSU/Magisk 中允许一次 Root；页面与磁贴说明见 `docs/controller.md`。
 4. 查看 `/data/adb/mihomo-ebpf/data/logs/service.log` 与 `mihomo.log`。
 5. **Android 设置 → 网络 → 私人 DNS（Private DNS）设为“关闭”**（不要选“自动”，否则 DoT 853 会绕过 53 端口劫持）；从“自动”改为“关闭”后建议开关一次 Wi-Fi，让解析器立即生效。
 6. CLI 入口：`/data/adb/modules/mihomo-ebpf/bin/mihomoctl`（建议 `alias mihomoctl=/data/adb/modules/mihomo-ebpf/bin/mihomoctl`；以下命令均在 root shell 执行）。
@@ -244,7 +244,7 @@ block_dns53=false   # 可选：阻断上游接口 53（可能影响 bypass 应�
 
 ```bash
 bash build.sh            # 构建 linux/arm64 CLI、组装 module、生成 dist/MioBPF-v1.0.2.zip
-bash build-controller.sh # 构建控制器 App（Gradle 9.9.1 离线），生成 dist/MioBPF-Controller-v1.0.0.apk
+bash build-controller.sh # 构建控制器 App（Gradle 9.9.1 离线），生成 dist/MioBPF-Controller-v1.0.1.apk
 ```
 
 - 控制器单测：`JAVA_HOME=D:/AgentTools/jdk-17.0.2 GRADLE_USER_HOME=D:/AgentTools/gradle-home D:/AgentTools/_toolchain/gradle-9.9.1/bin/gradle --offline -p controller :app:testDebugUnitTest`（格式化/到期天数/磁贴状态映射/shell 引用）。
@@ -298,6 +298,14 @@ bash tests/integration.sh
 - **主题**：浅色/深色切换正常；修复了强制浅色时状态栏图标仍为白色的问题（按 App 主题设置 `isAppearanceLightStatusBars/NavigationBars`）。
 - **设备最终状态**：MioBPF v1.0.2 启用运行（pid 15903、`reachable:true`），私人 DNS 关闭，`吹雪云`（25 节点快照，源为测试期临时本地地址）为当前订阅；NetProxy 服务已停止且模块置 `disable`；控制器 App 与磁贴已安装。
 - **注意**：App「更新订阅」对当前测试源会失败（临时地址）；正式使用请删除后以可达的真实订阅地址重新添加，节点快照与当前配置不受影响。
+
+---
+
+### 控制器 v1.0.1 修复（2026-12-18 05:00–05:06）
+
+- **节点双描边**：从 SMART 切到具体节点后，PROXY 的选中态把“持久化选择 SMART”和“运行态实际节点”同时判为选中，出现两张青色描边卡；现在 PROXY 仅按组内持久化选择唯一高亮（选择 SMART 时只高亮 SMART 卡，自动选中的具体节点不在 PROXY 标签高亮），并在切换后重新加载 `nodes list` 使 `default-selected` 即时同步。真机验证：SMART → 仅 SMART 描边 → 点 香港•移联01 → 仅该节点描边（配置同步 `default-selected`）。
+- **出站模式下拉**：仪表盘的“出站模式”由居中按钮弹窗（带 ✓ 文本）改为 NetProxy 原版 Miuix `OverlayDropdownPreference` 下拉菜单（默认主题配色，选中项带对勾），当前节点行改用 `ArrowPreference`；真机点选 规则/全局/直连 均正确写入 `config/base.yaml`、热重载生效，测试后恢复“规则”，`curl` 204。
+- 控制器版本 `1.0.1`（versionCode 2），`dist/MioBPF-Controller-v1.0.1.apk`；截图更新 `docs/screenshots/controller-nodes.png`、新增 `docs/screenshots/controller-outbound-mode.png`。
 
 ---
 

@@ -297,7 +297,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             update { it.copy(busy = true) }
             try {
                 val switched = if (group == "PROXY") repo.selectProxy(node) else repo.selectInGroup(group, node)
-                update { it.copy(busy = false) }
+                val freshNodes = runCatching { repo.nodes() }.getOrNull()
+                update { it.copy(busy = false, nodes = freshNodes ?: it.nodes) }
                 val suffix = if (switched) "" else "（核心未运行或未即时切换，将在下次启动生效）"
                 notify("已选择 $node$suffix")
                 lastSubAt = 0

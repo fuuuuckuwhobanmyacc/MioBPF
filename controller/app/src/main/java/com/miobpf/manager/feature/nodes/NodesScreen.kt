@@ -85,7 +85,16 @@ fun NodesScreen(
         val providerNodes = fromProxy.filter { it != "DIRECT" && it != "REJECT" && it != "SMART" && it != "PROXY" }
         providerNodes
     }
-    val current = state.nodeHint ?: proxyGroup?.defaultSelected ?: ""
+    val runtimeNode = state.nodeHint.orEmpty()
+    val groupSelected = proxyGroup?.defaultSelected.orEmpty()
+    // A select group has exactly one persisted default. SMART stays highlighted
+    // only when it is the persisted choice; the runtime auto-picked member is
+    // never highlighted alongside it, which used to draw two bordered cards.
+    val proxySelectedKey = when {
+        groupSelected.isBlank() -> runtimeNode
+        groupSelected == "SMART" -> "SMART"
+        else -> groupSelected
+    }
 
     val cards: List<NodeCardModel> = buildList {
         if (selectedTab == "PROXY") {
@@ -174,7 +183,7 @@ fun NodesScreen(
                         )
                     }
                     selectedTab == "SMART" -> {
-                        val now = state.nodeHint?.takeIf { it.isNotBlank() && it != "SMART" }
+                        val now = runtimeNode.takeIf { it.isNotBlank() && it != "SMART" }
                         Text(
                             text = stringResource(R.string.nodes_smart_tip) + (now?.let { " · $it" } ?: ""),
                             style = MiuixTheme.textStyles.footnote2,
@@ -185,7 +194,7 @@ fun NodesScreen(
                 }
                 if (selectedTab == "PROXY") {
                     Text(
-                        text = stringResource(R.string.nodes_preselect) + (if (current.isNotBlank()) " · $current" else ""),
+                        text = stringResource(R.string.nodes_preselect) + (if (proxySelectedKey.isNotBlank()) " · $proxySelectedKey" else ""),
                         style = MiuixTheme.textStyles.footnote2,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
@@ -212,10 +221,9 @@ fun NodesScreen(
                 ) {
                     items(cards, key = { it.key }) { card ->
                         val selected = if (selectedTab == "PROXY") {
-                            if (card.key == "SMART" || card.key == "DIRECT") proxyGroup?.defaultSelected == card.key
-                            else proxyGroup?.defaultSelected == card.key || (proxyGroup?.defaultSelected == "SMART" && current == card.key)
+                            proxySelectedKey.isNotBlank() && card.key == proxySelectedKey
                         } else {
-                            current == card.key
+                            runtimeNode.isNotBlank() && runtimeNode != "SMART" && card.key == runtimeNode
                         }
                         val testing = state.testingGroup != null
                         val latency = if (card.key == "SMART" || card.key == "DIRECT") null else state.delays[card.key]?.toString()

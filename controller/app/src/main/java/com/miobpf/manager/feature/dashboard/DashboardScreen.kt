@@ -16,10 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -55,13 +51,14 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -82,7 +79,6 @@ fun DashboardScreen(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val barColor = if (blurBackdrop != null) Color.Transparent else colorScheme.surface
-    var showModeDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -190,14 +186,14 @@ fun DashboardScreen(
             item {
                 Spacer(Modifier.height(12.dp))
                 AppCard {
-                    InfoRow(
-                        title = stringResource(R.string.dashboard_outbound_mode),
-                        content = modeLabel(state.mode) + "  ›",
-                        onClick = { showModeDialog = true },
+                    ModeDropdownRow(
+                        state = state,
+                        onSelect = { mode -> viewModel.setMode(mode) },
                     )
-                    InfoRow(
+                    ArrowPreference(
                         title = stringResource(R.string.dashboard_current_node),
-                        content = currentNodelabel(state) + "  ›",
+                        summary = currentNodelabel(state),
+                        enabled = state.rootGranted && state.moduleReady && !state.busy,
                         onClick = onOpenNodes,
                     )
                 }
@@ -205,17 +201,26 @@ fun DashboardScreen(
             item { Spacer(Modifier.height(12.dp)) }
         }
     }
+}
 
-    if (showModeDialog) {
-        ModeDialog(
-            current = state.mode,
-            onDismiss = { showModeDialog = false },
-            onSelect = { mode ->
-                showModeDialog = false
-                viewModel.setMode(mode)
-            },
-        )
-    }
+private val MODE_VALUES = listOf("rule", "global", "direct")
+
+/** NetProxy-style outbound mode row: Miuix OverlayDropdownPreference popup with default theme colors. */
+@Composable
+private fun ModeDropdownRow(state: UiState, onSelect: (String) -> Unit) {
+    val labels = listOf(
+        stringResource(R.string.mode_rule),
+        stringResource(R.string.mode_global),
+        stringResource(R.string.mode_direct),
+    )
+    val index = MODE_VALUES.indexOf(state.mode.lowercase()).let { if (it >= 0) it else 0 }
+    OverlayDropdownPreference(
+        title = stringResource(R.string.dashboard_outbound_mode),
+        items = labels,
+        selectedIndex = index,
+        enabled = state.rootGranted && state.moduleReady && !state.busy && !state.transition,
+        onSelectedIndexChange = { i -> MODE_VALUES.getOrNull(i)?.let(onSelect) },
+    )
 }
 
 @Composable
@@ -478,41 +483,6 @@ private fun SpeedChart(samples: List<Pair<Long, Long>>, modifier: Modifier = Mod
         drawSeries(samples.map { it.second }, DownloadColor)
         drawSeries(samples.map { it.first }, UploadColor)
     }
-}
-
-@Composable
-private fun ModeDialog(current: String, onDismiss: () -> Unit, onSelect: (String) -> Unit) {
-    val options = listOf("rule" to R.string.mode_rule, "global" to R.string.mode_global, "direct" to R.string.mode_direct)
-    OverlayDialog(
-        show = true,
-        title = stringResource(R.string.dashboard_outbound_mode),
-        onDismissRequest = onDismiss,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            options.forEach { (value, labelRes) ->
-                TextButton(
-                    text = stringResource(labelRes) + if (value == current) "  ✓" else "",
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = if (value == current) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
-                    onClick = { onSelect(value) },
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            TextButton(
-                text = stringResource(R.string.common_cancel),
-                modifier = Modifier.fillMaxWidth(),
-                onClick = onDismiss,
-            )
-        }
-    }
-}
-
-@Composable
-private fun modeLabel(mode: String): String = when (mode.lowercase()) {
-    "rule" -> stringResource(R.string.mode_rule)
-    "global" -> stringResource(R.string.mode_global)
-    "direct" -> stringResource(R.string.mode_direct)
-    else -> mode
 }
 
 @Composable

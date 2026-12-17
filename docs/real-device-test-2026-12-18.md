@@ -205,3 +205,18 @@ rm -f /data/adb/modules/mihomo-ebpf/disable
 - 私人 DNS：`off`（从自动改为关闭后需开关一次 Wi-Fi 才立即生效，否则出现 DoT 绕过导致 fake-ip 未生效、默认 `curl` 走 IPv6 失败；开关 Wi-Fi 后 `ping www.google.com → 198.18.0.16`、`curl` 204）。
 - NetProxy：服务停止，`/data/adb/modules/netproxy/disable` 存在（其 `netproxyctl` 守护进程仍在后台，不占用 9090；重启后不会自启）。
 - 控制器 App：`com.miobpf.manager` v1.0.0 已安装，主题恢复“跟随系统”，磁贴已添加；数据目录中 `吹雪云` 的源为测试期临时地址（`sub update` 会失败但保留旧数据，正式使用需重新添加可达订阅地址）。
+
+
+---
+
+## 8. 追加：控制器 v1.0.1 修复真机验证（2026-12-18 05:00–05:06）
+
+- **版本**：`com.miobpf.manager` v1.0.1（versionCode 2），`dist/MioBPF-Controller-v1.0.1.apk`（12,747,421 字节，SHA-256 `72197c28966803a82aec6bef016fec5a47b835481ae5df7fdad1189d8f84d01e`）；覆盖安装成功。
+- **问题 1：节点页双选中框**
+  - 现象：PROXY 组持久化选择为 SMART 时，`NodesScreen` 的选中判定在 SMART 卡（`defaultSelected=="SMART"`）与运行态实际节点（`defaultSelected=="SMART" && nodeHint==该节点`）上同时成立，出现两个青色描边框；用户从 SMART 点到具体节点后可复现。
+  - 修复：`NodesScreen` 为 PROXY 标签计算单一 `proxySelectedKey`（组 `default-selected` 非空时以它为准，为 SMART 时只高亮 SMART；为空才回退运行态 `nodeHint`）；SMART 标签页才按运行态实际节点高亮；`AppViewModel.selectNode` 切换后重新执行 `nodes list` 更新 `state.nodes`，使 `default-selected` 立即一致。
+  - 真机复测：PROXY 选择 香港•移联01 → 仅该卡描边（`SMART` 无框）；点 SMART → 仅 SMART 描边（无具体节点框，`default-selected: SMART`）；点 香港•移联01 → 仅该节点描边（`default-selected` 同步为香港节点，`running:true/reachable:true`）。截图更新为 `docs/screenshots/controller-nodes.png`。
+- **问题 2：出站模式选择样式**
+  - 修复：移除自绘居中 `OverlayDialog`（按钮列表 + 文本 `✓`），改用 NetProxy 原版所用 Miuix 0.9.4 `OverlayDropdownPreference`（标题 + 当前值 + 下拉弹层，Miuix 默认配色与选中对勾，不再自定义颜色）；“当前节点”行同时改为同风格的 `ArrowPreference`。`DashboardScreen` 删除 `ModeDialog`/`modeLabel` 与无用导入。
+  - 真机复测：点击“出站模式”弹出下拉（`docs/screenshots/controller-outbound-mode.png`）；点选 `全局` → `mihomoctl mode` 返回 `global`，点选 `直连` → `direct`，点选 `规则` → `rule` 并保持；热重载后 `curl https://www.google.com/generate_204` 返回 204。测试结束模式为 `rule`，PROXY 恢复为用户原先选择的 香港•移联01，核心运行中（pid 15903，`reachable:true`）。
+- **复位说明**：测试中临时把 `PROXY` 切到 SMART 验证双框修复，随后点回 香港•移联01；`default-selected` 最终与用户原状态一致；MioBPF v1.0.2 运行、私人 DNS off、NetProxy 停用+disable 状态未变。
