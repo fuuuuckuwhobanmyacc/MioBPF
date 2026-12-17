@@ -152,6 +152,7 @@ dns-guard: disabled        # 清理后 v4/v6 匹配规则数均为 0
 
 - NetProxy v8.6.2：已恢复运行（`service start`，`active_backend=ebpf`，选路 `吹雪云/🇯🇵日本•移联01`，ebpf 状态 `ready`）。其本身未设置开机自启（`module/auto_start` 关闭，属原有配置）。
 - MioBPF v1.0.1：`/data/adb/modules/mihomo-ebpf` 保留，`/data/adb/modules/mihomo-ebpf/disable` 存在（下次重启不自启）；`/data/adb/mihomo-ebpf` 数据保留（含测试导入的 `demo` 订阅元数据，权限 0600）。
+- 注意：`demo` 订阅的 `source` 是测试期临时的 `http://127.0.0.1:18080/…`（通过 `adb reverse` 临时提供的主机 HTTP 服务），其节点快照（25 个）已缓存在 `subscriptions/providers/demo.yaml`，可直接用于选路；后续正式使用建议 `mihomoctl sub remove demo` 后用真实订阅 URL 重新 `sub add`，不要依赖当前的 `sub update demo`。
 - 切换使用 MioBPF：
 
 ```sh
