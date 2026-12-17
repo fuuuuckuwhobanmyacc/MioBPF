@@ -1,0 +1,107 @@
+// Package paths resolves filesystem locations, honoring environment overrides
+// so the CLI can be exercised on a host (MIHOMO_DEV_ROOT or per-dir variables).
+package paths
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const (
+	DefaultModuleDir  = "/data/adb/modules/mihomo-ebpf"
+	DefaultDataDir    = "/data/adb/mihomo-ebpf"
+	DefaultRuntimeDir = "/dev/mihomo-ebpf"
+)
+
+type Paths struct {
+	ModuleDir  string
+	DataDir    string
+	RuntimeDir string
+	CoreBin    string
+}
+
+func envOr(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+func Load() Paths {
+	p := Paths{}
+	devRoot := strings.TrimSpace(os.Getenv("MIHOMO_DEV_ROOT"))
+	if devRoot != "" {
+		p.ModuleDir = filepath.Join(devRoot, "module")
+		p.DataDir = filepath.Join(devRoot, "data")
+		p.RuntimeDir = filepath.Join(devRoot, "runtime")
+	} else {
+		p.ModuleDir = DefaultModuleDir
+		p.DataDir = DefaultDataDir
+		p.RuntimeDir = DefaultRuntimeDir
+	}
+	p.ModuleDir = envOr("MIHOMO_MODULE_DIR", p.ModuleDir)
+	p.DataDir = envOr("MIHOMO_DATA_DIR", p.DataDir)
+	p.RuntimeDir = envOr("MIHOMO_RUNTIME_DIR", p.RuntimeDir)
+	p.CoreBin = envOr("MIHOMO_CORE_BIN", filepath.Join(p.ModuleDir, "bin", "mihomo"))
+	return p
+}
+
+func (p Paths) CoreBak() string { return filepath.Join(p.ModuleDir, "bin", "mihomo.bak") }
+func (p Paths) CtlBin() string  { return filepath.Join(p.ModuleDir, "bin", "mihomoctl") }
+
+func (p Paths) DefaultsDir() string   { return filepath.Join(p.ModuleDir, "defaults") }
+func (p Paths) ConfigDir() string     { return filepath.Join(p.DataDir, "config") }
+func (p Paths) SubDir() string        { return filepath.Join(p.DataDir, "subscriptions") }
+func (p Paths) ProvidersDir() string  { return filepath.Join(p.DataDir, "subscriptions", "providers") }
+func (p Paths) SubMeta() string       { return filepath.Join(p.DataDir, "subscriptions", "meta.json") }
+func (p Paths) RulesDir() string      { return filepath.Join(p.DataDir, "rules") }
+func (p Paths) RulesSources() string  { return filepath.Join(p.DataDir, "rules", "sources.json") }
+func (p Paths) CacheDir() string      { return filepath.Join(p.DataDir, "cache") }
+func (p Paths) RevisionsFile() string { return filepath.Join(p.CacheDir(), "revisions.json") }
+func (p Paths) NodesIndex() string    { return filepath.Join(p.CacheDir(), "nodes-index.json") }
+func (p Paths) LockFile() string      { return filepath.Join(p.CacheDir(), "mihomoctl.lock") }
+func (p Paths) DataInfoDir() string   { return filepath.Join(p.DataDir, "data") }
+func (p Paths) LogsDir() string       { return filepath.Join(p.DataDir, "data", "logs") }
+func (p Paths) CoreLog() string       { return filepath.Join(p.DataDir, "data", "logs", "mihomo.log") }
+func (p Paths) ServiceLog() string    { return filepath.Join(p.DataDir, "data", "logs", "service.log") }
+func (p Paths) SmartDir() string      { return filepath.Join(p.DataDir, "data", "smart") }
+func (p Paths) GeoDir() string        { return filepath.Join(p.DataDir, "data", "geo") }
+func (p Paths) CoreMeta() string      { return filepath.Join(p.DataDir, "data", "core-meta.json") }
+
+// RuntimeConfig is the generated merged config (persistent data directory).
+func (p Paths) RuntimeConfig() string { return filepath.Join(p.DataDir, "runtime", "config.yaml") }
+func (p Paths) RuntimeConfigBak() string {
+	return filepath.Join(p.DataDir, "runtime", "config.yaml.bak")
+}
+
+func (p Paths) PidFile() string        { return filepath.Join(p.RuntimeDir, "mihomo.pid") }
+func (p Paths) ServiceLock() string    { return filepath.Join(p.RuntimeDir, "service.lock") }
+func (p Paths) EffectiveState() string { return filepath.Join(p.RuntimeDir, "effective-state.json") }
+func (p Paths) StoppedMarker() string  { return filepath.Join(p.RuntimeDir, "stopped") }
+func (p Paths) CircuitMarker() string  { return filepath.Join(p.RuntimeDir, "circuit-open") }
+func (p Paths) TxJournal() string      { return filepath.Join(p.RuntimeDir, "tx.journal") }
+func (p Paths) ConfigFragment(name string) string {
+	return filepath.Join(p.ConfigDir(), name)
+}
+func (p Paths) ProviderFile(name string) string {
+	return filepath.Join(p.ProvidersDir(), name+".yaml")
+}
+func (p Paths) RuleFile(name string) string {
+	return filepath.Join(p.RulesDir(), name+".mrs")
+}
+
+// EnsureDataDirs creates the persistent/transient directories owned by the module.
+func (p Paths) EnsureDataDirs() error {
+	dirs := []string{
+		p.ConfigDir(), p.SubDir(), p.ProvidersDir(), p.RulesDir(), p.CacheDir(),
+		p.DataInfoDir(), p.LogsDir(), p.SmartDir(), p.GeoDir(),
+		filepath.Join(p.DataDir, "runtime"), p.RuntimeDir,
+	}
+	for _, d := range dirs {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
+}

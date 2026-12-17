@@ -1,0 +1,314 @@
+#!/usr/bin/env bash
+# Host-side integration test for mihomoctl using a real same-commit mihomo binary
+# for `-t` validation and optional runtime API tests.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+CTL="${MIHOMOCTL:-}"
+if [ -z "$CTL" ]; then
+  if [ -f build/host/mihomoctl.exe ]; then CTL="build/host/mihomoctl.exe"; else CTL="build/host/mihomoctl"; fi
+fi
+if [ ! -f "$CTL" ]; then
+  echo "ERROR: mihomoctl host binary not found: $CTL (run build.sh first)" >&2
+  exit 1
+fi
+CORE="${MIHOMO_TEST_CORE:-}"
+if [ -z "$CORE" ] || [ ! -f "$CORE" ]; then
+  echo "ERROR: set MIHOMO_TEST_CORE to a runnable same-commit mihomo binary" >&2
+  exit 1
+fi
+PORT="${TEST_PORT:-18765}"
+
+IT="$ROOT/build/it"
+rm -rf "$IT"
+mkdir -p "$IT/module" "$IT/pm"
+cp -r module/defaults "$IT/module/"
+cat > "$IT/pm/user-0.txt" <<'EOF'
+package:com.android.phone uid:1001
+package:com.android.providers.telephony uid:1001
+package:com.tencent.mm uid:10123
+package:com.example.reader uid:10456
+EOF
+cat > "$IT/pm/user-10.txt" <<'EOF'
+package:com.android.phone uid:1001
+package:com.tencent.mm uid:1010123
+package:com.example.reader uid:1010456
+EOF
+
+export MIHOMO_DEV_ROOT="$(cd "$IT" && pwd)"
+export MIHOMO_CORE_BIN="$(cd "$(dirname "$CORE")" && pwd)/$(basename "$CORE")"
+export MIHOMO_PM_DIR="$(cd "$IT/pm" && pwd)"
+DATA="$MIHOMO_DEV_ROOT/data"
+
+python tests/http_server.py "$PORT" > "$IT/http.log" 2>&1 &
+SERVER_PID=$!
+cleanup() { kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; }
+trap cleanup EXIT
+for i in $(seq 1 40); do
+  if curl --noproxy '*' -s -o /dev/null "http://127.0.0.1:$PORT/empty.yaml"; then break; fi
+  sleep 0.2
+done
+
+PASS=0; FAIL=0; LAST_RC=0
+ok() { PASS=$((PASS+1)); echo "  PASS  $1"; }
+bad() { FAIL=$((FAIL+1)); echo "  FAIL  $1"; sed -n '1,25p' "$IT/out.json" 2>/dev/null; }
+run() { shift 0; local name="$1"; shift; "$CTL" "$@" > "$IT/out.json" 2> "$IT/err.log"; LAST_RC=$?; return 0; }
+assert_ok() { if [ "$LAST_RC" -eq 0 ]; then ok "$1"; else bad "$1 (rc=$LAST_RC)"; fi; }
+assert_fail() { if [ "$LAST_RC" -ne 0 ]; then ok "$1"; else bad "$1 (expected failure)"; fi; }
+assert_py() {
+  local name="$1" code="$2"
+  if python -c "$code" "$IT/out.json" "$DATA" "$IT" "$PORT" 2>"$IT/assert.err"; then
+    ok "$name"
+  else
+    echo "--- assert error:"; cat "$IT/assert.err"; bad "$name"
+  fi
+}
+
+echo "== 1. init =="
+run init init; assert_ok "init succeeds"
+assert_py "init created config + offline rules" '
+import sys,os,json,re
+d=json.load(open(sys.argv[1]))
+assert d["ok"] and d["secret_generated"]
+data=sys.argv[2]
+for f in ["config/base.yaml","config/inbound.yaml","config/dns.yaml","config/proxy-groups.yaml","config/rules.yaml","config/app-policy.conf","rules/cn_ip.mrs","rules/cn_domain.mrs"]:
+    assert os.path.exists(os.path.join(data,f)), f
+base=open(os.path.join(data,"config/base.yaml"),encoding="utf-8").read()
+assert "__SECRET__" not in base and "__DATA_DIR__" not in base
+m=re.search(r"secret:\s*\"([0-9a-f]+)\"", base)
+assert m and len(m.group(1))==48
+'
+SECRET="$(python -c "import re,sys;print(re.search(r'secret:\s*\"([0-9a-f]+)\"',open(sys.argv[1],encoding='utf-8').read()).group(1))" "$DATA/config/base.yaml")"
+BASE1="$(sha256sum "$DATA/config/base.yaml" | cut -d' ' -f1)"
+echo "0:com.example.reader bypass" > "$DATA/config/app-policy.conf"
+run init2 init; assert_ok "second init succeeds"
+assert_py "init preserves existing user config" '
+import sys,json
+d=json.load(open(sys.argv[1]))
+assert d["ok"] and not d["secret_generated"]
+assert "config/base.yaml" in d["preserved"]
+'
+[ "$BASE1" = "$(sha256sum "$DATA/config/base.yaml" | cut -d' ' -f1)" ] && ok "base.yaml unchanged by re-init" || bad "base.yaml changed by re-init"
+cp "$IT/module/defaults/app-policy.conf" "$DATA/config/app-policy.conf"
+
+echo "== 2. merge =="
+run merge merge; assert_ok "merge succeeds with mihomo -t"
+assert_py "runtime config valid and policy injected" '
+import sys,json,os
+d=json.load(open(sys.argv[1])); assert d["ok"] and d["validated"]
+data=sys.argv[2]
+rt=open(os.path.join(data,"runtime/config.yaml"),encoding="utf-8").read()
+assert "ipv6: true" in rt and "store-selected: false" in rt
+assert "type: ebpf" in rt and "mode: local" in rt
+assert "cn_ip" in rt and "dns-mode: hijack" in rt
+assert "exclude-uid:" in rt and "- 1001" in rt
+assert "enhanced-mode: fake-ip" in rt and "ipv6: false" in rt
+assert os.path.exists(os.path.join(data,"cache/nodes-index.json"))
+'
+
+echo "== 3. subscription add / redaction / nodes / preselect =="
+run subadd sub add demo "http://127.0.0.1:$PORT/sub.yaml?v=flip" --interval 12 --header "X-Test: tok-value"
+assert_ok "sub add (remote, custom header) succeeds"
+assert_py "sub add redacts url and header values in output" '
+import sys,json
+raw=open(sys.argv[1],encoding="utf-8").read()+open(sys.argv[3]+"/err.log",encoding="utf-8").read()
+d=json.loads(open(sys.argv[1],encoding="utf-8").read())
+assert d["ok"] and d["subscription"]["node_count"]==3
+assert d["subscription"]["userinfo"]["total"]==1073741824
+assert ("127.0.0.1:"+sys.argv[4]) not in raw, raw
+assert "tok-value" not in raw, raw
+'
+[ -f "$DATA/subscriptions/providers/demo.yaml" ] && ok "provider file written" || bad "provider file missing"
+run sublist sub list; assert_ok "sub list succeeds"
+assert_py "sub list redacts source & headers and never prints token" '
+import sys,json
+raw=open(sys.argv[1],encoding="utf-8").read(); d=json.loads(raw)
+s=d["subscriptions"][0]
+assert s["source"]=="http://***" and s["headers"]["X-Test"]=="***"
+assert ("127.0.0.1:"+sys.argv[4]) not in raw and "tok-value" not in raw
+'
+run nodes1 nodes list; assert_ok "nodes list (stopped core)"
+assert_py "nodes-index has provider nodes in PROXY and SMART" '
+import sys,json
+d=json.load(open(sys.argv[1])); groups={g["name"]:g for g in d["groups"]}
+assert "节点A" in groups["PROXY"]["members"] and "SMART" in groups["PROXY"]["members"]
+assert set(groups["SMART"]["members"])>={"节点A","节点B","节点C"}
+assert d["nodes"]["节点A"]["provider"]=="demo"
+'
+run presel nodes preselect PROXY "节点A"; assert_ok "nodes preselect PROXY 节点A"
+assert_py "default-selected patched and comments preserved" '
+import sys,os,re
+s=open(os.path.join(sys.argv[2],"config/proxy-groups.yaml"),encoding="utf-8").read()
+assert re.search(r"default-selected:\s*节点A", s), s
+assert "# 代理组" in s
+'
+run presel_bad nodes preselect PROXY "不存在节点"; assert_fail "preselect rejects unknown node"
+run presel_smart nodes preselect SMART "节点A"; assert_fail "preselect rejects non-select group"
+
+echo "== 4. subscription update fallback & failure isolation =="
+run subupd sub update demo; assert_ok "sub update (v2) succeeds"
+assert_py "missing default-selected falls back to first member with warning" '
+import sys,json,os
+d=json.load(open(sys.argv[1])); r=d["result"]
+assert d["ok"] and r["ok"] and r["node_count"]==2
+assert any("节点A" in w and "fell back" in w for w in r["warnings"]), r
+s=open(os.path.join(sys.argv[2],"config/proxy-groups.yaml"),encoding="utf-8").read()
+assert "default-selected: SMART" in s, s
+prov=open(os.path.join(sys.argv[2],"subscriptions/providers/demo.yaml"),encoding="utf-8").read()
+assert "节点A" not in prov
+'
+run addflaky sub add flaky "http://127.0.0.1:$PORT/flaky.yaml"; assert_ok "sub add flaky fixture"
+FLAKY_SHA="$(sha256sum "$DATA/subscriptions/providers/flaky.yaml" | cut -d' ' -f1)"
+run updflaky sub update flaky; assert_fail "sub update rejects HTML error page"
+assert_py "failed update records last_error and keeps old provider" '
+import sys,json,os
+data=sys.argv[2]
+prov=open(os.path.join(data,"subscriptions/providers/flaky.yaml"),encoding="utf-8").read()
+assert "节点A" in prov
+meta=json.load(open(os.path.join(data,"subscriptions/meta.json"),encoding="utf-8"))
+st=meta["subscriptions"]["flaky"]
+assert st["last_status"]=="error" and "HTML" in st["last_error"]
+'
+[ "$FLAKY_SHA" = "$(sha256sum "$DATA/subscriptions/providers/flaky.yaml" | cut -d' ' -f1)" ] && ok "provider file bytes unchanged after failed update" || bad "provider file changed after failed update"
+
+run dis sub disable flaky; assert_ok "sub disable flaky"
+assert_py "disable removes provider refs but keeps provider file" '
+import sys,os
+txt=open(os.path.join(sys.argv[2],"config/proxy-groups.yaml"),encoding="utf-8").read()
+assert "flaky" not in txt, txt
+prov=open(os.path.join(sys.argv[2],"subscriptions/providers/flaky.yaml"),encoding="utf-8").read()
+assert "节点A" in prov
+rt=open(os.path.join(sys.argv[2],"runtime/config.yaml"),encoding="utf-8").read()
+assert "flaky" not in rt
+'
+run en sub enable flaky; assert_ok "sub enable flaky"
+run rem sub remove flaky; assert_ok "sub remove flaky"
+assert_py "remove deletes provider file and meta entry" '
+import sys,os,json
+data=sys.argv[2]
+assert not os.path.exists(os.path.join(data,"subscriptions/providers/flaky.yaml"))
+meta=json.load(open(os.path.join(data,"subscriptions/meta.json"),encoding="utf-8"))
+assert "flaky" not in meta["subscriptions"]
+'
+
+echo "== 5. rules update =="
+OLD_RULE_SHA="$(sha256sum "$DATA/rules/cn_ip.mrs" | cut -d' ' -f1)"
+run rulebad rules update cn_ip --url "http://127.0.0.1:$PORT/rules/bad.mrs"; assert_fail "rules update rejects HTML/bad mrs"
+[ "$OLD_RULE_SHA" = "$(sha256sum "$DATA/rules/cn_ip.mrs" | cut -d' ' -f1)" ] && ok "old rule preserved after bad update" || bad "rule changed after bad update"
+GOOD_SHA="$(sha256sum "$IT/module/defaults/cn_ip.mrs" | cut -d' ' -f1)"
+run ruleok rules update cn_ip --url "http://127.0.0.1:$PORT/rules/valid-copy.mrs" --sha256 "$GOOD_SHA"; assert_ok "rules update with matching sha256 succeeds"
+run rulelist rules list; assert_ok "rules list succeeds"
+assert_py "rules list reports valid mrs" '
+import sys,json
+d=json.load(open(sys.argv[1])); f=[x for x in d["files"] if x["name"]=="cn_ip"][0]
+assert f["valid"] and f["sha256"]
+'
+
+echo "== 6. apps multi-user policy =="
+run appset apps set "10:com.example.reader" proxy; assert_ok "apps set 10:com.example.reader proxy"
+assert_py "whitelist include-uid injected for user 10 UID" '
+import sys,json,os
+d=json.load(open(sys.argv[1])); p=d["app_policy"]
+assert p["mode"]=="whitelist" and 1010456 in p["include_uid"] and 1001 in p["exclude_uid"]
+rt=open(os.path.join(sys.argv[2],"runtime/config.yaml"),encoding="utf-8").read()
+assert "include-uid:" in rt and "- 1010456" in rt and "- 1001" in rt
+'
+run apprm apps remove "10:com.example.reader"; assert_ok "apps remove"
+assert_py "removing last proxy returns to blacklist mode" '
+import sys,json
+p=json.load(open(sys.argv[1]))["app_policy"]
+assert p["mode"]=="blacklist" and not p.get("include_uid")
+'
+
+echo "== 7. diagnose redaction & corrupt omission =="
+printf '{broken json' > "$DATA/cache/nodes-index.json"
+run diag diagnose; assert_ok "diagnose succeeds"
+assert_py "diagnose omits corrupt JSON with reason and redacts tokens/URLs" '
+import sys,json
+d=json.load(open(sys.argv[1])); assert d["ok"] and d["redacted"]
+b=json.load(open(d["bundle_path"],encoding="utf-8"))
+f=[x for x in b["files"] if x["label"]=="cache/nodes-index.json"][0]
+assert f["status"]=="corrupt" and not f.get("content") and f.get("reason"), f
+raw=open(d["bundle_path"],encoding="utf-8").read()
+assert "tok-value" not in raw and ("127.0.0.1:"+sys.argv[4]) not in raw
+'
+if SECRET="$SECRET" python - "$IT" <<'PY2'
+import json,sys,os
+it=sys.argv[1]; secret=os.environ["SECRET"]
+b=json.load(open(os.path.join(it,"out.json"),encoding="utf-8"))
+raw=open(b["bundle_path"],encoding="utf-8").read()
+assert secret not in raw, "secret leaked in diagnose bundle"
+PY2
+then ok "real secret absent from diagnose bundle"; else bad "real secret leaked in diagnose bundle"; fi
+run merge_rebuild merge; assert_ok "merge rebuilds corrupt nodes-index"
+
+echo "== 8. probe / shared / status (stopped core) =="
+run probe probe; assert_ok "probe succeeds"
+assert_py "probe reports honest statuses" '
+import sys,json
+d=json.load(open(sys.argv[1])); r=d["result"]
+for k in ["kernel","root","cgroup2","bpffs","tc","selinux","private_dns_mode","default_route"]:
+    assert r[k]["status"] in ("ok","missing","warn","unknown","unsupported"), (k,r[k])
+'
+run sharedst shared status; assert_ok "shared status succeeds"
+assert_py "shared disabled in local mode" '
+import sys,json
+s=json.load(open(sys.argv[1]))["shared"]; assert s["mode"]=="local" and s["state"]=="disabled"
+'
+run st status; assert_ok "status succeeds"
+assert_py "status reports stopped & configured" '
+import sys,json
+d=json.load(open(sys.argv[1]))
+assert d["configured"]["runtime_present"] and d["effective"]["running"] is False and d["shared"]["state"]=="disabled"
+'
+
+echo "== 9. core rejection =="
+echo "not an elf" > "$IT/notelf.bin"
+run corebad core update "$IT/notelf.bin"; assert_fail "core update rejects non-ELF"
+run corestat core status; assert_ok "core status succeeds"
+assert_py "core status reports pinned metadata" '
+import sys,json
+s=json.load(open(sys.argv[1]))["status"]
+assert s["pinned_version"]=="alpha-smart-319c9cd-ebpf" and s["pinned_sha256"].startswith("d4057220")
+assert s["running"] is False
+'
+
+echo "== 10. running-core API tests =="
+run start start --timeout 8; assert_ok "start core (same-commit build)"
+run st2 status; assert_ok "status while running"
+assert_py "status sees core reachable" '
+import sys,json
+d=json.load(open(sys.argv[1])); e=d["effective"]
+assert e["running"] and e["reachable"], e
+'
+run subupd2 sub update demo; assert_ok "sub update while running"
+assert_py "running sub update hot-reloads provider" '
+import sys,json
+r=json.load(open(sys.argv[1]))["result"]
+assert r["ok"] and r.get("hot_reloaded") is True, r
+'
+run ruleok2 rules update cn_ip --url "http://127.0.0.1:$PORT/rules/valid-copy.mrs"; assert_ok "rules update while running"
+assert_py "running rules update hot-reloads provider" '
+import sys,json
+r=json.load(open(sys.argv[1]))["result"]
+assert r["ok"] and r.get("hot_reloaded") is True, r
+'
+run sop stop; assert_ok "stop core"
+run st3 status; assert_ok "status after stop"
+assert_py "core stopped and unreachable" '
+import sys,json
+e=json.load(open(sys.argv[1]))["effective"]; assert not e["running"] and not e["reachable"]
+'
+printf 'broken: [unclosed\n' > "$DATA/runtime/config.yaml"
+run rb start --timeout 6; assert_ok "start rolls back to runtime/config.yaml.bak"
+assert_py "rollback flag reported" '
+import sys,json
+d=json.load(open(sys.argv[1])); assert d["ok"] and d["rolled_back"] is True, d
+'
+run stop2 stop; assert_ok "stop after rollback"
+
+echo
+echo "RESULT: PASS=$PASS FAIL=$FAIL"
+[ "$FAIL" -eq 0 ]

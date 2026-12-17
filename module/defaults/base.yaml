@@ -1,0 +1,18 @@
+# 基础全局设置 —— 原生 mihomo 配置片段（config/*.yaml 为唯一事实源）
+# 首次安装由 customize.sh / `mihomoctl init` 把密钥占位符替换为随机持久密钥；
+# 覆盖升级绝不覆盖已有用户配置。
+ipv6: true
+mode: rule
+log-level: info
+external-controller: 127.0.0.1:9090
+# 固定持久化密钥（禁止每次启动随机生成），仅监听 loopback
+secret: "__SECRET__"
+profile:
+  # 关键：禁用 cache.db 的选中项持久化，避免覆盖 proxy-groups.yaml 里的 default-selected
+  store-selected: false
+  store-fake-ip: false
+# 备用 geodata 源（当前规则只使用离线 cn_ip.mrs / cn_domain.mrs，启动无需联网下载 geodata）
+geox-url:
+  geoip: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat"
+  geosite: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"
+  mmdb: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb"

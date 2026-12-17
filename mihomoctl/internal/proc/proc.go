@@ -1,0 +1,312 @@
+// Package proc manages the mihomo core process lifecycle and health checks.
+package proc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+
+	"mihomoctl/internal/apix"
+	"mihomoctl/internal/configx"
+	"mihomoctl/internal/errs"
+	"mihomoctl/internal/fsx"
+	"mihomoctl/internal/paths"
+	"mihomoctl/internal/redact"
+	"mihomoctl/internal/store"
+)
+
+type EffectiveState struct {
+	Running       bool   `json:"running"`
+	PID           int    `json:"pid,omitempty"`
+	StartedAt     string `json:"started_at,omitempty"`
+	CoreVersion   string `json:"core_version,omitempty"`
+	SharedState   string `json:"shared_state,omitempty"`
+	StoppedByUser bool   `json:"stopped_by_user,omitempty"`
+	UpdatedAt     string `json:"updated_at"`
+	LastError     string `json:"last_error,omitempty"`
+}
+
+type StartOptions struct {
+	Timeout       time.Duration
+	AllowRollback bool
+	SkipMerge     bool
+}
+
+type StartResult struct {
+	Running        bool   `json:"running"`
+	PID            int    `json:"pid"`
+	Started        bool   `json:"started"`
+	AlreadyRunning bool   `json:"already_running"`
+	RolledBack     bool   `json:"rolled_back,omitempty"`
+	CoreVersion    string `json:"core_version,omitempty"`
+	LogFile        string `json:"log_file"`
+}
+
+type StopResult struct {
+	Stopped        bool `json:"stopped"`
+	AlreadyStopped bool `json:"already_stopped"`
+	PID            int  `json:"pid,omitempty"`
+}
+
+func ReadPID(p paths.Paths) int {
+	data, err := os.ReadFile(p.PidFile())
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+	return n
+}
+
+func WritePID(p paths.Paths, pid int) error {
+	return fsx.AtomicWriteFile(p.PidFile(), []byte(strconv.Itoa(pid)+"\n"), 0o600)
+}
+
+func Client(p paths.Paths) *apix.Client {
+	addr, secret := configx.ControllerFromDisk(p)
+	return apix.New(addr, secret)
+}
+
+func ReadEffective(p paths.Paths) EffectiveState {
+	var st EffectiveState
+	_ = store.ReadJSON(p.EffectiveState(), &st)
+	return st
+}
+
+func WriteEffective(p paths.Paths, st EffectiveState) {
+	st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	_ = store.WriteJSON(p.EffectiveState(), &st, 0o600)
+}
+
+func logTail(p paths.Paths) string {
+	return redact.String(fsx.TailFile(p.CoreLog(), 25, 4096))
+}
+
+// IsRunning reconciles the PID file with the OS process table and clears stale PIDs.
+func IsRunning(p paths.Paths) (bool, int) {
+	pid := ReadPID(p)
+	if pid <= 0 {
+		return false, 0
+	}
+	if !Alive(pid) {
+		_ = os.Remove(p.PidFile())
+		return false, 0
+	}
+	return true, pid
+}
+
+func waitHealthy(ctx context.Context, p paths.Paths, pid int, timeout time.Duration) (string, error) {
+	deadline := time.Now().Add(timeout)
+	client := Client(p)
+	for {
+		if !Alive(pid) {
+			return "", fmt.Errorf("core exited during startup")
+		}
+		cctx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
+		ver, err := client.Version(cctx)
+		cancel()
+		if err == nil {
+			v := fmt.Sprint(ver["version"])
+			if v == "" || v == "<nil>" {
+				v = "unknown"
+			}
+			return v, nil
+		}
+		if time.Now().After(deadline) {
+			return "", fmt.Errorf("health check timed out after %s", timeout)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+func startOnce(p paths.Paths, timeout time.Duration) (int, string, error) {
+	if err := os.MkdirAll(p.LogsDir(), 0o755); err != nil {
+		return 0, "", err
+	}
+	logf, err := os.OpenFile(p.CoreLog(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return 0, "", errs.Wrap(errs.CodeInternal, err, "open core log")
+	}
+	defer logf.Close()
+	cmd := exec.Command(p.CoreBin, "-d", p.DataDir, "-f", p.RuntimeConfig())
+	cmd.Dir = p.DataDir
+	cmd.Stdout = logf
+	cmd.Stderr = logf
+	cmd.SysProcAttr = DetachAttr()
+	cmd.Env = append(os.Environ(), "MIHOMO_EBPF_MODULE=1")
+	if err := cmd.Start(); err != nil {
+		return 0, "", errs.Wrap(errs.CodeInternal, err, "spawn mihomo core")
+	}
+	pid := cmd.Process.Pid
+	_ = WritePID(p, pid)
+	version, herr := waitHealthy(context.Background(), p, pid, timeout)
+	if herr != nil {
+		_ = cmd.Process.Kill()
+		_, _ = cmd.Process.Wait()
+		_ = os.Remove(p.PidFile())
+		return pid, "", errs.New("start_failed", "%v; recent log:\n%s", herr, logTail(p))
+	}
+	_ = cmd.Process.Release()
+	return pid, version, nil
+}
+
+func markStopped(p paths.Paths, reason string) {
+	_ = fsx.AtomicWriteFile(p.StoppedMarker(), []byte(reason+"\n"), 0o600)
+}
+
+func Start(p paths.Paths, opts StartOptions) (*StartResult, error) {
+	if opts.Timeout <= 0 {
+		opts.Timeout = 15 * time.Second
+	}
+	if err := p.EnsureDataDirs(); err != nil {
+		return nil, errs.Wrap(errs.CodeInternal, err, "create data dirs")
+	}
+	lock, err := fsx.AcquireLock(p.ServiceLock())
+	if err != nil {
+		return nil, errs.Wrap(errs.CodeInternal, err, "acquire service lock")
+	}
+	defer lock.Release()
+
+	if running, pid := IsRunning(p); running {
+		return &StartResult{Running: true, PID: pid, AlreadyRunning: true, Started: false, LogFile: p.CoreLog()}, nil
+	}
+	if !fsx.Exists(p.CoreBin) {
+		return nil, errs.New(errs.CodeNotFound, "core binary not found at %s", p.CoreBin)
+	}
+	if !fsx.Exists(p.RuntimeConfig()) {
+		if opts.SkipMerge {
+			return nil, errs.New(errs.CodeNotFound, "runtime/config.yaml missing; run `mihomoctl merge` first")
+		}
+		b, berr := configx.Build(p)
+		if berr != nil {
+			return nil, berr
+		}
+		if cerr := configx.Commit(p, b); cerr != nil {
+			return nil, cerr
+		}
+	}
+	_ = os.Remove(p.StoppedMarker())
+	_ = os.Remove(p.CircuitMarker())
+
+	pid, version, serr := startOnce(p, opts.Timeout)
+	if serr == nil {
+		st := ReadEffective(p)
+		st.Running = true
+		st.PID = pid
+		st.StartedAt = time.Now().UTC().Format(time.RFC3339)
+		st.CoreVersion = version
+		st.StoppedByUser = false
+		st.LastError = ""
+		if b, berr := configx.Build(p); berr == nil {
+			st.SharedState = b.Shared.State
+		}
+		WriteEffective(p, st)
+		return &StartResult{Running: true, PID: pid, Started: true, CoreVersion: version, LogFile: p.CoreLog()}, nil
+	}
+
+	// Automatic rollback to the previous known-good runtime config.
+	firstErr := serr
+	if opts.AllowRollback && fsx.Exists(p.RuntimeConfigBak()) {
+		if cerr := fsx.CopyFile(p.RuntimeConfigBak(), p.RuntimeConfig(), 0o600); cerr == nil {
+			pid2, version2, serr2 := startOnce(p, opts.Timeout)
+			if serr2 == nil {
+				st := ReadEffective(p)
+				st.Running = true
+				st.PID = pid2
+				st.StartedAt = time.Now().UTC().Format(time.RFC3339)
+				st.CoreVersion = version2
+				st.StoppedByUser = false
+				st.LastError = ""
+				WriteEffective(p, st)
+				return &StartResult{Running: true, PID: pid2, Started: true, RolledBack: true, CoreVersion: version2, LogFile: p.CoreLog()}, nil
+			}
+			firstErr = serr2
+		}
+	}
+	st := ReadEffective(p)
+	st.Running = false
+	st.PID = 0
+	st.LastError = redact.String(firstErr.Error())
+	WriteEffective(p, st)
+	return nil, firstErr
+}
+
+func Stop(p paths.Paths) (*StopResult, error) {
+	lock, err := fsx.AcquireLock(p.ServiceLock())
+	if err != nil {
+		return nil, errs.Wrap(errs.CodeInternal, err, "acquire service lock")
+	}
+	defer lock.Release()
+
+	pid := ReadPID(p)
+	if pid <= 0 || !Alive(pid) {
+		_ = os.Remove(p.PidFile())
+		markStopped(p, "stopped")
+		st := ReadEffective(p)
+		st.Running = false
+		st.PID = 0
+		st.StoppedByUser = true
+		st.LastError = ""
+		WriteEffective(p, st)
+		return &StopResult{Stopped: false, AlreadyStopped: true}, nil
+	}
+	_ = Term(pid)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if !Alive(pid) {
+			break
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	if Alive(pid) {
+		_ = Kill(pid)
+		deadline = time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) && Alive(pid) {
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	still := Alive(pid)
+	_ = os.Remove(p.PidFile())
+	markStopped(p, "stopped")
+	st := ReadEffective(p)
+	st.Running = false
+	st.PID = 0
+	st.StoppedByUser = true
+	st.LastError = ""
+	WriteEffective(p, st)
+	if still {
+		return nil, errs.New("stop_failed", "core pid %d did not exit after SIGKILL", pid)
+	}
+	return &StopResult{Stopped: true, PID: pid}, nil
+}
+
+// APIStatus returns controller version and eBPF summary when the core is running.
+func APIStatus(ctx context.Context, p paths.Paths) (version map[string]any, ebpf map[string]any, reachable bool, err error) {
+	client := Client(p)
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	version, verr := client.Version(cctx)
+	if verr != nil {
+		return nil, nil, false, verr
+	}
+	if sum, serr := client.EbpfSummary(cctx); serr == nil {
+		ebpf = sum
+	}
+	return version, ebpf, true, nil
+}
+
+var errNotRunning = errors.New("core not running")
+
+// ParseCoreMeta loads core-meta.json if present.
+func ParseCoreMeta(path string, out any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, out)
+}

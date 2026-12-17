@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mihomo-ebpf 控制台</title>
+<style>
+  :root{color-scheme:dark;--bg:#0f1115;--card:#171a21;--line:#2a2f3a;--fg:#e8eaed;--muted:#9aa3af;--acc:#4f8cff;--ok:#3fb950;--warn:#d29922;--err:#f85149}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC",sans-serif}
+  header{padding:16px 16px 8px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0}
+  header small{color:var(--muted)}
+  main{padding:0 12px 32px;max-width:920px;margin:0 auto}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
+  label{display:block;color:var(--muted);font-size:12px;margin:6px 0 4px}
+  input,select,button{font:inherit;color:var(--fg);background:#0d1016;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+  input,select{width:100%}
+  button{background:#1b2434;border-color:#30405c;cursor:pointer}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+  button:disabled{opacity:.5;cursor:default}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .row>*{flex:1}
+  .row button{flex:0 0 auto}
+  .muted{color:var(--muted)}
+  .pill{display:inline-block;padding:1px 8px;border-radius:99px;border:1px solid var(--line);font-size:12px}
+  .ok{color:var(--ok)}.warn{color:var(--warn)}.err{color:var(--err)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+  .group h3{margin:0 0 6px;font-size:14px;display:flex;justify-content:space-between;gap:8px}
+  .nodes{display:flex;flex-wrap:wrap;gap:6px}
+  .node{padding:4px 8px;border:1px solid var(--line);border-radius:8px;font-size:12px;cursor:pointer;background:#0d1016}
+  .node.sel{border-color:var(--acc);background:#16233b}
+  pre{white-space:pre-wrap;word-break:break-all;background:#0d1016;border:1px solid var(--line);border-radius:8px;padding:8px;max-height:220px;overflow:auto;font-size:12px}
+  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1b2434;border:1px solid var(--line);padding:8px 14px;border-radius:99px;display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>mihomo-ebpf</h1>
+  <small>eBPF 透明代理轻量控制台（可选 WebUI）</small>
+</header>
+<main>
+  <div class="card">
+    <div class="grid">
+      <div>
+        <label>控制器地址（仅 loopback）</label>
+        <input id="addr" value="http://127.0.0.1:9090" autocomplete="off">
+      </div>
+      <div>
+        <label>secret（保存在本机 localStorage）</label>
+        <input id="secret" type="password" autocomplete="off" placeholder="config/base.yaml 中的 secret">
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" id="btnConnect">连接并刷新</button>
+      <button id="btnFlush">清空 Smart 缓存</button>
+    </div>
+    <div class="muted" id="status" style="margin-top:8px">未连接</div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div><span class="muted">运行状态：</span><span id="coreVer">-</span></div>
+      <div><span class="muted">模式：</span><span id="coreMode">-</span></div>
+    </div>
+    <details style="margin-top:8px">
+      <summary class="muted">API 诊断 / eBPF 摘要</summary>
+      <pre id="diag">-</pre>
+    </details>
+  </div>
+
+  <div class="grid" id="groups"></div>
+  <div class="card"><pre id="out" class="muted">就绪。切换节点仅作用于本次运行；持久默认节点请在停服状态下使用 mihomoctl nodes preselect。</pre></div>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const addr = $('addr'), secret = $('secret'), out = $('out'), statusEl = $('status');
+  addr.value = localStorage.getItem('mihomo_addr') || 'http://127.0.0.1:9090';
+  secret.value = localStorage.getItem('mihomo_secret') || '';
+  let toastTimer = null;
+  function toast(msg, cls){
+    const t = $('toast'); t.textContent = msg; t.className = 'toast ' + (cls||''); t.style.display='block';
+    clearTimeout(toastTimer); toastTimer = setTimeout(()=>{ t.style.display='none'; }, 2200);
+  }
+  function setOut(v){ out.textContent = typeof v === 'string' ? v : JSON.stringify(v, null, 2); }
+  function base(){ return addr.value.replace(/\/+$/,''); }
+  async function api(path, opt){
+    opt = opt || {};
+    const headers = Object.assign({}, opt.headers || {});
+    if (secret.value) headers['Authorization'] = 'Bearer ' + secret.value;
+    if (opt.body) headers['Content-Type'] = 'application/json';
+    const r = await fetch(base() + path, {method: opt.method || 'GET', headers, body: opt.body ? JSON.stringify(opt.body) : undefined});
+    const text = await r.text();
+    let data = null; try { data = text ? JSON.parse(text) : null; } catch(e) { data = text; }
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (typeof data === 'string' ? data : JSON.stringify(data)));
+    return data;
+  }
+  let selected = {};
+  async function refresh(){
+    localStorage.setItem('mihomo_addr', addr.value);
+    localStorage.setItem('mihomo_secret', secret.value);
+    try {
+      const [ver, cfgs, proxies, sum] = await Promise.all([
+        api('/version'), api('/configs'), api('/proxies'), api('/ebpf/summary').catch(e => ({error: String(e)}))
+      ]);
+      $('coreVer').textContent = (ver.version || 'unknown');
+      $('coreMode').textContent = cfgs.mode || '-';
+      $('diag').textContent = JSON.stringify({version: ver, mode: cfgs.mode, ebpf: sum}, null, 2);
+      const ps = proxies.proxies || {};
+      const groups = Object.values(ps).filter(p => p.all && Array.isArray(p.all));
+      const box = $('groups'); box.innerHTML = '';
+      selected = {};
+      groups.forEach(g => {
+        selected[g.name] = g.now;
+        const card = document.createElement('div');
+        card.className = 'card group';
+        const h = document.createElement('h3');
+        const title = document.createElement('span'); title.textContent = g.name + ' ';
+        const badge = document.createElement('span'); badge.className = 'pill'; badge.textContent = g.type;
+        title.appendChild(badge);
+        const bTest = document.createElement('button'); bTest.textContent = '测速'; bTest.style.padding = '2px 8px'; bTest.style.fontSize = '12px';
+        bTest.onclick = () => testGroup(g.name);
+        h.appendChild(title); h.appendChild(bTest);
+        card.appendChild(h);
+        const nodes = document.createElement('div'); nodes.className = 'nodes';
+        g.all.forEach(name => {
+          const n = document.createElement('span');
+          n.className = 'node' + (name === g.now ? ' sel' : '');
+          n.textContent = name; n.title = '点击切换（仅本次运行）';
+          n.onclick = async () => {
+            try { await api('/proxies/' + encodeURIComponent(g.name), {method:'PUT', body:{name}}); toast('已切换 ' + g.name + ' → ' + name, 'ok'); refresh(); }
+            catch(e){ toast(String(e), 'err'); setOut(String(e)); }
+          };
+          nodes.appendChild(n);
+        });
+        card.appendChild(nodes);
+        box.appendChild(card);
+      });
+      statusEl.innerHTML = '<span class="ok">已连接</span> · 核心 ' + (ver.version || '') + ' · 代理组 ' + groups.length + ' 个';
+      setOut('已加载 ' + Object.keys(ps).length + ' 个代理/组。');
+    } catch(e) {
+      statusEl.innerHTML = '<span class="err">连接失败</span> · ' + e.message;
+      $('coreVer').textContent = '-'; $('coreMode').textContent = '-';
+      setOut('无法访问 mihomo 控制器：' + e.message + '\n请确认核心已启动、secret 正确，且 WebUI 可访问 127.0.0.1:9090。');
+    }
+  }
+  async function testGroup(name){
+    setOut('测速中: ' + name + ' ...');
+    try {
+      const r = await api('/group/' + encodeURIComponent(name) + '/delay?url=' + encodeURIComponent('https://www.gstatic.com/generate_204') + '&timeout=5000');
+      setOut(r);
+    } catch(e) { setOut(String(e)); }
+  }
+  $('btnConnect').onclick = refresh;
+  $('btnFlush').onclick = async () => {
+    try { await api('/cache/smart/flush', {method:'POST'}); toast('Smart 缓存已清空', 'ok'); }
+    catch(e){ toast(String(e), 'err'); setOut(String(e)); }
+  };
+  if (secret.value) refresh();
+})();
+</script>
+</body>
+</html>

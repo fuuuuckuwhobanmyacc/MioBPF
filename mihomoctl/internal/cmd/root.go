@@ -1,0 +1,544 @@
+// Package cmd wires the mihomoctl subcommands together.
+package cmd
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"mihomoctl/internal/configx"
+	"mihomoctl/internal/errs"
+	"mihomoctl/internal/fsx"
+	"mihomoctl/internal/iface"
+	"mihomoctl/internal/nest"
+	"mihomoctl/internal/nodesx"
+	"mihomoctl/internal/paths"
+	"mihomoctl/internal/proc"
+	"mihomoctl/internal/redact"
+	"mihomoctl/internal/store"
+)
+
+const Version = "1.0.0"
+
+// partialFailure lets a command print a machine-readable partial result while
+// still exiting non-zero.
+type partialFailure struct {
+	Value any
+}
+
+func (p *partialFailure) Error() string { return "one or more items failed" }
+
+func obj(kv map[string]any) map[string]any {
+	kv["ok"] = true
+	return kv
+}
+
+func fail(err error) (any, error) { return nil, err }
+
+func printJSON(v any) {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "marshal output: %v\n", err)
+		return
+	}
+	fmt.Println(string(b))
+}
+
+const usageText = `mihomoctl — mihomo eBPF Magisk/KernelSU module control CLI (v` + Version + `)
+
+Usage: mihomoctl <command> [args] [flags]
+
+Lifecycle & config:
+  init                          initialize persistent dirs/config from defaults (first install)
+  merge                         merge config/*.yaml, run mihomo -t, atomically write runtime/config.yaml
+  reload                        merge + hot reload the running core via PUT /configs
+  start [--timeout sec]         start core (rolls back to runtime/config.yaml.bak on failure)
+  stop                          stop core gracefully
+  restart                       stop then start
+  status                        configured + effective status (shared without hotspot = pending)
+
+Probe & diagnostics:
+  probe                         read-only device capability probe (kernel/cgroup2/bpf/tc/SELinux/Private DNS/route)
+  diagnose [--out path]         export a redacted diagnostic bundle
+  cleanup                       best-effort cleanup of TC clsact / stray BPF pins (used after stop)
+
+Stopped-core node browsing:
+  nodes list [--group name]     read cache/nodes-index.json (works while core is stopped)
+  nodes preselect <group> <node>  set default-selected on a type:select group, validate, do not start core
+
+Subscriptions (local type:file providers):
+  sub list
+  sub add <name> <url|local-path> [--interval hours] [--header 'Name: Value']...
+  sub remove <name>
+  sub enable <name> | sub disable <name>
+  sub update <name|all>         fetch, validate, atomic replace; hot reload provider when running
+
+Rules:
+  rules update <name|all> [--url URL] [--sha256 HEX]
+  rules list
+
+Core:
+  core status
+  core update [url|local-path] [--sha256 HEX]   validate + replace + restart, auto rollback on failure
+  core rollback                                 restore bin/mihomo.bak and restart
+
+Runtime API (core must be running):
+  delay proxy <name> [--url URL] [--timeout ms]
+  delay group <group> [--url URL] [--timeout ms]
+  smart weights <group>
+  smart flush
+
+App policy:
+  apps list
+  apps set <user-id>:<package> <proxy|bypass>
+  apps remove <user-id>:<package>
+  apps sync                     re-resolve app-policy.conf and hot reload
+
+Hotspot / USB tethering (shared mode):
+  shared status
+  shared sync                   discover new downstream interfaces, append to shared.interface, hot reload
+
+All commands print JSON to stdout; logs/diagnostics go to stderr.
+Environment overrides: MIHOMO_DEV_ROOT, MIHOMO_MODULE_DIR, MIHOMO_DATA_DIR,
+  MIHOMO_RUNTIME_DIR, MIHOMO_CORE_BIN.
+`
+
+func Run(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprint(os.Stderr, usageText)
+		return 2
+	}
+	cmd := args[0]
+	rest := args[1:]
+	var (
+		val any
+		err error
+	)
+	switch cmd {
+	case "help", "--help", "-h":
+		fmt.Print(usageText)
+		return 0
+	case "version", "--version":
+		printJSON(obj(map[string]any{"name": "mihomoctl", "version": Version}))
+		return 0
+	case "init":
+		val, err = cmdInit(rest)
+	case "merge":
+		val, err = cmdMerge(rest, false)
+	case "reload":
+		val, err = cmdMerge(rest, true)
+	case "start":
+		val, err = cmdStart(rest)
+	case "stop":
+		val, err = cmdStop(rest)
+	case "restart":
+		val, err = cmdRestart(rest)
+	case "status":
+		val, err = cmdStatus(rest)
+	case "probe":
+		val, err = cmdProbe(rest)
+	case "diagnose":
+		val, err = cmdDiagnose(rest)
+	case "cleanup":
+		val, err = cmdCleanup(rest)
+	case "nodes":
+		val, err = cmdNodes(rest)
+	case "sub":
+		val, err = cmdSub(rest)
+	case "rules":
+		val, err = cmdRules(rest)
+	case "core":
+		val, err = cmdCore(rest)
+	case "delay":
+		val, err = cmdDelay(rest)
+	case "smart":
+		val, err = cmdSmart(rest)
+	case "apps":
+		val, err = cmdApps(rest)
+	case "shared":
+		val, err = cmdShared(rest)
+	default:
+		err = errs.New(errs.CodeUsage, "unknown command %q; run `mihomoctl help`", cmd)
+	}
+	if err != nil {
+		if pf, ok := err.(*partialFailure); ok {
+			printJSON(pf.Value)
+			return 1
+		}
+		code := errs.CodeInternal
+		exit := 1
+		msg := redact.String(err.Error())
+		if e, ok := err.(*errs.Error); ok {
+			code = e.Code
+			if e.Exit != 0 {
+				exit = e.Exit
+			}
+			msg = redact.String(e.Message)
+		}
+		printJSON(map[string]any{
+			"ok": false,
+			"error": map[string]any{
+				"code":    code,
+				"message": msg,
+			},
+		})
+		return exit
+	}
+	printJSON(val)
+	return 0
+}
+
+func withLock(p paths.Paths, fn func() (any, error)) (any, error) {
+	if err := p.EnsureDataDirs(); err != nil {
+		return nil, errs.Wrap(errs.CodeInternal, err, "create data dirs")
+	}
+	lock, err := fsx.AcquireLock(p.LockFile())
+	if err != nil {
+		return nil, errs.Wrap(errs.CodeInternal, err, "acquire CLI lock")
+	}
+	defer lock.Release()
+	return fn()
+}
+
+// ---- init ----
+
+func cmdInit(args []string) (any, error) {
+	_, err := nest.Parse(args, "force")
+	if err != nil {
+		return fail(errs.Wrap(errs.CodeUsage, err, "init"))
+	}
+	p := paths.Load()
+	if err := p.EnsureDataDirs(); err != nil {
+		return fail(errs.Wrap(errs.CodeInternal, err, "create data dirs"))
+	}
+	initialized := []string{}
+	preserved := []string{}
+	defaults := p.DefaultsDir()
+	if !fsx.IsDir(defaults) {
+		return fail(errs.New(errs.CodeNotFound, "defaults directory not found at %s", defaults))
+	}
+	// Generate a persistent random secret only when base.yaml is first created.
+	secret := ""
+	baseDst := p.ConfigFragment("base.yaml")
+	if !fsx.Exists(baseDst) {
+		sec, serr := fsx.RandomHex(24)
+		if serr != nil {
+			return fail(errs.Wrap(errs.CodeInternal, serr, "generate secret"))
+		}
+		secret = sec
+	}
+	substitute := func(data []byte) []byte {
+		s := string(data)
+		s = strings.ReplaceAll(s, "__DATA_DIR__", filepath.ToSlash(p.DataDir))
+		if secret != "" {
+			s = strings.ReplaceAll(s, "__SECRET__", secret)
+		}
+		return []byte(s)
+	}
+	yamlFiles := []string{"base.yaml", "inbound.yaml", "dns.yaml", "proxy-groups.yaml", "rules.yaml"}
+	for _, name := range yamlFiles {
+		dst := p.ConfigFragment(name)
+		if fsx.Exists(dst) {
+			preserved = append(preserved, "config/"+name)
+			continue
+		}
+		src := filepath.Join(defaults, name)
+		data, rerr := os.ReadFile(src)
+		if rerr != nil {
+			return fail(errs.New(errs.CodeNotFound, "default template missing: %s", src))
+		}
+		mode := os.FileMode(0o600)
+		if err := fsx.AtomicWriteFile(dst, substitute(data), mode); err != nil {
+			return fail(errs.Wrap(errs.CodeInternal, err, "write config/%s", name))
+		}
+		initialized = append(initialized, "config/"+name)
+	}
+	// app-policy.conf
+	policyDst := p.ConfigFragment("app-policy.conf")
+	if fsx.Exists(policyDst) {
+		preserved = append(preserved, "config/app-policy.conf")
+	} else {
+		src := filepath.Join(defaults, "app-policy.conf")
+		if data, rerr := os.ReadFile(src); rerr == nil {
+			if err := fsx.AtomicWriteFile(policyDst, data, 0o600); err != nil {
+				return fail(err)
+			}
+			initialized = append(initialized, "config/app-policy.conf")
+		}
+	}
+	// Offline rule baselines.
+	for _, name := range []string{"cn_ip.mrs", "cn_domain.mrs"} {
+		dst := filepath.Join(p.RulesDir(), name)
+		if fsx.Exists(dst) {
+			preserved = append(preserved, "rules/"+name)
+			continue
+		}
+		src := filepath.Join(defaults, name)
+		data, rerr := os.ReadFile(src)
+		if rerr != nil {
+			return fail(errs.New(errs.CodeNotFound, "default rule baseline missing: %s (module package is incomplete)", src))
+		}
+		if err := fsx.AtomicWriteFile(dst, data, 0o600); err != nil {
+			return fail(errs.Wrap(errs.CodeInternal, err, "write rules/%s", name))
+		}
+		initialized = append(initialized, "rules/"+name)
+	}
+	sort.Strings(initialized)
+	sort.Strings(preserved)
+	return obj(map[string]any{
+		"data_dir":         p.DataDir,
+		"module_dir":       p.ModuleDir,
+		"runtime_dir":      p.RuntimeDir,
+		"initialized":      initialized,
+		"preserved":        preserved,
+		"secret_generated": secret != "",
+	}), nil
+}
+
+// ---- merge / reload ----
+
+func cmdMerge(args []string, hotReload bool) (any, error) {
+	if _, err := nest.Parse(args, "quiet"); err != nil {
+		return fail(errs.Wrap(errs.CodeUsage, err, "merge"))
+	}
+	p := paths.Load()
+	res, err := withLock(p, func() (any, error) {
+		b, berr := configx.Build(p)
+		if berr != nil {
+			return nil, berr
+		}
+		if cerr := configx.Commit(p, b); cerr != nil {
+			return nil, cerr
+		}
+		idx, ierr := nodesx.Load(p)
+		groups, ncount := 0, 0
+		warnings := append([]string{}, b.Warnings...)
+		if ierr == nil {
+			groups = len(idx.Groups)
+			ncount = len(idx.Nodes)
+			warnings = append(warnings, idx.Warnings...)
+		}
+		out := obj(map[string]any{
+			"runtime_config": p.RuntimeConfig(),
+			"runtime_sha256": b.SHA256,
+			"core_version":   b.CoreVersion,
+			"validated":      b.Validated,
+			"fragments":      b.Fragments,
+			"app_policy":     b.AppPolicy,
+			"shared":         b.Shared,
+			"nodes_index": map[string]any{
+				"path":   p.NodesIndex(),
+				"groups": groups,
+				"nodes":  ncount,
+			},
+			"warnings": warnings,
+		})
+		if hotReload {
+			running, _ := proc.IsRunning(p)
+			out["hot_reloaded"] = false
+			if running {
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				rerr := proc.Client(p).ReloadConfig(ctx, p.RuntimeConfig(), false)
+				cancel()
+				if rerr != nil {
+					out["hot_reload_error"] = redact.String(rerr.Error())
+				} else {
+					out["hot_reloaded"] = true
+				}
+			}
+		}
+		return out, nil
+	})
+	return res, err
+}
+
+// ---- start / stop / restart / status ----
+
+func cmdStart(args []string) (any, error) {
+	a, err := nest.Parse(args, "quiet")
+	if err != nil {
+		return fail(errs.Wrap(errs.CodeUsage, err, "start"))
+	}
+	p := paths.Load()
+	timeoutSec := 15
+	if v := a.Get("timeout", ""); v != "" {
+		var n int
+		if _, serr := fmt.Sscan(v, &n); serr != nil || n <= 0 || n > 120 {
+			return fail(errs.New(errs.CodeUsage, "--timeout must be 1..120 seconds"))
+		}
+		timeoutSec = n
+	}
+	res, err := proc.Start(p, proc.StartOptions{Timeout: time.Duration(timeoutSec) * time.Second, AllowRollback: true})
+	if err != nil {
+		return nil, err
+	}
+	out := obj(map[string]any{
+		"running":         res.Running,
+		"pid":             res.PID,
+		"started":         res.Started,
+		"already_running": res.AlreadyRunning,
+		"rolled_back":     res.RolledBack,
+		"core_version":    res.CoreVersion,
+		"log_file":        res.LogFile,
+	})
+	return out, nil
+}
+
+func cmdStop(args []string) (any, error) {
+	if _, err := nest.Parse(args, "quiet"); err != nil {
+		return fail(errs.Wrap(errs.CodeUsage, err, "stop"))
+	}
+	p := paths.Load()
+	res, err := proc.Stop(p)
+	if err != nil {
+		return nil, err
+	}
+	return obj(map[string]any{
+		"stopped":         res.Stopped,
+		"already_stopped": res.AlreadyStopped,
+		"pid":             res.PID,
+	}), nil
+}
+
+func cmdRestart(args []string) (any, error) {
+	a, err := nest.Parse(args, "quiet")
+	if err != nil {
+		return fail(errs.Wrap(errs.CodeUsage, err, "restart"))
+	}
+	p := paths.Load()
+	stopRes, serr := proc.Stop(p)
+	if serr != nil {
+		return nil, serr
+	}
+	timeoutSec := 15
+	if v := a.Get("timeout", ""); v != "" {
+		if _, e := fmt.Sscan(v, &timeoutSec); e != nil || timeoutSec <= 0 {
+			return fail(errs.New(errs.CodeUsage, "invalid --timeout"))
+		}
+	}
+	res, err := proc.Start(p, proc.StartOptions{Timeout: time.Duration(timeoutSec) * time.Second, AllowRollback: true})
+	if err != nil {
+		return nil, err
+	}
+	return obj(map[string]any{
+		"stopped":      stopRes.Stopped,
+		"running":      res.Running,
+		"pid":          res.PID,
+		"rolled_back":  res.RolledBack,
+		"core_version": res.CoreVersion,
+		"log_file":     res.LogFile,
+	}), nil
+}
+
+func sharedStatusFromMap(merged map[string]any) map[string]any {
+	mode, shared, ok := iface.ModeOf(merged)
+	out := map[string]any{"mode": mode, "enabled": false, "state": "disabled"}
+	if !ok {
+		out["state"] = "unknown"
+		out["note"] = "no listeners[type=ebpf] configured"
+		return out
+	}
+	if mode != "shared" && mode != "hybrid" {
+		return out
+	}
+	out["enabled"] = true
+	declared := iface.StringList(shared["interface"])
+	det := iface.Detect()
+	out["declared"] = declared
+	out["detected"] = det.Downstream
+	out["upstream"] = det.Upstream
+	if !det.Supported {
+		out["state"] = "unknown"
+		out["note"] = det.Warning
+		return out
+	}
+	if len(det.Downstream) > 0 {
+		out["state"] = "active"
+	} else {
+		out["state"] = "pending"
+		out["note"] = "no downstream hotspot/USB interface detected; shared mode is configured but not attached"
+	}
+	return out
+}
+
+func cmdStatus(args []string) (any, error) {
+	if _, err := nest.Parse(args, "quiet"); err != nil {
+		return fail(errs.Wrap(errs.CodeUsage, err, "status"))
+	}
+	p := paths.Load()
+	running, pid := proc.IsRunning(p)
+	configured := map[string]any{"runtime_present": fsx.Exists(p.RuntimeConfig())}
+	if sha, err := fsx.SHA256File(p.RuntimeConfig()); err == nil {
+		configured["runtime_sha256"] = sha
+		if st, serr := os.Stat(p.RuntimeConfig()); serr == nil {
+			configured["runtime_modified_at"] = st.ModTime().UTC().Format(time.RFC3339)
+		}
+	}
+	if cfg, err := configx.LoadRuntimeMap(p); err == nil {
+		addr, _ := configx.ControllerInfo(cfg)
+		configured["controller"] = addr
+		configured["ebpf_mode"] = func() string { m, _, _ := iface.ModeOf(cfg); return m }()
+	} else if err != nil {
+		configured["runtime_error"] = redact.String(err.Error())
+	}
+	// Detect unmerged fragment changes using recorded revisions.
+	stale := []string{}
+	if revs, rerr := store.LoadRevisions(p.RevisionsFile()); rerr == nil {
+		for _, name := range append(append([]string{}, configx.FragmentOrder...), "app-policy.conf") {
+			data, e := os.ReadFile(p.ConfigFragment(name))
+			if e != nil {
+				continue
+			}
+			cur := fsx.SHA256Bytes(data)
+			if prev, ok := revs.Files[name]; !ok || prev != cur {
+				stale = append(stale, name)
+			}
+		}
+	}
+	configured["fragments_changed_since_merge"] = len(stale) > 0
+	configured["unmerged_fragments"] = stale
+
+	eff := map[string]any{
+		"running": running,
+		"pid":     pid,
+	}
+	if running {
+		v, ebpf, reachable, aerr := proc.APIStatus(context.Background(), p)
+		eff["reachable"] = reachable
+		if reachable {
+			eff["controller_version"] = v["version"]
+			if ebpf != nil {
+				eff["ebpf"] = ebpf
+			}
+		} else if aerr != nil {
+			eff["api_error"] = redact.String(aerr.Error())
+		}
+	} else {
+		eff["reachable"] = false
+		eff["state"] = "stopped"
+	}
+	eff["effective_state"] = redact.Any(map[string]any{
+		"running":         proc.ReadEffective(p).Running,
+		"pid":             proc.ReadEffective(p).PID,
+		"started_at":      proc.ReadEffective(p).StartedAt,
+		"stopped_by_user": proc.ReadEffective(p).StoppedByUser,
+		"last_error":      proc.ReadEffective(p).LastError,
+	})
+
+	shared := map[string]any{"enabled": false, "state": "unknown", "mode": ""}
+	if cfg, err := configx.LoadRuntimeMap(p); err == nil {
+		shared = sharedStatusFromMap(cfg)
+	} else {
+		shared["note"] = "runtime/config.yaml missing; run `mihomoctl merge`"
+	}
+	return obj(map[string]any{
+		"configured": configured,
+		"effective":  eff,
+		"shared":     shared,
+	}), nil
+}

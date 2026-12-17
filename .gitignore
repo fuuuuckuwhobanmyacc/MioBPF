@@ -1,0 +1,5 @@
+# Build/test scratch output (dist zip & source are tracked intentionally)
+build/
+.workbuddy/
+*.log
+__pycache__/

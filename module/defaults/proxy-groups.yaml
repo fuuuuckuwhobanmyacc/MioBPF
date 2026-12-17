@@ -1,0 +1,34 @@
+# 代理组 —— 原生 mihomo proxy-groups 片段
+# 顶层 PROXY 为 type: select：候选包含 Smart 组 SMART、地区组（可选）与手动节点（订阅节点经 use 注入）。
+# 停服时既能预选 SMART（自动），也能预选具体节点；`mihomoctl nodes preselect PROXY <节点>` 只改
+# 对应 select 组的 default-selected 字段。profile.store-selected: false 防止 cache.db 覆盖它。
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - SMART
+      - DIRECT
+    # use: [<订阅名>]   # 由 `mihomoctl sub add` 自动追加，使订阅节点可直接手动预选
+    # 首次安装尚无订阅时默认 DIRECT，避免未配置节点就断网；
+    # 添加订阅后可执行 `mihomoctl nodes preselect PROXY SMART` 切到 Smart 自动选择，
+    # 或 `mihomoctl nodes preselect PROXY <节点名>` 手动指定节点（下次启动生效）。
+    default-selected: DIRECT
+
+  - name: SMART
+    type: smart
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    lazy: true
+    prefer-udp: true
+    penalize-unstable: true
+    empty-fallback: REJECT
+    # 阶段 1：关闭 LightGBM 和数据采集（离线、低耗启动）；阶段 3 可按需开启。
+    # 开启时在 base.yaml 顶层配置 lgbm-url / lgbm-auto-update / lgbm-update-interval，
+    # 并在 profile 下配置 smart-collector-size。
+    uselightgbm: false
+    collectdata: false
+    # use: [<订阅名>]   # 由 `mihomoctl sub add` 自动追加
+    # 禁止写入已弃用的 strategy: sticky-sessions；不要套用 url-test 的 tolerance / sticky。
+    # REJECT 为离线引导占位项（避免空 provider 静默直连）；首次 `sub add` 注入订阅时自动移除。
+    proxies:
+      - REJECT

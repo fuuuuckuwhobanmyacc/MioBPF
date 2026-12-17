@@ -1,0 +1,33 @@
+# eBPF 入站 —— 原生 mihomo listener（阶段 0 已按 alpha-smart-319c9cd-ebpf 源码核对字段）
+# 仅启用单一 eBPF 入站：不叠加 TUN auto-redirect / strict-route。
+listeners:
+  - name: ebpf-inbound
+    type: ebpf
+    # local | shared | hybrid；阶段 3 热点/USB 共享时改为 shared 或 hybrid
+    mode: local
+    network: [tcp, udp]
+    udp-timeout: 300
+    tc-priority: 1
+    # 命中 cn_ip（MetaCubeX 双栈 IPv4+IPv6 离线集）的连接在进入规则引擎前放行；
+    # 注意：旁路优先于代理规则，若需强制代理国内 IP 目标，需移除该旁路或改用 fake-ip 域名路径
+    bypass-rule-set: [cn_ip]
+    bypass-tun-direct: true
+    fakeip-icmp: off
+    local:
+      # cgroup（默认，Android 推荐）| tc
+      data-plane: cgroup
+      # hijack：53 端口流量优先于 bypass 策略被劫持，防止 DNS 泄露
+      dns-mode: hijack
+      ipv6: true
+      bypass-private-address: true
+      # include-uid / exclude-uid 由 config/app-policy.conf 在 merge 时解析注入（唯一事实源），
+      # 请勿在此硬编码分应用 UID（包含系统电话/IMS 默认直连策略）。
+    # 阶段 3：热点 / USB 共享（shared 模式）。启用时把 mode 改为 shared 或 hybrid。
+    # 禁止硬编码 wlan0（通常是上联 Wi-Fi）；填写常见下游候选网卡，
+    # `mihomoctl shared sync` 会把动态探测到的真实下联网卡自动追加进来。
+    # shared:
+    #   data-plane: packet_rewrite   # packet_rewrite（默认）| socket_assign
+    #   dns-mode: hijack
+    #   interface: [swlan0, ap0, rndis0, ncm0, usb0]
+    #   ipv6: true
+    #   bypass-private-address: true
