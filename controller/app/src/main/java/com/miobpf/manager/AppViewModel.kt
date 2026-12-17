@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.miobpf.manager.core.AppPolicyEntry
 import com.miobpf.manager.core.AppsPolicy
 import com.miobpf.manager.core.CoreStatus
-import com.miobpf.manager.core.CurrentSubscription
 import com.miobpf.manager.core.DiagnosticResult
 import com.miobpf.manager.core.MihomoApi
 import com.miobpf.manager.core.ModuleRepository
@@ -48,12 +47,12 @@ data class UiState(
     val memBytes: Long = 0,
     val totalMemBytes: Long = 0,
     val lanIp: String = "",
-    val currentSub: CurrentSubscription? = null,
-    val currentSubLoaded: Boolean = false,
     val subs: List<SubInfo> = emptyList(),
     val nodes: NodesData = NodesData(),
     val delays: Map<String, Long> = emptyMap(),
     val testingGroup: String? = null,
+    val testingNode: String? = null,
+    val failedDelays: Set<String> = emptySet(),
     val core: CoreStatus = CoreStatus(),
     val rules: List<RuleFileInfo> = emptyList(),
     val appsPolicy: AppsPolicy = AppsPolicy(),
@@ -80,8 +79,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var lastUp: Long = 0
     private var lastDown: Long = 0
     private var lastTrafficAt: Long = 0
-    private var lastSubAt: Long = 0
-    private var lastSubHint: String? = null
     private var lastModeAt: Long = 0
     private var lastLanAt: Long = 0
 
@@ -147,14 +144,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { repo.mode() }.getOrDefault(_state.value.mode)
             } else {
                 _state.value.mode
-            }
-            var curSub = _state.value.currentSub
-            var curLoaded = _state.value.currentSubLoaded
-            if (now - lastSubAt > 15_000 || nodeHint != lastSubHint || !curLoaded || !silent) {
-                lastSubAt = now
-                lastSubHint = nodeHint
-                curSub = runCatching { repo.subCurrent(nodeHint ?: "") }.getOrNull()
-                curLoaded = true
             }
             val lan = if (now - lastLanAt > 30_000 || _state.value.lanIp.isBlank()) {
                 lastLanAt = now
@@ -229,8 +218,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     memBytes = memB,
                     totalMemBytes = totB,
                     lanIp = lan,
-                    currentSub = curSub,
-                    currentSubLoaded = curLoaded,
                     moduleVersion = modVer,
                 )
             }
@@ -250,7 +237,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 if (running) repo.stop() else repo.start()
                 update { it.copy(busy = false, transition = false) }
-                lastSubAt = 0
                 doRefresh(true)
             } catch (e: Exception) {
                 update { it.copy(busy = false, transition = false) }
@@ -301,7 +287,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 update { it.copy(busy = false, nodes = freshNodes ?: it.nodes) }
                 val suffix = if (switched) "" else "（核心未运行或未即时切换，将在下次启动生效）"
                 notify("已选择 $node$suffix")
-                lastSubAt = 0
                 doRefresh(true)
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
@@ -335,17 +320,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Single-node latency test, triggered by tapping the latency area of a node card. */
     fun testSingleNode(node: String) {
-        if (!_state.value.status.running || !_state.value.status.reachable) {
+        val s = _state.value
+        if (s.testingNode != null || s.testingGroup != null) return
+        if (!s.status.running || !s.status.reachable) {
             notify("核心未运行，请先启动服务再测速")
             return
         }
         viewModelScope.launch {
-            val d = repo.delayProxy(node)
-            if (d != null) {
-                update { it.copy(delays = it.delays + (node to d)) }
-            } else {
-                notify("$node 测速失败")
+            update { it.copy(testingNode = node) }
+            try {
+                val d = repo.delayProxy(node)
+                update {
+                    if (d != null) {
+                        it.copy(
+                            testingNode = null,
+                            delays = it.delays + (node to d),
+                            failedDelays = it.failedDelays - node,
+                        )
+                    } else {
+                        it.copy(
+                            testingNode = null,
+                            delays = it.delays - node,
+                            failedDelays = it.failedDelays + node,
+                        )
+                    }
+                }
+                if (d == null) notify("$node 测速超时")
+            } catch (e: Exception) {
+                update {
+                    it.copy(
+                        testingNode = null,
+                        delays = it.delays - node,
+                        failedDelays = it.failedDelays + node,
+                    )
+                }
+                notify(e.message ?: "测速失败")
             }
         }
     }
@@ -356,8 +367,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val subs = repo.subList()
-                val cur = runCatching { repo.subCurrent(_state.value.nodeHint ?: "") }.getOrNull()
-                update { it.copy(subs = subs, currentSub = cur, currentSubLoaded = true) }
+                update { it.copy(subs = subs) }
             } catch (e: Exception) {
                 if (!silent) notify(e.message ?: "读取订阅失败")
             }
@@ -373,7 +383,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val subName = res.optJSONObject("subscription")?.optString("name") ?: name
                 update { it.copy(busy = false) }
                 notify("已添加订阅：$subName")
-                lastSubAt = 0
                 runCatching { doRefresh(true) }
                 loadSubscriptions(true)
                 onDone()
@@ -392,7 +401,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 repo.subUpdate(nameOrAll)
                 update { it.copy(busy = false) }
                 notify(if (nameOrAll == "all") "订阅已全部更新" else "订阅 $nameOrAll 已更新")
-                lastSubAt = 0
                 runCatching { doRefresh(true) }
                 loadSubscriptions(true)
             } catch (e: Exception) {
@@ -411,7 +419,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 repo.subSetEnabled(name, enable)
                 update { it.copy(busy = false) }
                 notify(if (enable) "已启用订阅 $name" else "已停用订阅 $name")
-                lastSubAt = 0
                 runCatching { doRefresh(true) }
                 loadSubscriptions(true)
             } catch (e: Exception) {
@@ -429,7 +436,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 repo.subRemove(name)
                 update { it.copy(busy = false) }
                 notify("已删除订阅 $name")
-                lastSubAt = 0
                 runCatching { doRefresh(true) }
                 loadSubscriptions(true)
             } catch (e: Exception) {
@@ -490,7 +496,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 update { it.copy(busy = false) }
                 notify("已保存策略 $spec → $mode")
                 loadAppsPolicy()
-                lastSubAt = 0
                 runCatching { doRefresh(true) }
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
@@ -508,7 +513,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 update { it.copy(busy = false) }
                 notify("已移除策略 $spec")
                 loadAppsPolicy()
-                lastSubAt = 0
                 runCatching { doRefresh(true) }
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
@@ -550,7 +554,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 update { it.copy(busy = false) }
                 notify("核心已回滚并重启")
                 loadCore()
-                lastSubAt = 0
                 runCatching { doRefresh(true) }
                 onDone()
             } catch (e: Exception) {
@@ -569,7 +572,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 update { it.copy(busy = false) }
                 notify("核心已更新并重启")
                 loadCore()
-                lastSubAt = 0
                 runCatching { doRefresh(true) }
                 onDone()
             } catch (e: Exception) {

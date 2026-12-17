@@ -6,8 +6,8 @@
 
 | 路径 | 说明 |
 |---|---|
-| `dist/MioBPF-v1.0.2.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集、可选 WebUI（v1.0.2：`mode` 命令、订阅留空自动取名、`sub current`） |
-| `dist/MioBPF-Controller-v1.0.1.apk` | Android 控制器 App（NetProxy 同款 Miuix 界面：仪表盘/节点/订阅/设置 + 状态栏磁贴，见 `docs/controller.md`；v1.0.1 修复节点双高亮，出站模式改为原版下拉菜单） |
+| `dist/MioBPF-v1.0.3.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集、可选 WebUI（v1.0.3：`nodes preselect` 免 `mihomo -t` 快速提交，切换节点约 0.2s） |
+| `dist/MioBPF-Controller-v1.0.2.apk` | Android 控制器 App（NetProxy 同款 Miuix 界面：仪表盘/节点/订阅/设置 + 状态栏磁贴，见 `docs/controller.md`；v1.0.2：移除仪表盘订阅卡与各页右上刷新，节点延迟区可单击单测速，订阅名留空自动取名） |
 | `controller/` | 控制器 App 源码（Kotlin + Jetpack Compose + Miuix 0.9.4，纯离线可构建） |
 | `module/` | 模块源目录（`module.prop`、`defaults/`、`webroot/`、`bin/mihomo`） |
 | `mihomoctl/` | Go 控制 CLI 源码（`gopkg.in/yaml.v3` Node API、单元测试） |
@@ -15,15 +15,15 @@
 | `build.sh` | 构建 `mihomoctl`（linux/arm64）、组装模块、打包 `dist/MioBPF-v<version>.zip` |
 | `docs/real-device-test-2026-12-18.md` | 真机（vivo V2217A / Android 16 / KernelSU，内核 5.10 GKI）实测报告：模块与控制器通过项、修复的问题、未覆盖项 |
 | `docs/controller.md` | 控制器 App 使用说明（页面功能、磁贴、留空取名、构建、限制）与 `docs/screenshots/` 真机截图 |
-| `build-controller.sh` | 构建控制器 APK 并输出到 `dist/MioBPF-Controller-v1.0.1.apk` |
+| `build-controller.sh` | 构建控制器 APK 并输出到 `dist/MioBPF-Controller-v1.0.2.apk` |
 | `build/host/mihomoctl(.exe)`、`build/mihomoctl-arm64` | 本机构建产物（模块包内已含 arm64 CLI） |
 
 关键哈希（本次构建）：
 
-- `dist/MioBPF-v1.0.2.zip`：`8cc8ca0e56a9d46d93b836154787c0bbbd60cacbad263d213c864e9409bad137`（27,281,095 字节）
-- `dist/MioBPF-Controller-v1.0.1.apk`：`72197c28966803a82aec6bef016fec5a47b835481ae5df7fdad1189d8f84d01e`（12,747,421 字节）
+- `dist/MioBPF-v1.0.3.zip`：`68e37cdfc7bd03a0488cfa6b6640487b15f2e5517497bc36055e0e4a8f7457cb`（27,281,718 字节）
+- `dist/MioBPF-Controller-v1.0.2.apk`：`4fcd23c6ed8c8ca7179c2ac5e1543e93df9aa4b5c7b1003c0176cb2ef53e1dfb`（12,747,825 字节）
 - `module/bin/mihomo`（固定核心）：`d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`
-- `build/mihomoctl-arm64`：`ff33d8dea0ab6877e6c300903b788063af3abf1e20b8318db6f0ad2bb5e00be3`
+- `build/mihomoctl-arm64`：`6d193c1fe285addbae6b549a39fa74672d190ddcedebe4e77ecd69bd07670bd6`
 - 离线规则：`cn_ip.mrs` `aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7`；`cn_domain.mrs` `0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6`
 
 ---
@@ -139,7 +139,7 @@ listeners:
 ### 刷入
 
 1. 确认设备 arm64-v8a 且已 Root（Magisk / KernelSU / APatch）。
-2. 刷入 `dist/MioBPF-v1.0.2.zip` 并重启。
+2. 刷入 `dist/MioBPF-v1.0.3.zip` 并重启。
 3. 安装控制器 App（推荐）：`adb install -r dist/MioBPF-Controller-v1.0.1.apk`，打开 **MioBPF** 并在 KernelSU/Magisk 中允许一次 Root；页面与磁贴说明见 `docs/controller.md`。
 4. 查看 `/data/adb/mihomo-ebpf/data/logs/service.log` 与 `mihomo.log`。
 5. **Android 设置 → 网络 → 私人 DNS（Private DNS）设为“关闭”**（不要选“自动”，否则 DoT 853 会绕过 53 端口劫持）；从“自动”改为“关闭”后建议开关一次 Wi-Fi，让解析器立即生效。
@@ -305,7 +305,17 @@ bash tests/integration.sh
 
 - **节点双描边**：从 SMART 切到具体节点后，PROXY 的选中态把“持久化选择 SMART”和“运行态实际节点”同时判为选中，出现两张青色描边卡；现在 PROXY 仅按组内持久化选择唯一高亮（选择 SMART 时只高亮 SMART 卡，自动选中的具体节点不在 PROXY 标签高亮），并在切换后重新加载 `nodes list` 使 `default-selected` 即时同步。真机验证：SMART → 仅 SMART 描边 → 点 香港•移联01 → 仅该节点描边（配置同步 `default-selected`）。
 - **出站模式下拉**：仪表盘的“出站模式”由居中按钮弹窗（带 ✓ 文本）改为 NetProxy 原版 Miuix `OverlayDropdownPreference` 下拉菜单（默认主题配色，选中项带对勾），当前节点行改用 `ArrowPreference`；真机点选 规则/全局/直连 均正确写入 `config/base.yaml`、热重载生效，测试后恢复“规则”，`curl` 204。
-- 控制器版本 `1.0.1`（versionCode 2），`dist/MioBPF-Controller-v1.0.1.apk`；截图更新 `docs/screenshots/controller-nodes.png`、新增 `docs/screenshots/controller-outbound-mode.png`。
+- 控制器版本 `1.0.1`（versionCode 2），`dist/MioBPF-Controller-v1.0.2.apk`；截图更新 `docs/screenshots/controller-nodes.png`、新增 `docs/screenshots/controller-outbound-mode.png`。
+
+---
+
+### 控制器 v1.0.2 + 模块 v1.0.3（2026-12-18 05:15–05:30）
+
+- **仪表盘精简**：移除「当前订阅」卡片及 `AppViewModel` 中每 15 秒的 `sub current` 轮询；订阅用量仍在「订阅」页完整显示。移除仪表盘顶栏圆形刷新按钮（状态本就 2 秒轮询）。
+- **切换节点延迟原因与优化**：`mihomoctl nodes preselect` 原先每次调用 `configx.Build`，会启动 `mihomo -t` 全量校验（真机约 1.25s），随后 App 才调 API 切换。新增 `configx.BuildFast`（已校验节点成员关系后仅做字段级 YAML 补丁、重建并原子提交 runtime 与 nodes-index，跳过 `-t`）；真机 `nodes preselect` 从 **1252ms → 130–193ms**，App 内点选节点到 `config/default-selected` 落盘 **212ms**（同时 API 即时切换）。`validated` 字段在快速路径返回 `false`，并附 `fast_patched:true`。
+- **单节点测速**：节点卡底部延迟数字/「测速」标签变为可点击区域（嵌套 clickable，不触发卡片选中），点击执行 `delay proxy <节点>`，仅更新该节点延迟（测速中显示「测速中…」，超时显示红色「超时」）。真机验证：日本•移联01 441→463ms、日本•电信02 测速→629ms，PROXY 选中仍为 香港•移联01 不变。
+- **右上角控件清理**：对照 NetProxy 原版——仪表盘无刷新；节点改为文字按钮「测速」（非刷新图标）；订阅页仅保留 `+`，多于 1 个订阅时列表顶部显示「更新全部」；分应用/核心管理无顶栏刷新；规则集「更新全部」移至卡片列表上方（>1 时）；运行环境底部「重新探测」；日志页标签行内联「刷新」；设置首页原本无操作。
+- 版本：模块 `v1.0.3`、控制器 `v1.0.2`（versionCode 3）；真机覆盖升级并验证运行正常（核心 pid 28117，`reachable:true`，`curl generate_204` 204），最终 PROXY 选择为 香港•移联01、模式 `rule`、私人 DNS off、NetProxy 停用并 disable。
 
 ---
 

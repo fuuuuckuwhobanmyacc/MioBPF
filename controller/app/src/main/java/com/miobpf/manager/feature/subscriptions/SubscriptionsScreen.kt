@@ -54,7 +54,6 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -85,13 +84,6 @@ fun SubscriptionsScreen(
                     color = barColor,
                     scrollBehavior = scrollBehavior,
                     actions = {
-                        IconButton(onClick = { viewModel.updateSubscription("all") }) {
-                            Icon(
-                                imageVector = MiuixIcons.Refresh,
-                                contentDescription = stringResource(R.string.subs_update_all),
-                                tint = colorScheme.onSurface,
-                            )
-                        }
                         IconButton(onClick = { showAdd = true }) {
                             Icon(
                                 imageVector = MiuixIcons.Add,
@@ -121,6 +113,21 @@ fun SubscriptionsScreen(
             if (state.subs.isEmpty()) {
                 item {
                     HintCard(text = stringResource(R.string.subs_empty), modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+            if (state.subs.size > 1) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            text = stringResource(R.string.subs_update_all),
+                            enabled = !state.busy,
+                            onClick = { viewModel.updateSubscription("all") },
+                        )
+                    }
                 }
             }
             items(state.subs, key = { it.name }) { sub ->

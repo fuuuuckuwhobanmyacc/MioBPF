@@ -126,7 +126,9 @@ func cmdNodes(args []string) (any, error) {
 			if werr := fsx.AtomicWriteFile(path, out, 0o600); werr != nil {
 				return nil, errs.Wrap(errs.CodeInternal, werr, "write proxy-groups.yaml")
 			}
-			b, berr := configx.Build(p)
+			// Only one verified member name changes; skip the slow `mihomo -t`
+			// subprocess (about 1.2s on device) for instant switching.
+			b, berr := configx.BuildFast(p)
 			if berr != nil {
 				snap.Restore()
 				return nil, berr
@@ -141,10 +143,11 @@ func cmdNodes(args []string) (any, error) {
 				"node":             node,
 				"previous_default": prev,
 				"runtime_sha256":   b.SHA256,
-				"validated":        true,
+				"validated":        false,
+				"fast_patched":     true,
 				"core_started":     false,
 				"core_running":     running,
-				"note":             "default-selected patched and merged config validated; takes effect on next core start/reload",
+				"note":             "default-selected patched and merged config committed; running core switches via API, next start/reload uses persisted choice",
 			}), nil
 		})
 		return res, err

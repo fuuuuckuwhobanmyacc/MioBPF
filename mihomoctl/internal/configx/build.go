@@ -160,6 +160,18 @@ func ValidateConfig(coreBin, dataDir, configPath string) (string, error) {
 
 // Build merges fragments, applies policy overlays, and validates with mihomo -t.
 func Build(p paths.Paths) (*BuildResult, error) {
+	return build(p, true)
+}
+
+// BuildFast merges fragments and applies policy overlays without invoking the
+// core for `mihomo -t`. It is only for trusted, field-level patches (such as
+// select-group default-selected) where the resulting config schema is known
+// to stay valid; callers should still keep a transaction snapshot.
+func BuildFast(p paths.Paths) (*BuildResult, error) {
+	return build(p, false)
+}
+
+func build(p paths.Paths, validate bool) (*BuildResult, error) {
 	if !fsx.Exists(p.CoreBin) {
 		return nil, errs.New(errs.CodeNotFound, "mihomo core binary not found at %s", p.CoreBin)
 	}
@@ -203,6 +215,9 @@ func Build(p paths.Paths) (*BuildResult, error) {
 	res.Controller, res.Secret = ControllerInfo(merged)
 	res.CoreVersion = CoreVersion(p.CoreBin)
 
+	if !validate {
+		return res, nil
+	}
 	runtimeDir := filepath.Join(p.DataDir, "runtime")
 	if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
 		return nil, errs.Wrap(errs.CodeInternal, err, "create runtime dir")

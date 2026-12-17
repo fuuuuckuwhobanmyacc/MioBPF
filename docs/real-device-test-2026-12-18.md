@@ -220,3 +220,19 @@ rm -f /data/adb/modules/mihomo-ebpf/disable
   - 修复：移除自绘居中 `OverlayDialog`（按钮列表 + 文本 `✓`），改用 NetProxy 原版所用 Miuix 0.9.4 `OverlayDropdownPreference`（标题 + 当前值 + 下拉弹层，Miuix 默认配色与选中对勾，不再自定义颜色）；“当前节点”行同时改为同风格的 `ArrowPreference`。`DashboardScreen` 删除 `ModeDialog`/`modeLabel` 与无用导入。
   - 真机复测：点击“出站模式”弹出下拉（`docs/screenshots/controller-outbound-mode.png`）；点选 `全局` → `mihomoctl mode` 返回 `global`，点选 `直连` → `direct`，点选 `规则` → `rule` 并保持；热重载后 `curl https://www.google.com/generate_204` 返回 204。测试结束模式为 `rule`，PROXY 恢复为用户原先选择的 香港•移联01，核心运行中（pid 15903，`reachable:true`）。
 - **复位说明**：测试中临时把 `PROXY` 切到 SMART 验证双框修复，随后点回 香港•移联01；`default-selected` 最终与用户原状态一致；MioBPF v1.0.2 运行、私人 DNS off、NetProxy 停用+disable 状态未变。
+
+
+---
+
+## 9. 追加：模块 v1.0.3 + 控制器 v1.0.2 真机验证（2026-12-18 05:15–05:30）
+
+- **版本**：模块 `v1.0.3`（`dist/MioBPF-v1.0.3.zip`，27,281,718 字节，SHA-256 `68e37cdfc7bd03a0488cfa6b6640487b15f2e5517497bc36055e0e4a8f7457cb`）；控制器 `com.miobpf.manager` v1.0.2（versionCode 3，`dist/MioBPF-Controller-v1.0.2.apk`，12,747,825 字节，SHA-256 `4fcd23c6ed8c8ca7179c2ac5e1543e93df9aa4b5c7b1003c0176cb2ef53e1dfb`）。模块目录覆盖升级后配置/订阅保留，核心启动成功（pid 28117，`reachable:true`）。
+- **切换节点耗时（根因与修复）**：
+  - 根因：`mihomoctl nodes preselect` 每次调用 `configx.Build`，其中执行 `mihomo -t -d ... -f ...` 全量校验，真机单次约 1.25s；App 需等 preselect 返回后再调 API 切换，用户感知明显卡顿。
+  - 修复：新增 `configx.BuildFast`（已校验成员存在后仅做 YAML `default-selected` 字段补丁 → 合并/提交 runtime、nodes-index、revisions，跳过 `mihomo -t`）；preselect 返回 `validated:false, fast_patched:true`。仍保留事务快照回滚、revision 检查与原子提交，runtime 配置同步更新，下次启动/重载沿用持久化选择。
+  - 实测（设备 shell `date +%s%3N`）：`nodes preselect` 1252ms/1225ms → **130ms / 193ms**；`nodes list` 33–56ms、`mode` 34–44ms、`status` 47–54ms；App 内点击节点到 `config/proxy-groups.yaml` 的 `default-selected` 落盘 **212ms**（同时 API PUT 即时切换）。
+- **节点页双选中框回归**：再次确认 PROXY 仅 香港•移联01 一张卡描边；快速 preselect 后 App 重新加载 nodes-index，选中态即时一致。
+- **单节点测速**：`NodeCard` 延迟数字/`测速` 标签可点击（嵌套 clickable，不触发选中）；点 日本•移联01 延迟（原 441ms）→ 变 463ms 且不切换；点未测过的 日本•电信02 的「测速」→ 显示 629ms；PROXY `default-selected` 保持 香港•移联01。单次 `delay proxy` CLI 约 592ms（含网络 RTT）。
+- **仪表盘**：删除「当前订阅」卡后页面完整显示（服务状态/速率折线、CPU/内存、内网 IP/累计流量、出站模式、当前节点 `香港•移联01`），顶栏无刷新图标；AppViewModel 不再每 15 秒执行 `sub current`。
+- **右上角控件**：对照 NetProxy 原版清理——仪表盘无刷新；节点右上为文字按钮「测速」；订阅右上仅 `+`（单订阅不显示全部更新，多订阅列表顶部显示「更新全部」）；分应用代理与核心管理无顶栏操作；规则集列表顶部「更新全部」（>1 时）+ 每卡「更新」；运行环境底部「重新探测」；日志标签行「核心日志 / 服务日志 / 刷新」。截图归档于 `docs/screenshots/`（dashboard/nodes/subscriptions/settings/apps/rules/probe/core/logs/outbound-mode）。
+- **最终设备状态**：模块 v1.0.3、控制器 v1.0.2 覆盖安装并运行；核心 pid 28117、`reachable:true`；`PROXY default-selected = 香港•移联01`（API `now` 同为该节点）；出站模式 `rule`；`curl https://www.google.com/generate_204` 返回 204；私人 DNS off；NetProxy 停用并 `disable`。

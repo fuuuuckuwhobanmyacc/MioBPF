@@ -37,18 +37,12 @@ import com.miobpf.manager.ui.component.BlurredBar
 import com.miobpf.manager.ui.component.HintCard
 import com.miobpf.manager.ui.component.InfoRow
 import com.miobpf.manager.ui.component.StatusTag
-import com.miobpf.manager.ui.component.UsageBar
-import com.miobpf.manager.ui.daysUntil
 import com.miobpf.manager.ui.formatBytes
-import com.miobpf.manager.ui.formatExpire
 import com.miobpf.manager.ui.formatIso
-import com.miobpf.manager.ui.formatPercent
 import com.miobpf.manager.ui.formatRate
 import com.miobpf.manager.ui.formatUptime
 import com.miobpf.manager.ui.parseIsoMillis
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -57,8 +51,6 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -87,15 +79,6 @@ fun DashboardScreen(
                     title = stringResource(R.string.dashboard_title),
                     color = barColor,
                     scrollBehavior = scrollBehavior,
-                    actions = {
-                        IconButton(onClick = { viewModel.refresh() }) {
-                            Icon(
-                                imageVector = MiuixIcons.Refresh,
-                                contentDescription = stringResource(R.string.common_refresh),
-                                tint = colorScheme.onSurface,
-                            )
-                        }
-                    },
                 )
             }
         },
@@ -178,10 +161,6 @@ fun DashboardScreen(
                         content = stringResource(R.string.dashboard_traffic, up, down),
                     )
                 }
-            }
-            item {
-                Spacer(Modifier.height(12.dp))
-                CurrentSubscriptionCard(state = state, viewModel = viewModel, onOpenSubscriptions = onOpenSubscriptions)
             }
             item {
                 Spacer(Modifier.height(12.dp))
@@ -320,138 +299,6 @@ private fun UsageCard(title: String, value: String, detail: String, modifier: Mo
             if (detail.isNotBlank()) {
                 Spacer(Modifier.height(2.dp))
                 Text(text = detail, style = MiuixTheme.textStyles.footnote2, color = colorScheme.onSurfaceVariantSummary)
-            }
-        }
-    }
-}
-
-@Composable
-private fun CurrentSubscriptionCard(
-    state: UiState,
-    viewModel: AppViewModel,
-    onOpenSubscriptions: () -> Unit,
-) {
-    val cur = state.currentSub
-    AppCard {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.dashboard_sub_title),
-                    modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.body2,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
-                if (cur != null) {
-                    StatusTag(
-                        label = stringResource(R.string.subs_in_use),
-                        backgroundColor = colorScheme.primary.copy(alpha = 0.14f),
-                        contentColor = colorScheme.primary,
-                    )
-                }
-            }
-            if (cur == null) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = if (state.currentSubLoaded) stringResource(R.string.sub_none) else stringResource(R.string.common_loading),
-                    style = MiuixTheme.textStyles.body2,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
-                if (state.currentSubLoaded) {
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(
-                        text = stringResource(R.string.subs_add),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        onClick = onOpenSubscriptions,
-                    )
-                }
-                return@Column
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = cur.name,
-                style = MiuixTheme.textStyles.title4,
-                color = colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (cur.profileTitle.isNotBlank() && cur.profileTitle != cur.name) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = cur.profileTitle,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-
-            val ui = cur.userInfo
-            if (ui == null) {
-                Text(
-                    text = stringResource(R.string.sub_no_usage),
-                    style = MiuixTheme.textStyles.body2,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
-            } else {
-                if (cur.total > 0) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(R.string.sub_used_total, formatBytes(cur.used), formatBytes(cur.total)),
-                            modifier = Modifier.weight(1f),
-                            style = MiuixTheme.textStyles.body2,
-                            color = colorScheme.onSurface,
-                        )
-                        Text(
-                            text = formatPercent(cur.used, cur.total),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = if (cur.used > cur.total) colorScheme.error else colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    UsageBar(
-                        fraction = if (cur.total > 0) cur.used.toFloat() / cur.total.toFloat() else 0f,
-                        color = if (cur.used > cur.total) colorScheme.error else colorScheme.primary,
-                    )
-                } else {
-                    Text(
-                        text = stringResource(R.string.sub_used_only, formatBytes(cur.used)),
-                        style = MiuixTheme.textStyles.body2,
-                        color = colorScheme.onSurface,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                val date = formatExpire(cur.expire)
-                val expired = cur.expire > 0 && daysUntil(cur.expire) < 0
-                val expireText = if (date == null) {
-                    stringResource(R.string.sub_no_expire)
-                } else {
-                    val d = daysUntil(cur.expire)
-                    if (d < 0) stringResource(R.string.sub_expired, (-d).toInt(), date)
-                    else stringResource(R.string.sub_expire, date, d.toInt())
-                }
-                Text(
-                    text = expireText,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = if (expired) colorScheme.error else colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (cur.updatedAt.isNotBlank()) stringResource(R.string.sub_updated, formatIso(cur.updatedAt)) else "",
-                    modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
-                TextButton(
-                    text = stringResource(R.string.sub_update_now),
-                    onClick = { viewModel.updateSubscription(cur.name) },
-                )
-            }
-            if (cur.enabledCount > 1) {
-                Text(
-                    text = stringResource(R.string.sub_other_enabled, cur.enabledCount - 1),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
             }
         }
     }

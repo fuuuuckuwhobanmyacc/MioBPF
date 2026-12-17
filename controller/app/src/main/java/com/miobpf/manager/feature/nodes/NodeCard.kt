@@ -2,6 +2,7 @@ package com.miobpf.manager.feature.nodes
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -47,6 +49,7 @@ internal fun NodeCard(
     selected: Boolean,
     enabled: Boolean,
     itemSize: Int,
+    onLatencyClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val cornerRadius = when (itemSize) {
@@ -147,9 +150,19 @@ internal fun NodeCard(
                     )
                 }
                 if (latency != null) {
+                    // Tapping the latency value runs a single-node delay test
+                    // without selecting the card (nested clickable consumes the tap).
                     Text(
                         text = latencyLabel(latency),
-                        modifier = Modifier.padding(start = 8.dp),
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .then(
+                                if (onLatencyClick != null) {
+                                    Modifier.clickable(onClick = onLatencyClick)
+                                } else Modifier
+                            )
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
                         color = latencyColor(latency),
                         style = valueStyle.copy(fontWeight = FontWeight.Medium),
                         maxLines = 1,
@@ -175,8 +188,8 @@ internal fun NodeCard(
 @Composable
 private fun latencyLabel(value: String): String = when (value) {
     "testing..." -> stringResource(R.string.nodes_delay_testing)
-    "failed" -> stringResource(R.string.nodes_delay_timeout)
-    "timeout" -> stringResource(R.string.nodes_delay_timeout)
+    "failed", "timeout" -> stringResource(R.string.nodes_delay_timeout)
+    "idle" -> stringResource(R.string.nodes_test_all)
     else -> "$value ms"
 }
 
@@ -188,6 +201,7 @@ private fun latencyLabel(value: String): String = when (value) {
 private fun latencyColor(value: String): Color = when (value) {
     "testing..." -> colorScheme.primary
     "failed", "timeout" -> colorScheme.error
+    "idle" -> colorScheme.onSurfaceVariantSummary
     else -> when (value.toIntOrNull() ?: Int.MAX_VALUE) {
         in 0..799 -> Color(0xFF32A852)
         in 800..1499 -> Color(0xFFE39A20)

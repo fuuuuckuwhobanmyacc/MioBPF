@@ -136,6 +136,7 @@
     <string name="rules_invalid">无效</string>
     <string name="rules_empty">暂无规则集文件</string>
     <string name="probe_title">运行环境</string>
+    <string name="probe_refresh">重新探测</string>
     <string name="core_title">核心管理</string>
     <string name="core_state">运行状态</string>
     <string name="core_running">运行中</string>

@@ -32,16 +32,13 @@ import com.miobpf.manager.core.NodeInfo
 import com.miobpf.manager.ui.component.AdaptiveTopAppBar
 import com.miobpf.manager.ui.component.BlurredBar
 import com.miobpf.manager.ui.component.HintCard
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 
@@ -146,13 +143,15 @@ fun NodesScreen(
                     color = barColor,
                     scrollBehavior = scrollBehavior,
                     actions = {
-                        IconButton(onClick = { viewModel.testGroup(selectedTab) }) {
-                            Icon(
-                                imageVector = MiuixIcons.Refresh,
-                                contentDescription = stringResource(R.string.nodes_test_all),
-                                tint = if (state.testingGroup != null) colorScheme.primary else colorScheme.onSurface,
-                            )
-                        }
+                        TextButton(
+                            text = if (state.testingGroup != null) {
+                                stringResource(R.string.nodes_delay_testing)
+                            } else {
+                                stringResource(R.string.nodes_test_all)
+                            },
+                            enabled = state.testingGroup == null,
+                            onClick = { viewModel.testGroup(selectedTab) },
+                        )
                     },
                 )
             }
@@ -225,18 +224,29 @@ fun NodesScreen(
                         } else {
                             runtimeNode.isNotBlank() && runtimeNode != "SMART" && card.key == runtimeNode
                         }
-                        val testing = state.testingGroup != null
-                        val latency = if (card.key == "SMART" || card.key == "DIRECT") null else state.delays[card.key]?.toString()
+                        val special = card.key == "SMART" || card.key == "DIRECT"
+                        val groupTesting = state.testingGroup != null
+                        val singleTesting = state.testingNode == card.key
+                        val latency = if (special) {
+                            null
+                        } else when {
+                            singleTesting -> "testing..."
+                            state.failedDelays.contains(card.key) -> "timeout"
+                            state.delays[card.key] != null -> state.delays[card.key].toString()
+                            groupTesting -> "testing..."
+                            else -> "idle"
+                        }
                         NodeCard(
                             title = card.title,
-                            summary = if (latency == null && state.status.reachable) {
-                                if (testing) "…" else card.summary.ifBlank { "未测速" }
-                            } else card.summary,
+                            summary = if (special) {
+                                if (groupTesting) "…" else card.summary
+                            } else "",
                             protocol = card.protocol,
                             latency = latency,
                             selected = selected,
                             enabled = if (selectedTab == "PROXY") card.selectable && !state.busy else false,
                             itemSize = 2,
+                            onLatencyClick = if (special) null else ({ viewModel.testSingleNode(card.key) }),
                             onClick = {
                                 if (selectedTab == "PROXY" && card.selectable) {
                                     viewModel.selectNode("PROXY", card.key)

@@ -54,8 +54,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
@@ -63,7 +61,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -118,11 +115,6 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
     DetailScaffold(
         title = stringResource(R.string.apps_title),
         onBack = onBack,
-        actions = {
-            IconButton(onClick = { viewModel.loadAppsPolicy() }) {
-                Icon(MiuixIcons.Refresh, null, tint = colorScheme.onSurface)
-            }
-        },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
@@ -335,13 +327,6 @@ fun RulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
     DetailScaffold(
         title = stringResource(R.string.rules_title),
         onBack = onBack,
-        actions = {
-            TextButton(
-                text = stringResource(R.string.subs_update_all),
-                enabled = !state.busy,
-                onClick = { viewModel.updateRule("all") },
-            )
-        },
     ) { innerPadding ->
         LaunchedEffect(Unit) { viewModel.loadRules() }
         LazyColumn(
@@ -354,6 +339,21 @@ fun RulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
         ) {
             if (state.rules.isEmpty()) {
                 item { HintCard(text = stringResource(R.string.rules_empty)) }
+            }
+            if (state.rules.size > 1) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            text = stringResource(R.string.subs_update_all),
+                            enabled = !state.busy,
+                            onClick = { viewModel.updateRule("all") },
+                        )
+                    }
+                }
             }
             items(state.rules, key = { it.name }) { rule ->
                 AppCard(modifier = Modifier.padding(top = 8.dp)) {
@@ -398,11 +398,6 @@ fun ProbeScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
     DetailScaffold(
         title = stringResource(R.string.probe_title),
         onBack = onBack,
-        actions = {
-            IconButton(onClick = { viewModel.loadProbe() }) {
-                Icon(MiuixIcons.Refresh, null, tint = colorScheme.onSurface)
-            }
-        },
     ) { innerPadding ->
         LaunchedEffect(Unit) { viewModel.loadProbe() }
         LazyColumn(
@@ -454,6 +449,17 @@ fun ProbeScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
                     }
                 }
             }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    TextButton(
+                        text = stringResource(R.string.probe_refresh),
+                        onClick = { viewModel.loadProbe() },
+                    )
+                }
+            }
         }
     }
 }
@@ -470,11 +476,6 @@ fun CoreScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
     DetailScaffold(
         title = stringResource(R.string.core_title),
         onBack = onBack,
-        actions = {
-            IconButton(onClick = { viewModel.loadCore() }) {
-                Icon(MiuixIcons.Refresh, null, tint = colorScheme.onSurface)
-            }
-        },
     ) { innerPadding ->
         LaunchedEffect(Unit) { viewModel.loadCore() }
         LazyColumn(
@@ -616,11 +617,6 @@ fun LogsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
     DetailScaffold(
         title = stringResource(R.string.logs_title),
         onBack = onBack,
-        actions = {
-            IconButton(onClick = { viewModel.loadLogs(state.logsTarget) }) {
-                Icon(MiuixIcons.Refresh, null, tint = colorScheme.onSurface)
-            }
-        },
     ) { innerPadding ->
         LaunchedEffect(Unit) { viewModel.loadLogs(state.logsTarget.ifBlank { "core" }) }
         LazyColumn(
@@ -647,6 +643,10 @@ fun LogsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
                         modifier = Modifier.weight(1f),
                         colors = if (state.logsTarget == "service") ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
                         onClick = { viewModel.loadLogs("service") },
+                    )
+                    TextButton(
+                        text = stringResource(R.string.common_refresh),
+                        onClick = { viewModel.loadLogs(state.logsTarget) },
                     )
                 }
             }
