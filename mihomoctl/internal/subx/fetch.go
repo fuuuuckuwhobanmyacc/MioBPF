@@ -108,13 +108,15 @@ func fetchAttempt(p paths.Paths, src string, headers map[string]string, route fe
 		if !uaSet {
 			req.Header.Set("User-Agent", DefaultUA)
 		}
-		client := httpc.New(httpc.Options{Timeout: 45 * time.Second})
+		client := httpc.New(httpc.Options{Timeout: 45 * time.Second, DirectResolver: newDirectHostResolver(p)})
 		if route.proxyURL != "" {
 			u, perr := httpc.ProxyURLFromString(route.proxyURL)
 			if perr != nil {
 				_ = tmp.Close()
 				return nil, fetchErr(false, errs.CodeUsage, "invalid local proxy endpoint: %v", perr)
 			}
+			// Proxy mode must keep resolving targets at the core. Only the
+			// direct transport bypasses FakeIP with a real-address dial.
 			client = httpc.New(httpc.Options{Timeout: 45 * time.Second, ProxyURL: u})
 		}
 		resp, err := client.Do(req)

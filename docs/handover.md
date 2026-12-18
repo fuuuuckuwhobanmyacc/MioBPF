@@ -1,15 +1,17 @@
 # MioBPF 项目交接文档
 
-更新时间：2026-12-18 19:03（GMT+8）  
+更新时间：2026-12-18 20:35（GMT+8）
 适用对象：接手继续开发、真机验证或发布的人员。
 
 ---
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-18 19:08）：模块 v1.0.14、控制器 v1.0.9；第 16 节的编辑页/顶栏 UI 优化已完成本地实现、构建及真机验证（当前核心运行中，PID 14453）。代码、文档、README 与 v1.0.12–v1.0.14 产物已提交 `84351e9` 并推送到 GitHub `origin/main`；GitHub Release `v1.0.14` 已发布（`https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.14`），ZIP 与 APK 两个附件已上传，`releases/latest` 已指向 v1.0.14。用户的新版产品介绍 README 已作为基线合入 v1.0.13/v1.0.14 更新，详见 16.4。**
+**最新状态（2026-12-18 20:35）：模块 v1.0.15、控制器 v1.0.9。第 17 节修复 direct 订阅的 FakeIP 劫持并让真正卸载默认清理持久数据，README 增加使用要求，ZIP 已重构建并通过 Go 单测、隔离卸载回归和真机验证。发布状态见 17.4。**
 
-**v1.0.14 变更与验证详见第 16 节，v1.0.13 详见第 15 节，v1.0.12 详见第 14 节。第 3、5、6、7、9、10–12 节中 v1.0.11 及更早的订阅单选/启用、节点页双 Tab、切订阅重启核心、日志不轮转、APK 未压缩等描述属于历史状态，不再代表当前行为。第 13 节保留原始需求文本。**
+**v1.0.14 发布时状态（2026-12-18 19:08）：模块 v1.0.14、控制器 v1.0.9；第 16 节的编辑页/顶栏 UI 优化已完成本地实现、构建及真机验证（核心 PID 14453）。代码、文档、README 与 v1.0.12–v1.0.14 产物已提交 `84351e9` 并推送到 GitHub `origin/main`；GitHub Release `v1.0.14` 已发布（`https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.14`），ZIP 与 APK 两个附件已上传，`releases/latest` 当时指向 v1.0.14。用户的新版产品介绍 README 已作为基线合入 v1.0.13/v1.0.14 更新，详见 16.4。**
+
+**v1.0.15 修复详见第 17 节；v1.0.14 变更与验证详见第 16 节，v1.0.13 详见第 15 节，v1.0.12 详见第 14 节。第 3、5、6、7、9、10–12 节中 v1.0.11 及更早的订阅单选/启用、节点页双 Tab、切订阅重启核心、日志不轮转、APK 未压缩等描述属于历史状态，不再代表当前行为。第 13 节保留原始需求文本。**
 
 - **v1.0.11**：修复状态栏磁贴闪烁（缓存上次状态、`onStartListening()` 不重置默认态、仅状态/文案/图标变化时 `updateTile()`、取消旧刷新任务防竞态）；代理范围三选项从仪表盘移到「设置 → 代理」。
 - **v1.0.10**：代理范围三档（仅本机 / 仅热点与共享 / 本机与共享），CLI `shared mode [local|shared|both]`；hybrid 热重载与 `cgroup + shared packet_rewrite` 共存已真机验证；**热点/USB 客户端经代理访问互联网已由用户手动验证可用**。
@@ -648,3 +650,33 @@ mihomoctl start
 - 当前 main 文本中的具体机场名和供应商推广链接一并清理：`docs/**`（含历史验收 JSON/TXT/MD）55 个文件与 `mihomoctl/internal/configx/subgroups_test.go`、`subx/sub_test.go` 测试 fixture 改用“订阅 A/B/C / 供应商 A/B/C”和 `example.invalid`；Go 受影响测试重跑通过；41 个原有合法 JSON 快照仍可解析（4 个历史 JSON 本来即非法，与本次无关）。
 - 代码逻辑、模块/APK 附件、发布附件 SHA-256 均未变化；脱敏只影响文档、测试 fixture 和 Release 文字。提交后应把 `v1.0.14` tag 指向包含该脱敏修订的提交，让 GitHub Release 的源码归档也使用脱敏文档。
 - 说明：不重写既有 Git 提交历史（旧提交/旧 tag 的历史对象中仍可能留有旧文本）；当前 main 与发布 tag 的树已脱敏。GitHub Release 附件 ZIP/APK 内不含这些文档。
+
+---
+
+## 17. v1.0.15：direct 订阅真实 DNS 与真正卸载清理（2026-12-18）
+
+### 17.1 版本与产物
+
+- 模块 **v1.0.15**（versionCode `20261227`），控制器仍为 **v1.0.9**（versionCode `10`，APK 未改）。
+- `dist/MioBPF-v1.0.15.zip`：28,730,148 B，SHA-256 `3f904ba468abc3212074accd1cad64303e861e3b6357ec9ca4e127492c5bf3aa`。
+- `build/mihomoctl-arm64`：7,471,264 B，SHA-256 `77c52f7f638fa76edb6a565fead8b88f920c6ca7edb12c63f73e2488f64c6ab1`。
+- `dist/MioBPF-Controller-v1.0.9.apk`：1,519,111 B，SHA-256 `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`（未改）。
+- ZIP 与 v1.0.14 同为 17 个条目，仅 `module.prop`、`uninstall.sh`、`bin/mihomoctl` 内容变化；ZIP 自检通过，`bin/mihomoctl` 0755，内容哈希与本地构建一致。
+
+### 17.2 实现
+
+- **direct 订阅真实解析**：eBPF 的 FakeIP 强制拦截优先于 UID 0 排除，所以仅 `tr.Proxy=nil + UID0 exclude` 不够。新增 `apix.QueryDNS` 调核心本机受鉴权的 `GET /dns/query`；该接口走原始 `DefaultResolver.ExchangeContext`，不经过 FakeIP 中间件。
+- `subx.coreDirectResolver`：核心运行时并发查 A/AAAA、跟随 CNAME（最多 8 跳、检测循环）；核心未运行或查询期间确认停止才回退系统 DNS；核心仍存活但 API/DNS 出错则直接报错，不静默退回系统 DNS。`httpc.DirectResolver` 只在 direct 且无显式代理时安装 DialContext：IP 字面量不查 DNS，真实 IP 多地址逐个回退，TLS SNI/证书与 Host 由标准 Transport 继续使用原域名；proxy/auto 的 proxy 重试路径保持原样。
+- **卸载清理**：`module/uninstall.sh` 在 `dns-guard disable` → `mihomoctl stop` → `mihomoctl cleanup` → 清理运行态后，默认 `rm -rf /data/adb/mihomo-ebpf`；覆盖升级不跑 uninstall，数据继续保留。增加危险/非规范路径拒绝、删除结果验证、`MIHOMO_UNINSTALL_KEEP_DATA=1` 调试开关；新增 `tests/uninstall_test.sh` 四场景回归。
+- **README**：新增「使用要求（刷入前必读）」——arm64-v8a、Root 管理器/授权、内核 cgroup v2 与 eBPF hooks/maps/helpers、共享数据面附加能力、私人 DNS 必须关、冲突软件/端口、已验证设备范围；补充真正卸载清除数据说明；更新 direct 机制、版本号、ZIP/哈希与构建 versionCode。
+
+### 17.3 验证
+
+- Go：`go test -count=1 ./...`、`go vet ./...` 全通过；新增 httpc/apix/subx 单测覆盖多地址回退、原 Host/SNI、TLS 校验、proxy 隔离、CNAME 循环、核心停止/失败分支。
+- 真机：新二进制实测第 2 条（25 节点）与第 3 条（50 节点，含 CNAME）订阅 `--mode direct` 均成功、热重载；核心日志没有目标主机入站记录；默认 `auto` 也走 direct 成功；`--mode proxy` 成功且核心日志出现经 mixed-port 的 `match Match using PROXY[...]`。第 1 条为 IP 字面量，确实不进 DNS API/核心日志，仍收到上游 `HTTP 530`（不是解析问题）。
+- 卸载：`tests/uninstall_test.sh` 在真机 `/data/local/tmp` 隔离数据目录运行 4/4 通过（默认停服后清数据；显式保留；异常路径不删；数据本不存在）；未对生产数据执行真实卸载，原三条订阅数据保持完好。
+- 设备活动模块的 `bin/mihomoctl`、`uninstall.sh` 已同步为新版并核对哈希、权限、SELinux 标签；旧二进制/旧卸载脚本备份在本机 `build/device-backup-v1014-directdns/`。
+
+### 17.4 发布
+
+- 待推送与 GitHub Release 完成后补记。

@@ -5,9 +5,25 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.0.14**（内置控制器 v1.0.9）
-- 适用：arm64-v8a · Magisk / KernelSU / APatch · Android（已 Root）
+- 当前版本：**模块 v1.0.15**（内置控制器 v1.0.9）
+- 适用：Android arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
+
+---
+
+## 使用要求（刷入前必读）
+
+| 要求 | 说明 |
+|---|---|
+| **设备架构** | 仅支持 **arm64-v8a（AArch64）Android**；不支持 armeabi-v7a、x86 或纯 32 位系统 |
+| **Root 权限** | 必须已安装并能正常使用 **Magisk / KernelSU / APatch**，且允许模块和控制器 App 取得 Root；没有 Root、Root 管理器无法加载模块或 App 未获授权时不可用 |
+| **内核 eBPF 能力** | 内核必须启用 cgroup v2、BPF 系统调用和 cgroup BPF hook（通常需要 `CONFIG_BPF`、`CONFIG_BPF_SYSCALL`、`CONFIG_CGROUP_BPF`），并能加载 mihomo eBPF 所需的 hooks、maps 与 helpers；Root 进程需能加载 BPF 并调整 cgroup/网络配置（涉及 `CAP_BPF` 或 `CAP_SYS_ADMIN`、`CAP_NET_ADMIN` 等内核能力）。**只有 Root 不等于支持**：厂商裁剪内核、未启用 cgroup v2 或缺少相应 hook/helper 的设备可能无法启动核心，本模块不修改内核 |
+| **热点 / USB 共享** | 基础本机代理使用 `local.data-plane: cgroup`；共享模式还依赖可用的下游网卡及所选共享数据面所需的 netns / TC / `bpf_sk_assign` 等能力，缺失时只能使用仅本机模式 |
+| **私人 DNS** | 必须设为 **关闭**（不要选“自动”）；否则 DNS 可能绕过 eBPF 劫持。修改后建议开关一次 Wi-Fi |
+| **冲突软件** | 不可同时运行 NetProxy、FlClash 模块、其他 eBPF 接管或 TUN/VPN 代理；也不要占用 `127.0.0.1:9090` 等模块端口。请先停用或卸载对方 |
+| **已验证范围** | vivo V2217A（ARM64，Android 16，内核 `5.10.246-gki-g02b2e21da816`，KernelSU，SELinux Enforcing）。其他 ROM / 内核即使同架构也需自行确认 eBPF 能力，未验证设备不保证可用 |
+
+> 本模块面向高级用户：需要自行刷入 ZIP、授予 Root、确认内核能力并排查代理规则。首次使用请完整阅读「快速开始」和「兼容性与限制」。
 
 ---
 
@@ -50,7 +66,7 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.14.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.15.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
@@ -70,6 +86,12 @@
    仪表盘可查看状态与速率；点磁贴或开关即可启停代理。
 
 > **冲突提示**：NetProxy 等同样占用 `127.0.0.1:9090` 或使用 eBPF 接管的模块不能同时运行，请先停用对方。
+
+### 覆盖升级与卸载
+
+- **覆盖升级**：直接刷入新版 ZIP 不会清空 `/data/adb/mihomo-ebpf/`，已有配置、订阅、日志和自定义规则继续保留。
+- **真正卸载**：会停止核心并清理 BPF / TC / 运行时状态，然后删除 `/data/adb/mihomo-ebpf/` 全部持久数据（含配置、订阅、规则和日志）。删除前请自行备份需要保留的内容；重装后是全新数据目录，不会带回旧订阅。
+- 卸载模块不会自动卸载已安装的控制器 App；如需移除 App，请在系统应用管理中单独卸载。
 
 ---
 
@@ -94,7 +116,7 @@
 - 所有已导入订阅默认挂载，订阅页不再有启用/停用开关或 `sub use/enable/disable`。
 - 每个订阅自动生成独立的 `Smart · <sub_name>`；节点页顶部 Tab 切订阅或点节点，运行时只发一次本机 `PUT /proxies/PROXY`，不经过 root 命令、不跑 `mihomo -t`、不重载核心或 eBPF。
 - 切换后 UI 乐观更新；约 400ms 防抖后轻量回写 `default-selected`。停服点击节点只在 `start` 时统一做一次完整校验并生效。
-- 更新方式三档：`auto`（先直连，仅网络/TLS/超时错误且核心运行时经本机 mixed-port 重试一次）、`direct`、`proxy`。`direct` 让 UID 0 的 `mihomoctl` 经 eBPF `exclude-uid` 白名单真正直连，不再被当前 PROXY 节点接管；`proxy` 仍按当前 PROXY 节点联网，失败时明确提示切换节点/DIRECT 或改用自动/直连。`sub update --mode` 单次覆盖不改变持久设置。
+- 更新方式三档：`auto`（先直连，仅网络/TLS/超时错误且核心运行时经本机 mixed-port 重试一次）、`direct`、`proxy`。`direct` 在核心运行时通过本机受鉴权的 `/dns/query` 取得真实 A/AAAA（支持 CNAME，不返回 FakeIP），再让 UID 0 的 `mihomoctl` 直接连接真实 IP，不再被当前 PROXY 节点接管；核心未运行时回退系统 DNS。`proxy` 仍按当前 PROXY 节点联网，失败时明确提示切换节点/DIRECT 或改用自动/直连。`sub update --mode` 单次覆盖不改变持久设置。
 - 新增/编辑共用全屏二级编辑页：右侧只有 ✓「保存并更新」；编辑保存后总是更新（新增由 `sub add` 直接完成首次下载校验）。停服保存只写配置，绝不启动核心。自定义 headers 在编辑页用按内容自动增高的多行框回填（空/单行只占一行，最多 6 行），提交仍走 stdin 与 0600 文件。订阅页右上角刷新图标位于 `+` 左侧，一键更新全部。
 - 更新失败会保留旧节点，不会弄丢配置。
 
@@ -144,13 +166,13 @@ mihomoctl nodes preselect PROXY "[订阅名] 节点名"
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.0.14.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、控制器 APK） |
+| [MioBPF-v1.0.15.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、控制器 APK） |
 | [MioBPF-Controller-v1.0.9.apk](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 控制器 App（模块已内置，可选手动安装） |
 
 校验（当前 Release）：
 
-- `MioBPF-v1.0.14.zip`  
-  `e3a1a742871cdd8a19f1aab52b7f10a8439a612507a676ffd5483c489287948a`
+- `MioBPF-v1.0.15.zip`
+  `3f904ba468abc3212074accd1cad64303e861e3b6357ec9ca4e127492c5bf3aa`
 - `MioBPF-Controller-v1.0.9.apk`  
   `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`
 
@@ -169,7 +191,7 @@ mihomoctl nodes preselect PROXY "[订阅名] 节点名"
 | 核心 | 固定 liuran001/mihomo eBPF 构建，请勿混用官方主线 |
 | WebUI | 已移除（v1.0.8+），请用控制器 App |
 | 磁贴 | 部分 ROM 的 `cmd statusbar click-tile` 不触发点击，需实体点按 |
-| 自动更新 | v1.0.14 支持 `auto_update` / `update_interval_hours` 的保存、校验与展示；尚未内置按间隔的后台自动调度器 |
+| 自动更新 | v1.0.15 支持 `auto_update` / `update_interval_hours` 的保存、校验与展示；尚未内置按间隔的后台自动调度器 |
 
 ---
 
@@ -177,7 +199,7 @@ mihomoctl nodes preselect PROXY "[订阅名] 节点名"
 
 ```bash
 bash build-controller.sh            # 产出控制器 APK
-VERSION_CODE=20261226 bash build.sh  # 产出模块 zip（内置控制器）
+VERSION_CODE=20261227 bash build.sh  # 产出模块 zip（内置控制器）
 ```
 
 依赖 Go 1.22+ 与 Android 构建环境。架构、CLI、测试与安全说明见 **[docs/development.md](docs/development.md)**。

@@ -1,6 +1,8 @@
 # MioBPF 开发与工程说明
 
-> **v1.0.12 更新（2026-12-18，控制器 v1.0.7）**：当前代码已实现订阅/节点解耦（schema 2 meta；`enabled` 与 `sub use/enable/disable` 移除；`configx/subgroups.go` 由 meta 动态生成带 prefix 的 file provider、每订阅 `Smart · <sub>` 与顶层 PROXY；`nodesx` 索引带 `display_name/excluded`）；三档更新方式 `auto/direct/proxy` 与 mixed-port 迁移；完整 `sub add/edit/update/remove/list/get`（headers 走 0600 文件或 stdin，无 history）；`nodes preselect` 轻量 Patch 且 `start` 时统一构建；`logx` 4MiB×3 与 `logpipe`、`service.sh` 轮转、诊断清理；R8/资源收缩/单 arm64 APK（12.75→1.50MB）。**下方旧的 CLI/订阅启用/切换/日志/构建说明属于历史，请以本节及 [handover.md](handover.md) 第 14 节为准（`tests/integration.sh` 已同步改写）。**
+> **v1.0.15 更新（2026-12-18）**：修复核心运行时 direct 订阅命中 FakeIP 后仍被代理的问题，以及真正卸载后旧订阅残留的问题；README 补充 Root、内核 eBPF/cgroup v2、私人 DNS、冲突软件等使用要求。详见第 8.9 节与 [handover.md](handover.md) 第 17 节。
+
+> **v1.0.12 历史更新（2026-12-18，控制器 v1.0.7）**：已实现订阅/节点解耦（schema 2 meta；`enabled` 与 `sub use/enable/disable` 移除；`configx/subgroups.go` 由 meta 动态生成带 prefix 的 file provider、每订阅 `Smart · <sub>` 与顶层 PROXY；`nodesx` 索引带 `display_name/excluded`）；三档更新方式 `auto/direct/proxy` 与 mixed-port 迁移；完整 `sub add/edit/update/remove/list/get`（headers 走 0600 文件或 stdin，无 history）；`nodes preselect` 轻量 Patch 且 `start` 时统一构建；`logx` 4MiB×3 与 `logpipe`、`service.sh` 轮转、诊断清理；R8/资源收缩/单 arm64 APK（12.75→1.50MB）。**下方旧的 CLI/订阅启用/切换/日志/构建说明属于历史，请以本节及 [handover.md](handover.md) 第 14 节为准（`tests/integration.sh` 已同步改写）。**
 
 更新时间：2026-12-18（GMT+8）  
 面向：需要改代码、理解内部结构、做二次开发或深度排障的人员。产品功能介绍见根目录 [README.md](../README.md)。
@@ -121,7 +123,7 @@ listeners:
 
 1. **模块目录** `/data/adb/modules/mihomo-ebpf/`（刷入覆盖升级可整体替换）  
    `module.prop`、`customize.sh`、`service.sh`、`uninstall.sh`、`dns-guard.sh`、`bin/mihomo`、`bin/mihomoctl`、`defaults/`、`controller/MioBPF-Controller.apk`。
-2. **持久数据目录** `/data/adb/mihomo-ebpf/`（覆盖升级不触碰）  
+2. **持久数据目录** `/data/adb/mihomo-ebpf/`（覆盖升级不触碰；真正卸载时由 `uninstall.sh` 在停服和清理 BPF/TC 后默认整体删除，重新安装会得到全新的配置与订阅）
    - `config/*.yaml`：唯一事实源（base / inbound / dns / proxy-groups / rules / 可选 custom）  
    - `config/app-policy.conf`：分应用策略  
    - `config/autostart.conf`：开机自启开关（缺失=开启）  
@@ -346,6 +348,15 @@ v1.0.12 起 `tests/integration.sh` 已按订阅/节点解耦语义改写，v1.0.
 - `SubscriptionsScreen.kt`：删除单独的「更新全部」文字行，在顶栏 `+` 左侧加 `Icons.Rounded.Refresh` `IconButton`（contentDescription 更新全部，非空且 !busy 可点、空列表不显示）；逻辑仍 `viewModel.updateSubscription("all")`。真机点击后三条订阅更新成功（订阅 A 11:00:22Z、订阅 B 11:00:24Z、订阅 C 11:00:27Z，mode=direct）。
 - 版本：模块 v1.0.14 / versionCode 20261226；控制器 v1.0.9 / versionCode 10。设备手工同步模块内 APK/version.txt/module.prop 并 `adb install -r`；未闪整包、未重启核心。
 - **README 基线**：用户新版“产品功能介绍”对应本地 HEAD `fab4b43` 与远端 `main` 的 README（blob `90f94f0`，SHA-256 `da16c376...67828`）；版本号当时还写 v1.0.11，所以曾被误判为旧稿。v1.0.14 的 README 已在该结构上增量合并，并更新到 v1.0.14/v1.0.9 的说明与哈希；不再使用旧版本地草稿覆盖。
+
+### 8.9 v1.0.15（2026-12-18）
+
+- **direct 订阅真实 DNS**：v1.0.14 的 UID 0 `exclude-uid` 在目标已是真实地址时生效；但核心 DNS 劫持先返回 FakeIP，TCP 到 FakeIP 又被强制送进核心。新增 `apix.QueryDNS` 调用本机受鉴权 `GET /dns/query`，只走原始解析器、不经 FakeIP 中间件；核心运行时并发查 A/AAAA、跟随 CNAME（最多 8 跳、检测循环），用真实 IP 建 TCP，TLS SNI/Host 保持原域名。`httpc.Options.DirectResolver` + `httpc.newDirectDialer` 只接 direct/auto 的 direct 分支；多真实地址按顺序回退，IP 字面量不查 DNS，proxy 仍走本机 mixed-port 且不调用新解析器。
+- **核心状态与失败语义**：`subx.coreDirectResolver` 核心未运行用系统 DNS；核心仍存活但 API 失败直接返回错误，不静默退回系统 DNS；若查询期间核心确实停止，重新确认后才允许系统 DNS。生产代码不新增第三方依赖。
+- **卸载清理**：`module/uninstall.sh` 在 `dns-guard disable`、`mihomoctl stop`、`mihomoctl cleanup`、清理运行态之后，默认删除 `/data/adb/mihomo-ebpf/` 全部持久数据；覆盖升级不执行 uninstall，继续保留。增加路径安全校验、删除结果复查、`MIHOMO_UNINSTALL_KEEP_DATA=1` 仅调试用。`tests/uninstall_test.sh` 覆盖默认清理、显式保留、异常路径拒绝、目录已不存在四种场景。
+- **README**：新增「使用要求（刷入前必读）」，写明 arm64-v8a、Root 管理器与授权、内核 cgroup v2/eBPF 及共享数据面能力、私人 DNS、冲突软件与已验证范围；补充覆盖升级保留/真正卸载清除的说明，更新 direct 更新机制和 v1.0.15 构建参数。
+- **验证**：`go test -count=1 ./...`、`go vet ./...` 通过；真机新二进制 direct 更新两个域名订阅成功且核心日志无目标入站记录，proxy 仍走 mixed-port；IP 字面量订阅仍为上游 HTTP 530（与解析无关）。隔离卸载回归 4/4 通过。
+- **产物**：`dist/MioBPF-v1.0.15.zip` 28,730,148 B / SHA-256 `3f904ba468abc3212074accd1cad64303e861e3b6357ec9ca4e127492c5bf3aa`；`build/mihomoctl-arm64` 7,471,264 B / SHA-256 `77c52f7f638fa76edb6a565fead8b88f920c6ca7edb12c63f73e2488f64c6ab1`；控制器 v1.0.9 / code 10 未变（APK SHA-256 `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`）。
 
 ---
 

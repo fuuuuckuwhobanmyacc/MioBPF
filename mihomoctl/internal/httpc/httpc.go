@@ -74,6 +74,10 @@ func Client(timeout time.Duration) *http.Client {
 type Options struct {
 	Timeout  time.Duration
 	ProxyURL *url.URL
+	// DirectResolver resolves hostnames before a direct connection is dialled.
+	// It is used only when ProxyURL is nil; an explicit local proxy must keep
+	// receiving the original target hostname.
+	DirectResolver HostResolver
 }
 
 func New(opts Options) *http.Client {
@@ -81,6 +85,9 @@ func New(opts Options) *http.Client {
 	tr.Proxy = nil
 	if opts.ProxyURL != nil {
 		tr.Proxy = http.ProxyURL(opts.ProxyURL)
+	} else if opts.DirectResolver != nil {
+		dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+		tr.DialContext = newDirectDialer(opts.DirectResolver, dialer.DialContext)
 	}
 	tr.TLSClientConfig = &tls.Config{RootCAs: loadCertPool()}
 	return &http.Client{Transport: tr, Timeout: opts.Timeout}

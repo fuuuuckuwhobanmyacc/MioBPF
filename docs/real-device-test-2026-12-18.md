@@ -1,5 +1,7 @@
 # MioBPF 真机测试报告（v1.0.1，2026-12-18）
 
+> 历史记录：本文中的“卸载后保留持久数据”是 v1.0.1 当时的行为。当前版本的 `uninstall.sh` 在真正卸载时默认同步清除 `/data/adb/mihomo-ebpf/`；直接刷入覆盖升级仍保留数据。
+
 ## 1. 测试环境
 
 | 项 | 值 |
@@ -161,7 +163,7 @@ dns-guard: disabled        # 清理后 v4/v6 匹配规则数均为 0
 touch /data/adb/modules/netproxy/disable
 rm -f /data/adb/modules/mihomo-ebpf/disable
 /data/adb/modules/mihomo-ebpf/bin/mihomoctl start
-# 若需彻底清理 MioBPF：MIHOMO_UNINSTALL_PURGE=1 sh /data/adb/modules/mihomo-ebpf/uninstall.sh
+# 历史 v1.0.1 的彻底清理方式；当前版本真正卸载默认清理，不再需要 MIHOMO_UNINSTALL_PURGE=1
 ```
 
 
