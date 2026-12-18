@@ -1,13 +1,13 @@
 # MioBPF 项目交接文档
 
-更新时间：2026-12-18 20:55（GMT+8）
+更新时间：2026-12-18 20:50（GMT+8）
 适用对象：接手继续开发、真机验证或发布的人员。
 
 ---
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-18 20:55）：模块 v1.0.16、控制器 v1.0.9。第 18 节修复 v1.0.15 核心停止时的 Android 系统 DNS 回退（纯 Go 默认解析误连 `[::1]:53`），改读当前网络的系统 DNS 服务器；已构建、通过真机核心关闭场景的隔离新增订阅验证，发布状态见 18.4。**
+**最新状态（2026-12-18 20:50）：模块 v1.0.16、控制器 v1.0.9。第 18 节修复 v1.0.15 核心停止时的 Android 系统 DNS 回退（纯 Go 默认解析误连 `[::1]:53`），改读当前网络的系统 DNS 服务器；已构建并通过真机核心关闭场景的隔离新增订阅验证。提交 `b0e50b0` 已推送到 `origin/main`，GitHub Release `v1.0.16` 已发布（id `487885638`），ZIP 与 APK 附件均为 `uploaded`，`releases/latest` 已指向 v1.0.16，详见 18.4。**
 
 **v1.0.15 发布时状态（2026-12-18 20:30）：模块 v1.0.15、控制器 v1.0.9。第 17 节修复 direct 订阅的 FakeIP 劫持并让真正卸载默认清理持久数据，README 增加使用要求，ZIP 已重构建并通过 Go 单测、隔离卸载回归和真机验证。提交 `31cd10f` 已推送到 `origin/main`，GitHub Release `v1.0.15` 已发布（id `487862002`），ZIP 与 APK 附件均为 `uploaded`，`releases/latest` 当时指向 v1.0.15，详见 17.4。**
 
@@ -712,4 +712,5 @@ mihomoctl start
 ### 18.4 版本产物与发布
 
 - 模块 **v1.0.16**（versionCode `20261228`），控制器 **v1.0.9**（code 10）未变。`dist/MioBPF-v1.0.16.zip` 28,732,987 B / SHA-256 `78481ec3f4230f49ce073f56ce7e15e072b285ed29577f967604bcbde674c436`；`build/mihomoctl-arm64` 7,471,264 B / SHA-256 `dd6d7dc01e3e0c5b9c03b67b692d58a63893187451978096206b1298914f9d2e`；控制器 APK SHA-256 仍为 `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`。
-- GitHub 推送与 Release 记录在完成后补记。
+- 提交 `b0e50b00c118b86a93e08ba8a5c9e978c09482f5`（`MioBPF v1.0.16: fix Android system DNS fallback when core is stopped`）已推送到 `origin/main`；附注标签 `v1.0.16` 的 tag 对象为 `1eef11cb356d2896ad184b99769bcd3a0352fe33`，peel 到同一提交。
+- GitHub Release `v1.0.16` 已发布：<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.16>，release id `487885638`，创建时间 `2026-12-18T12:48:13Z`，发布时间 `2026-12-18T12:48:29Z`，`draft=false`、`prerelease=false`，`releases/latest` 已指向它。附件 `MioBPF-v1.0.16.zip`（28,732,987 B，`uploaded`，digest `sha256:78481ec3f4230f49ce073f56ce7e15e072b285ed29577f967604bcbde674c436`）与 `MioBPF-Controller-v1.0.9.apk`（1,519,111 B，`uploaded`，digest `sha256:a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`）均与本地文件一致。
