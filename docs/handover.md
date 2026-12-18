@@ -1,13 +1,13 @@
 # MioBPF 项目交接文档
 
-更新时间：2026-12-18 20:35（GMT+8）
+更新时间：2026-12-18 20:30（GMT+8）
 适用对象：接手继续开发、真机验证或发布的人员。
 
 ---
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-18 20:35）：模块 v1.0.15、控制器 v1.0.9。第 17 节修复 direct 订阅的 FakeIP 劫持并让真正卸载默认清理持久数据，README 增加使用要求，ZIP 已重构建并通过 Go 单测、隔离卸载回归和真机验证。发布状态见 17.4。**
+**最新状态（2026-12-18 20:30）：模块 v1.0.15、控制器 v1.0.9。第 17 节修复 direct 订阅的 FakeIP 劫持并让真正卸载默认清理持久数据，README 增加使用要求，ZIP 已重构建并通过 Go 单测、隔离卸载回归和真机验证。提交 `31cd10f` 已推送到 `origin/main`，GitHub Release `v1.0.15` 已发布（id `487862002`），ZIP 与 APK 附件均为 `uploaded`，`releases/latest` 已指向 v1.0.15，详见 17.4。**
 
 **v1.0.14 发布时状态（2026-12-18 19:08）：模块 v1.0.14、控制器 v1.0.9；第 16 节的编辑页/顶栏 UI 优化已完成本地实现、构建及真机验证（核心 PID 14453）。代码、文档、README 与 v1.0.12–v1.0.14 产物已提交 `84351e9` 并推送到 GitHub `origin/main`；GitHub Release `v1.0.14` 已发布（`https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.14`），ZIP 与 APK 两个附件已上传，`releases/latest` 当时指向 v1.0.14。用户的新版产品介绍 README 已作为基线合入 v1.0.13/v1.0.14 更新，详见 16.4。**
 
@@ -679,4 +679,6 @@ mihomoctl start
 
 ### 17.4 发布
 
-- 待推送与 GitHub Release 完成后补记。
+- 提交 `31cd10f17a8b51113c6dc72e7896a2b5da32edc4`（`MioBPF v1.0.15: fix direct subscription DNS and uninstall cleanup`）已推送到 `origin/main`；附注标签 `v1.0.15` 的 tag 对象为 `38583bd9323c97ae4412c92e1c17d43d8e94697d`，peel 到同一提交。`git ls-remote` 已核对。
+- GitHub Release `v1.0.15` 已发布：<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.15>，release id `487862002`，创建时间 `2026-12-18T12:28:22Z`，发布时间 `2026-12-18T12:28:43Z`，`draft=false`、`prerelease=false`，`releases/latest` 已指向它。
+- 附件 `MioBPF-v1.0.15.zip`（28,730,148 B，`uploaded`，digest `sha256:3f904ba468abc3212074accd1cad64303e861e3b6357ec9ca4e127492c5bf3aa`）与 `MioBPF-Controller-v1.0.9.apk`（1,519,111 B，`uploaded`，digest `sha256:a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`）均与本地文件一致。
