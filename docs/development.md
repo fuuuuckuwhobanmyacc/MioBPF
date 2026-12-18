@@ -1,5 +1,7 @@
 # MioBPF 开发与工程说明
 
+> **v1.0.16 更新（2026-12-18）**：修复 v1.0.15 在核心停止时的系统 DNS 回退——Android 无 `/etc/resolv.conf`，纯 Go `net.DefaultResolver` 会误连 `[::1]:53`；现读取 Android 当前网络的系统 DNS 服务器并直接解析。详见第 8.10 节与 [handover.md](handover.md) 第 18 节。
+
 > **v1.0.15 更新（2026-12-18）**：修复核心运行时 direct 订阅命中 FakeIP 后仍被代理的问题，以及真正卸载后旧订阅残留的问题；README 补充 Root、内核 eBPF/cgroup v2、私人 DNS、冲突软件等使用要求。详见第 8.9 节与 [handover.md](handover.md) 第 17 节。
 
 > **v1.0.12 历史更新（2026-12-18，控制器 v1.0.7）**：已实现订阅/节点解耦（schema 2 meta；`enabled` 与 `sub use/enable/disable` 移除；`configx/subgroups.go` 由 meta 动态生成带 prefix 的 file provider、每订阅 `Smart · <sub>` 与顶层 PROXY；`nodesx` 索引带 `display_name/excluded`）；三档更新方式 `auto/direct/proxy` 与 mixed-port 迁移；完整 `sub add/edit/update/remove/list/get`（headers 走 0600 文件或 stdin，无 history）；`nodes preselect` 轻量 Patch 且 `start` 时统一构建；`logx` 4MiB×3 与 `logpipe`、`service.sh` 轮转、诊断清理；R8/资源收缩/单 arm64 APK（12.75→1.50MB）。**下方旧的 CLI/订阅启用/切换/日志/构建说明属于历史，请以本节及 [handover.md](handover.md) 第 14 节为准（`tests/integration.sh` 已同步改写）。**
@@ -352,11 +354,19 @@ v1.0.12 起 `tests/integration.sh` 已按订阅/节点解耦语义改写，v1.0.
 ### 8.9 v1.0.15（2026-12-18）
 
 - **direct 订阅真实 DNS**：v1.0.14 的 UID 0 `exclude-uid` 在目标已是真实地址时生效；但核心 DNS 劫持先返回 FakeIP，TCP 到 FakeIP 又被强制送进核心。新增 `apix.QueryDNS` 调用本机受鉴权 `GET /dns/query`，只走原始解析器、不经 FakeIP 中间件；核心运行时并发查 A/AAAA、跟随 CNAME（最多 8 跳、检测循环），用真实 IP 建 TCP，TLS SNI/Host 保持原域名。`httpc.Options.DirectResolver` + `httpc.newDirectDialer` 只接 direct/auto 的 direct 分支；多真实地址按顺序回退，IP 字面量不查 DNS，proxy 仍走本机 mixed-port 且不调用新解析器。
-- **核心状态与失败语义**：`subx.coreDirectResolver` 核心未运行用系统 DNS；核心仍存活但 API 失败直接返回错误，不静默退回系统 DNS；若查询期间核心确实停止，重新确认后才允许系统 DNS。生产代码不新增第三方依赖。
+- **核心状态与失败语义**：`subx.coreDirectResolver` 核心未运行用系统 DNS；核心仍存活但 API 失败直接返回错误，不静默退回系统 DNS；若查询期间核心确实停止，重新确认后才允许系统 DNS。生产代码不新增第三方依赖。（该处直接调 `net.DefaultResolver`，v1.0.16 证实 Android 纯 Go 回退不可用并修正，见 8.10。）
 - **卸载清理**：`module/uninstall.sh` 在 `dns-guard disable`、`mihomoctl stop`、`mihomoctl cleanup`、清理运行态之后，默认删除 `/data/adb/mihomo-ebpf/` 全部持久数据；覆盖升级不执行 uninstall，继续保留。增加路径安全校验、删除结果复查、`MIHOMO_UNINSTALL_KEEP_DATA=1` 仅调试用。`tests/uninstall_test.sh` 覆盖默认清理、显式保留、异常路径拒绝、目录已不存在四种场景。
 - **README**：新增「使用要求（刷入前必读）」，写明 arm64-v8a、Root 管理器与授权、内核 cgroup v2/eBPF 及共享数据面能力、私人 DNS、冲突软件与已验证范围；补充覆盖升级保留/真正卸载清除的说明，更新 direct 更新机制和 v1.0.15 构建参数。
 - **验证**：`go test -count=1 ./...`、`go vet ./...` 通过；真机新二进制 direct 更新两个域名订阅成功且核心日志无目标入站记录，proxy 仍走 mixed-port；IP 字面量订阅仍为上游 HTTP 530（与解析无关）。隔离卸载回归 4/4 通过。
 - **产物**：`dist/MioBPF-v1.0.15.zip` 28,730,148 B / SHA-256 `3f904ba468abc3212074accd1cad64303e861e3b6357ec9ca4e127492c5bf3aa`；`build/mihomoctl-arm64` 7,471,264 B / SHA-256 `77c52f7f638fa76edb6a565fead8b88f920c6ca7edb12c63f73e2488f64c6ab1`；控制器 v1.0.9 / code 10 未变（APK SHA-256 `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`）。
+
+### 8.10 v1.0.16（2026-12-18）
+
+- **现象**：v1.0.15 真正卸载并重装后，核心关闭时新增域名订阅报 `system DNS lookup ... on [::1]:53 ... connection refused`；IP 字面量订阅不受影响，另一条旧 IP 订阅源当时返回上游 HTTP 530 / `error code: 1033`。
+- **根因**：mihomoctl 为 `CGO_ENABLED=0` 纯 Go 程序；Android 没有 `/etc/resolv.conf`，`net.DefaultResolver` 使用内置 `127.0.0.1:53`、`[::1]:53`。核心运行时 53 端口被 eBPF 劫持到核心，掩盖了该问题；核心停止后没有该监听，系统 DNS 回退必然失败。v1.0.15 的主机单测未覆盖真实 Android 回退。
+- **修复**：新增 `subx/systemdns.go`。核心停止的系统解析先执行 `/system/bin/dumpsys connectivity`，仅提取并去重 `DnsAddresses` 中的合法 IPv4/IPv6；对每个实际下发的 DNS 服务器创建 `net.Resolver{PreferGo:true}`，用自定义 `Dial` 把 Go 内置的 loopback 目标替换为该服务器 `:53`，UDP/TCP 与重试由标准库处理；单服务器 5 秒上限、逐个回退，空结果也继续下一台，均失败才回到 `net.DefaultResolver` 并在错误中保留两路原因。非 Android 环境直接走原默认解析器；没有新增依赖。
+- **测试**：`systemdns_test.go` 覆盖真实 `dumpsys` 文本格式（含空格、方括号、前导斜杠、IPv4/IPv6、重复、非法与通配地址）和服务器回退/去重/全失败报错。`go test -count=1 ./...`、`go vet ./...` 通过。真机核心关闭（`/dev/mihomo-ebpf/mihomo.pid` 不存在）用新 linux/arm64 二进制在隔离全新数据目录实际 `sub add --update-mode auto` 两条域名订阅均 `ok:true`、`last_update_mode=direct`、`last_status=ok`，分别 25 / 50 节点；未改生产订阅数据。核心开启时仍走 `/dns/query` 路径，proxy 仍走 mixed-port。
+- **产物**：模块 v1.0.16 / versionCode `20261228`；`dist/MioBPF-v1.0.16.zip` 28,732,987 B / SHA-256 `78481ec3f4230f49ce073f56ce7e15e072b285ed29577f967604bcbde674c436`；`build/mihomoctl-arm64` 7,471,264 B / SHA-256 `dd6d7dc01e3e0c5b9c03b67b692d58a63893187451978096206b1298914f9d2e`；控制器 v1.0.9 / code 10 未变，核心及规则未变。
 
 ---
 

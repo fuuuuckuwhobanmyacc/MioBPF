@@ -1,17 +1,19 @@
 # MioBPF 项目交接文档
 
-更新时间：2026-12-18 20:30（GMT+8）
+更新时间：2026-12-18 20:55（GMT+8）
 适用对象：接手继续开发、真机验证或发布的人员。
 
 ---
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-18 20:30）：模块 v1.0.15、控制器 v1.0.9。第 17 节修复 direct 订阅的 FakeIP 劫持并让真正卸载默认清理持久数据，README 增加使用要求，ZIP 已重构建并通过 Go 单测、隔离卸载回归和真机验证。提交 `31cd10f` 已推送到 `origin/main`，GitHub Release `v1.0.15` 已发布（id `487862002`），ZIP 与 APK 附件均为 `uploaded`，`releases/latest` 已指向 v1.0.15，详见 17.4。**
+**最新状态（2026-12-18 20:55）：模块 v1.0.16、控制器 v1.0.9。第 18 节修复 v1.0.15 核心停止时的 Android 系统 DNS 回退（纯 Go 默认解析误连 `[::1]:53`），改读当前网络的系统 DNS 服务器；已构建、通过真机核心关闭场景的隔离新增订阅验证，发布状态见 18.4。**
+
+**v1.0.15 发布时状态（2026-12-18 20:30）：模块 v1.0.15、控制器 v1.0.9。第 17 节修复 direct 订阅的 FakeIP 劫持并让真正卸载默认清理持久数据，README 增加使用要求，ZIP 已重构建并通过 Go 单测、隔离卸载回归和真机验证。提交 `31cd10f` 已推送到 `origin/main`，GitHub Release `v1.0.15` 已发布（id `487862002`），ZIP 与 APK 附件均为 `uploaded`，`releases/latest` 当时指向 v1.0.15，详见 17.4。**
 
 **v1.0.14 发布时状态（2026-12-18 19:08）：模块 v1.0.14、控制器 v1.0.9；第 16 节的编辑页/顶栏 UI 优化已完成本地实现、构建及真机验证（核心 PID 14453）。代码、文档、README 与 v1.0.12–v1.0.14 产物已提交 `84351e9` 并推送到 GitHub `origin/main`；GitHub Release `v1.0.14` 已发布（`https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.14`），ZIP 与 APK 两个附件已上传，`releases/latest` 当时指向 v1.0.14。用户的新版产品介绍 README 已作为基线合入 v1.0.13/v1.0.14 更新，详见 16.4。**
 
-**v1.0.15 修复详见第 17 节；v1.0.14 变更与验证详见第 16 节，v1.0.13 详见第 15 节，v1.0.12 详见第 14 节。第 3、5、6、7、9、10–12 节中 v1.0.11 及更早的订阅单选/启用、节点页双 Tab、切订阅重启核心、日志不轮转、APK 未压缩等描述属于历史状态，不再代表当前行为。第 13 节保留原始需求文本。**
+**v1.0.16 修复详见第 18 节；v1.0.15 修复详见第 17 节；v1.0.14 变更与验证详见第 16 节，v1.0.13 详见第 15 节，v1.0.12 详见第 14 节。第 3、5、6、7、9、10–12 节中 v1.0.11 及更早的订阅单选/启用、节点页双 Tab、切订阅重启核心、日志不轮转、APK 未压缩等描述属于历史状态，不再代表当前行为。第 13 节保留原始需求文本。**
 
 - **v1.0.11**：修复状态栏磁贴闪烁（缓存上次状态、`onStartListening()` 不重置默认态、仅状态/文案/图标变化时 `updateTile()`、取消旧刷新任务防竞态）；代理范围三选项从仪表盘移到「设置 → 代理」。
 - **v1.0.10**：代理范围三档（仅本机 / 仅热点与共享 / 本机与共享），CLI `shared mode [local|shared|both]`；hybrid 热重载与 `cgroup + shared packet_rewrite` 共存已真机验证；**热点/USB 客户端经代理访问互联网已由用户手动验证可用**。
@@ -682,3 +684,32 @@ mihomoctl start
 - 提交 `31cd10f17a8b51113c6dc72e7896a2b5da32edc4`（`MioBPF v1.0.15: fix direct subscription DNS and uninstall cleanup`）已推送到 `origin/main`；附注标签 `v1.0.15` 的 tag 对象为 `38583bd9323c97ae4412c92e1c17d43d8e94697d`，peel 到同一提交。`git ls-remote` 已核对。
 - GitHub Release `v1.0.15` 已发布：<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.15>，release id `487862002`，创建时间 `2026-12-18T12:28:22Z`，发布时间 `2026-12-18T12:28:43Z`，`draft=false`、`prerelease=false`，`releases/latest` 已指向它。
 - 附件 `MioBPF-v1.0.15.zip`（28,730,148 B，`uploaded`，digest `sha256:3f904ba468abc3212074accd1cad64303e861e3b6357ec9ca4e127492c5bf3aa`）与 `MioBPF-Controller-v1.0.9.apk`（1,519,111 B，`uploaded`，digest `sha256:a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`）均与本地文件一致。
+
+---
+
+## 18. v1.0.16：修复核心停止时的 Android 系统 DNS 回退（2026-12-18）
+
+### 18.1 问题与根因
+
+- 用户卸载并全新安装 v1.0.15 后，核心关闭状态下无法导入域名订阅；`/data/adb/mihomo-ebpf/subscriptions/` 为空，`mihomoctl.log` 不存在（`sub add` 失败仅返回 CLI/App 提示，不落操作日志）。核心 `.pid` 文件不存在，确认核心确已停服。
+- 隔离复现第 2、3 条域名订阅均报：`system DNS lookup ... on [::1]:53: read udp ...:53: connection refused`。第 1 条为 IP 字面量，不走 DNS；隔离复现返回上游 `HTTP 530`，响应 `nginx/1.18.0 (Ubuntu)`、`text/plain`、17 字节正文 `error code: 1033`，与本机解析无关。
+- 根因：`mihomoctl` 用 `CGO_ENABLED=0` 静态构建；Android 没有 `/etc/resolv.conf`，Go `net.DefaultResolver` 回退内置 `defaultNS` 的 `127.0.0.1:53`、`[::1]:53`。核心运行时 eBPF 劫持 53 端口到核心，掩盖了该缺陷；核心停止后这些地址没有监听，v1.0.15 的“系统 DNS”分支不可用。该分支的主机测试仅在本机 Windows 用 `localhost`，没有覆盖 Android 纯 Go 环境。
+
+### 18.2 实现
+
+- 新增 `mihomoctl/internal/subx/systemdns.go`。`lookupSystemAddrs` 先尝试 Android 当前网络由 `dumpsys connectivity` 报告的 `DnsAddresses`；只解析地址，不记录原始网络信息。
+- 解析器处理 `[ /IP,/IP ]` 的空白/括号/前导斜杠、IPv4/IPv6、去重，丢弃非法、未指定和组播地址；原顺序保留（当前默认网络在前）。
+- 每台系统 DNS 服务器创建独立 `net.Resolver{PreferGo:true}`，`Dial` 忽略 Go 默认传入的 loopback 地址，直接向该服务器 UDP/TCP 53 查询；单次解析 5 秒、连接 3 秒，空结果/错误继续下一服务器；全部失败才调用 `net.DefaultResolver`，并在最终错误里同时保留 Android 与默认解析错误。非 Android 环境没有 `/system/bin/dumpsys`，行为仍是原默认解析器。无新依赖。
+- 保留 v1.0.15 的核心运行路径（本机 `/dns/query`）不变；只有在核心未运行/确认停止时才进入系统 DNS 分支。
+
+### 18.3 验证
+
+- 新增 `systemdns_test.go`：解析真实形态的 IPv4/IPv6/重复/异常 `DnsAddresses`；服务器按序回退、空结果继续、去重、全部失败保留每台错误。`go test -count=1 ./...` 与 `go vet ./...` 全通过。
+- 真机（模块已升到 v1.0.15、核心已关闭、手机 Wi-Fi 已连接）：先用临时探针验证 Android 下发的 DNS 服务器可返回真实 A/AAAA（example.com 及两条域名订阅，约 40–50 ms，无 FakeIP）；再用新构建的 `GOOS=linux GOARCH=arm64 CGO_ENABLED=0` 二进制，在 `/data/local/tmp` 全新隔离数据目录执行 `mihomoctl init` 后真实 `sub add --update-mode auto`。两条域名订阅均 `ok:true`、`last_update_mode=direct`、`last_status=ok`，节点数 25 / 50；全程核心未启动、生产 `/data/adb/mihomo-ebpf` 订阅数据未被修改。IP 型第 1 条仍是上游 HTTP 530。
+- 真机活动模块的 `bin/mihomoctl`（SHA-256 `dd6d7dc0…f9d2e`）与 `module.prop` 已同步为 v1.0.16，权限与 SELinux 标签保持；核心仍为停止状态，`subscriptions/meta.json` 仍不存在。旧 v1.0.15 二进制/属性备份在本机 `build/device-backup-v1015/`；临时探针与隔离数据已从 `/data/local/tmp` 清理。
+- 发布前再次跑全量 Go 测试/vet；ZIP 为 17 个条目、相对 v1.0.15 仅 `module.prop` / `bin/mihomoctl` 变化（docs 不入包），自检通过。
+
+### 18.4 版本产物与发布
+
+- 模块 **v1.0.16**（versionCode `20261228`），控制器 **v1.0.9**（code 10）未变。`dist/MioBPF-v1.0.16.zip` 28,732,987 B / SHA-256 `78481ec3f4230f49ce073f56ce7e15e072b285ed29577f967604bcbde674c436`；`build/mihomoctl-arm64` 7,471,264 B / SHA-256 `dd6d7dc01e3e0c5b9c03b67b692d58a63893187451978096206b1298914f9d2e`；控制器 APK SHA-256 仍为 `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`。
+- GitHub 推送与 Release 记录在完成后补记。

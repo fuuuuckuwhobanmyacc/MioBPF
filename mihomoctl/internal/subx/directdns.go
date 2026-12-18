@@ -156,12 +156,27 @@ func lookupCoreDNSFamily(ctx context.Context, client *apix.Client, host, qtype s
 }
 
 func lookupSystemAddrs(ctx context.Context, host string) ([]netip.Addr, error) {
+	servers := androidSystemDNSServers(ctx)
+	var androidErr error
+	if len(servers) > 0 {
+		ips, err := lookupWithSystemDNSServers(ctx, host, servers, lookupViaAndroidDNSServer)
+		if err == nil {
+			return ips, nil
+		}
+		androidErr = err
+	}
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
+		if androidErr != nil {
+			return nil, fmt.Errorf("system DNS lookup %q: Android DNS servers: %v; default resolver: %w", host, androidErr, err)
+		}
 		return nil, fmt.Errorf("system DNS lookup %q: %w", host, err)
 	}
 	ips = dedupeAddrs(ips)
 	if len(ips) == 0 {
+		if androidErr != nil {
+			return nil, fmt.Errorf("system DNS lookup %q: Android DNS servers: %v; default resolver returned no address", host, androidErr)
+		}
 		return nil, fmt.Errorf("system DNS returned no address for %q", host)
 	}
 	return ips, nil
