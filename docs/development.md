@@ -1,0 +1,344 @@
+# MioBPF 开发与工程说明
+
+更新时间：2026-12-18（GMT+8）  
+面向：需要改代码、理解内部结构、做二次开发或深度排障的人员。产品功能介绍见根目录 [README.md](../README.md)。
+
+---
+
+## 1. 交付物与关键哈希
+
+| 路径 | 说明 |
+|---|---|
+| `dist/MioBPF-v1.0.11.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集与内置控制器 APK |
+| `dist/MioBPF-Controller-v1.0.6.apk` | Android 控制器 App（同时已内置于模块包） |
+| `controller/` | 控制器 App 源码（Kotlin + Jetpack Compose + Miuix 0.9.4） |
+| `module/` | 模块源目录（`module.prop`、`defaults/`、`bin/mihomo`、脚本） |
+| `mihomoctl/` | Go 控制 CLI 源码（`gopkg.in/yaml.v3` Node API、单元测试） |
+| `tests/integration.sh` + `tests/http_server.py` | 主机侧端到端集成测试 |
+| `build.sh` | 构建 `mihomoctl`（linux/arm64）、组装模块、内置控制器 APK、打包 zip |
+| `build-controller.sh` | 构建控制器 APK |
+| `docs/controller.md` | 控制器使用说明 |
+| `docs/handover.md` | 项目交接文档 |
+| `docs/real-device-test-2026-12-18.md` | 真机总覆盖矩阵 |
+| `docs/v1010-shared/`、`docs/v1011-tile/` | 代理范围、磁贴防闪烁验收 |
+
+当前构建哈希：
+
+- `dist/MioBPF-v1.0.11.zip`：`b1261b4a3b461c381e31c7f68614e39f93903e75aec107ba9551b372a4bf1b08`（39,719,223 字节）
+- `dist/MioBPF-Controller-v1.0.6.apk`：`1b3d5f8ea49f4ceed72eee38c24ed34b347912bec2ed53db36ba700b6cf334c2`（12,749,969 字节）
+- `module/bin/mihomo`（固定核心）：`d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`
+- `build/mihomoctl-arm64`：`4c267502224a458cdf2ee5a8d881e6cd3753d8a9121a4826022b9c5213a1ea5d`
+- 离线规则：`cn_ip.mrs` `aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7`；`cn_domain.mrs` `0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6`
+
+命名约定：模块显示名与仓库名为 **MioBPF**；Magisk 模块 id 与持久数据路径仍为 `mihomo-ebpf`（`/data/adb/modules/mihomo-ebpf/`、`/data/adb/mihomo-ebpf/`），以兼容既有安装与覆盖升级。
+
+---
+
+## 2. 阶段 0 核实结论（定版二进制与对应提交源码）
+
+### 2.1 固定核心
+
+| 项 | 值 |
+|---|---|
+| 仓库 / 分支 | `liuran001/mihomo` @ `Alpha`（定版提交 `319c9cd033d54082e13a4e715ba4448e9f336470`） |
+| 资产 | `mihomo-android-arm64-v8-alpha-smart-319c9cd-ebpf.gz`（23,760,293 字节，解压后 70,166,808 字节） |
+| 校验 | gz SHA-256 `4f24540986e98caed23b4df1e31125345bc3066d00a4f7a1ebb748d433c90113`；解压后 ELF SHA-256 `d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`；ELF 头 `e_machine=0xB7 (AArch64)`，64-bit LE |
+| 版本标识 | `alpha-smart-319c9cd-ebpf` |
+| 备注 | 官方 MetaCubeX 主线及官方 Smart / sing-box 正式包不支持 `type: ebpf`，禁止混用 |
+
+### 2.2 `type: ebpf` listener 精确 YAML 字段
+
+（按定版源码 `listener/config/ebpf.go`、`docs/ebpf-inbound.md` 核实）
+
+```yaml
+listeners:
+  - name: <str>
+    type: ebpf
+    mode: local | shared | hybrid        # 缺省 local；与 local.enable/shared.enable 互斥
+    network: [tcp, udp]                   # 缺省 tcp+udp
+    udp-timeout: 300                      # 秒，下限 5
+    tc-priority: 1                        # 缺省 1
+    bypass-rule-set: [cn_ip]              # 顶层：所有角色旁路；仅 behavior: ipcidr 生效
+    bypass-tun-direct: true               # 缺省 true
+    fakeip-icmp: off | reply              # 缺省 off
+    local:
+      enable: true                        # 或 mode: local/hybrid；高层键与 mode 二选一
+      data-plane: cgroup | tc             # 缺省 cgroup
+      cgroup-path: /sys/fs/cgroup         # 仅 cgroup，绝对路径；空=自动
+      dns-mode: hijack | respect_policy | off   # respect_bypass 为 respect_policy 别名
+      ipv6: true
+      bypass-private-address: true
+      bypass-rule-set: []
+      bypass-exclude: []
+      include-uid: [10123]
+      include-uid-range: ["10000:19999"]
+      exclude-uid: [1001]
+      exclude-uid-range: []
+      include-android-user: [0]           # 仅 Android
+      include-package: []                 # 仅 Android
+      exclude-package: []                 # 仅 Android
+      bypass-port: []
+      bypass-port-range: []
+    shared:
+      enable: true
+      data-plane: packet_rewrite | socket_assign   # 缺省 packet_rewrite
+      dns-mode: hijack | respect_policy | off
+      interface: [swlan0, ap0]            # 必填且非空（shared/hybrid 启用时）
+      allow-default-upstream: false
+      ipv6: true
+      bypass-private-address: true
+      bypass-rule-set: []
+      bypass-exclude: []
+      include-source-cidr: []
+      exclude-source-cidr: []
+      include-mac-address: []
+      exclude-mac-address: []
+      bypass-port: []
+      bypass-port-range: []
+```
+
+**UID / package 过滤**：该版本原生支持 `local.include-package` / `exclude-package` / `include-android-user`，但仅 Android 且核心启动时解析一次。模块以 `config/app-policy.conf`（`<user-id>:<package> <mode>`）为唯一事实源，由 `mihomoctl merge` 按 `pm list packages -U --user <id>`（回退 `/data/system/packages.list` 与系统包内置映射）解析为 `local.include-uid` / `exclude-uid`；UID = `userId * 100000 + appId`。
+
+**Smart 组字段**（`adapter/outboundgroup/parser.go` + `smart.go` + `selector.go`）：`type: smart` 支持 `url`、`interval`、`lazy`、`prefer-udp`、`penalize-unstable`、`empty-fallback`、`uselightgbm`、`collectdata`、`prefer-asn`、`sample-rate`、`policy-priority` 等；`default-selected` 仅属于 `type: select` 组。`lgbm-url` / `lgbm-auto-update` / `lgbm-update-interval` 位于配置顶层，`smart-collector-size` 位于 `profile` 下。
+
+**最小配置校验**：手写完整最小配置通过同提交二进制 `mihomo -t`。主机非 Android，无法执行 arm64 二进制与真实 eBPF attach；真机验收见 `docs/real-device-test-2026-12-18.md` 与 `docs/handover.md`。
+
+### 2.3 代理范围映射（v1.0.10+）
+
+| App 选项 | CLI 值 | 底层 listener mode | 本机数据面 | 共享数据面 |
+|---|---|---|---|---|
+| 仅本机网络 | `local` | `local` | `cgroup` | — |
+| 仅热点与共享网络 | `shared` | `shared` | — | `packet_rewrite` |
+| 本机网络与共享网络 | `both` | `hybrid` | `cgroup` | `packet_rewrite` |
+
+---
+
+## 3. 架构与目录
+
+模块严格隔离三层目录：
+
+1. **模块目录** `/data/adb/modules/mihomo-ebpf/`（刷入覆盖升级可整体替换）  
+   `module.prop`、`customize.sh`、`service.sh`、`uninstall.sh`、`dns-guard.sh`、`bin/mihomo`、`bin/mihomoctl`、`defaults/`、`controller/MioBPF-Controller.apk`。
+2. **持久数据目录** `/data/adb/mihomo-ebpf/`（覆盖升级不触碰）  
+   - `config/*.yaml`：唯一事实源（base / inbound / dns / proxy-groups / rules / 可选 custom）  
+   - `config/app-policy.conf`：分应用策略  
+   - `config/autostart.conf`：开机自启开关（缺失=开启）  
+   - `subscriptions/meta.json`（0600）与 `subscriptions/providers/<name>.yaml`  
+   - `rules/*.mrs`、可选 `rules/sources.json`  
+   - `cache/nodes-index.json`、`cache/revisions.json`（字段级 revision 乐观锁）  
+   - `data/logs/`、`data/smart/`、`data/geo/`、`data/core-meta.json`  
+   - `runtime/config.yaml`（合并校验后生成，禁止手改）与 `runtime/config.yaml.bak`
+3. **瞬态状态目录** `/dev/mihomo-ebpf/`（重启清空）：`mihomo.pid`、`service.lock`、`effective-state.json`、`tx.journal`、`stopped`、`circuit-open`、`dns-guard.applied`。
+
+核心设计约束：
+
+- 原生 YAML 为唯一事实源，不引入中间 JSON 配置模型；`mihomoctl` 用 `yaml.v3` Node API 做字段级 Patch，保留注释、键顺序与高级字段。
+- 每次 Patch 前校验 `cache/revisions.json` 中的内容哈希；冲突时拒绝覆盖并提示先 `mihomoctl merge`。
+- 所有外部调用显式传绝对路径：`mihomo -d /data/adb/mihomo-ebpf -f /data/adb/mihomo-ebpf/runtime/config.yaml`。
+- 停服静默：`merge`、`nodes preselect`、`sub` 配置变更、`rules update`、`core update` 在核心停止时绝不自动拉起（`core update` 按规格会重启做健康检查）。
+- 升级迁移：覆盖升级保留已有 `config/*.yaml`；`mihomoctl init` 仅对旧配置缺失的 Play 规则/DNS 例外做幂等补写。
+- 空闲/离线启动：内置 `cn_ip.mrs` / `cn_domain.mrs`，默认关闭 `prefer-asn` 与 `uselightgbm`。
+- 诚实状态：`probe` 探测不到的一律 `unknown`；`shared` 无下游网卡报 `pending`；`diagnose` 对损坏 JSON/YAML 省略原文并注明原因。
+
+### 3.1 默认配置要点
+
+- `base.yaml`：`ipv6: true`、`external-controller: 127.0.0.1:9090`、首次安装生成的 48 位十六进制随机持久 `secret`、`profile.store-selected: false`。
+- `inbound.yaml`：单一 `type: ebpf`（`mode: local`、`bypass-rule-set: [cn_ip]`、`local.data-plane: cgroup`、`dns-mode: hijack`、`ipv6: true`、`bypass-private-address: true`）；不叠加 TUN。
+- `dns.yaml`：`enhanced-mode: fake-ip`、`dns.ipv6: false`；`default-nameserver` / `proxy-server-nameserver` 为国内 IP 直连 DNS；`nameserver` 为经 `#PROXY` 的海外 DoH；Google Play 域名 `nameserver-policy` 排在 `rule-set:cn_domain` 之前；`fake-ip-filter` 不含 `cn_domain`。
+- `proxy-groups.yaml`：`PROXY`（`type: select`）+ `SMART`（`type: smart`）。首次无订阅时 `PROXY` 默认 `DIRECT` 且 `SMART` 带 `REJECT` 占位；首次 `sub add` 移除占位。
+- `rules.yaml`：`cn_ip`/`cn_domain` 使用 `type: file` 与 `__DATA_DIR__/rules/*.mrs`；Play 8 条显式 PROXY 规则位于 `RULE-SET,cn_domain,DIRECT` 之前；`RULE-SET,cn_ip,DIRECT,no-resolve`；`MATCH,PROXY`。
+- `app-policy.conf`：默认 `0:com.android.phone bypass`、`0:com.android.providers.telephony bypass`（保障 IMS/VoLTE）。
+
+---
+
+## 4. 订阅 / 规则事务与安全
+
+- 先下载/读取到临时文件并校验（YAML 可解析、`proxies` 非空、节点名唯一/有 type；`.mrs` 校验 zstd magic 与最小长度），失败保留旧文件、旧索引、旧 runtime。
+- 失败时在 `subscriptions/meta.json` 记录 `last_status: error` 与脱敏后的 `last_error`。
+- 变更订阅后重建 `nodes-index.json`；`select` 组 `default-selected` 失效时回退组内首项并告警。
+- 运行中：`sub update` 调 `PUT /providers/proxies/<name>`；`rules update` 对 `bypass-rule-set` 引用的 `cn_ip` 重启核心刷新 BPF map，普通规则集 `PUT /providers/rules/<name>`；配置变更调 `PUT /configs`。
+- 规则更新先备份 `rules/<name>.mrs.bak` 再原子替换；失败还原并（重启路径）拉起旧核心。不修改 `config/rules.yaml` / `dns.yaml` / `custom.yaml`。
+- 自定义 Header 由 Go HTTP 客户端进程内发送，不出现在命令行参数或临时文件；`meta.json` 0600；`sub list` / 诊断输出 URL 为 `scheme://***`、Header 为 `***`。
+- 核心更新：下载 → 识别 gzip → 校验 arm64 ELF →（可选）SHA-256 → 新二进制 `mihomo -t` → 备份 `bin/mihomo.bak` → 原子替换 → 重启健康检查；失败自动恢复。
+
+### 4.1 分应用策略语义（`config/app-policy.conf`）
+
+每行 `<user-id>:<package> <proxy|bypass>`：
+
+- 存在任意 `proxy` 行 → **白名单模式**：仅 `proxy` 列表中的 UID 被接管；`bypass` 始终放行。
+- 无 `proxy` 行 → **黑名单模式**：除 `bypass` 外全部接管。
+- UID = `user-id * 100000 + appId`；解析来源优先 `pm list packages -U --user <id>`。
+- 变更通过 `apps set/remove` 原子写入并 `merge` 校验；运行中 `PUT /configs` 热重载。
+
+### 4.2 热点 / USB 共享
+
+- App：「设置 → 代理 → 代理范围」；CLI：`mihomoctl shared mode [local|shared|both]`。
+- `shared/both` 自动补齐 `shared.data-plane: packet_rewrite`、候选下联网卡；`service.sh` 每 15 秒 `shared sync`。
+- 候选接口示例：`[swlan0, ap0, rndis0, ncm0, usb0]`，**不要写 wlan0**。
+- 热点/USB 客户端经代理访问互联网已手动验证可用（2026-12-18）。
+
+### 4.3 可选：物理出口 DNS 防漏守卫（默认关闭）
+
+创建 `/data/adb/mihomo-ebpf/config/dns-guard.conf`：
+
+```
+enable=true
+block_dot=true      # 阻断上游接口 TCP/UDP 853
+block_dns53=false   # 可选：阻断上游接口 53（可能影响 bypass 应用/IMS，慎用）
+```
+
+`service.sh` 启动后调用 `dns-guard.sh enable`；`uninstall.sh` 调用 `disable`。未创建文件时为空操作。
+
+### 4.4 可选：Smart 进阶参数
+
+`base.yaml` 顶层：`lgbm-url`、`lgbm-auto-update`、`lgbm-update-interval`；`profile` 下 `smart-collector-size`；`SMART` 组 `uselightgbm` / `collectdata`；`prefer-asn` 需 ASN mmdb。默认全部关闭。
+
+### 4.5 排障：Google Play 与 bypass 规则集
+
+- 保留 `bypass-rule-set: [cn_ip]`；Play 域名由显式规则 + 海外 DNS 策略处理，否则可能解析到国内不可达 GGC IP。
+- 关键域名：`*.xn--ngstr-lra8j.com`、`services.googleapis.cn`、`play-fe.googleapis.com` 等应命中 `PROXY`；`nameserver-policy` 必须在 `rule-set:cn_domain` 之前。
+- 若 `CANNOT_CONNECT (8)`：确认 `PROXY` 为非送中海外节点，并核实上述域名的 DNS 与规则命中。
+- `withFakeIP` 在启用 bypass 时会先解析真实 IP；必要时可临时清空 `bypass-rule-set` 对照，**不要留作默认**。
+- 更新 `cn_ip.mrs` 会重启核心（刷新 BPF map）；`cn_domain.mrs` 热重载。
+
+---
+
+## 5. CLI 全量命令
+
+```sh
+CTL=/data/adb/modules/mihomo-ebpf/bin/mihomoctl
+
+$CTL status
+$CTL start|stop|restart [--timeout N]
+$CTL mode [rule|global|direct]
+$CTL autostart [on|off]
+$CTL probe
+$CTL diagnose
+$CTL merge
+$CTL reload
+$CTL core status|update [url|path] [--sha256 HEX]|rollback
+
+# 节点
+$CTL nodes list [--group PROXY]
+$CTL nodes preselect PROXY "节点名"|SMART
+
+# 订阅（全局单选、无停用）
+$CTL sub add [name] --url URL [--interval N] [--header "K: V"]
+$CTL sub list
+$CTL sub current [--node <节点>]
+$CTL sub use|enable "订阅名"
+$CTL sub update <name>|all
+$CTL sub remove "订阅名"
+
+# 规则
+$CTL rules list
+$CTL rules update cn_ip|cn_domain|all [--url URL] [--sha256 HEX]
+
+# 测速 / Smart
+$CTL delay proxy "节点名" [--url URL] [--timeout MS]
+$CTL delay group SMART
+$CTL smart weights SMART
+$CTL smart flush
+
+# 分应用
+$CTL apps list
+$CTL apps set <user>:<package> proxy|bypass
+$CTL apps remove <user>:<package>
+$CTL apps sync
+
+# 代理范围 / 热点
+$CTL shared mode [local|shared|both]
+$CTL shared status
+$CTL shared sync
+```
+
+所有命令向 stdout 输出 JSON（`{"ok":true,...}` / `{"ok":false,"error":{...}}`），日志与诊断走 stderr。  
+环境变量 `MIHOMO_DEV_ROOT` / `MIHOMO_MODULE_DIR` / `MIHOMO_DATA_DIR` / `MIHOMO_RUNTIME_DIR` / `MIHOMO_CORE_BIN` 可覆盖路径用于主机侧测试。
+
+---
+
+## 6. 安全红线落实对照
+
+| 红线 | 实现 |
+|---|---|
+| 绝对路径 | `proc.go` 始终以 `-d <DataDir> -f <DataDir>/runtime/config.yaml` 启动 |
+| 停服静默 | 除 `core update/rollback` 外，停服时配置/订阅/规则/预选不拉起核心 |
+| 脱敏 | `internal/redact` 处理 URL、Bearer、secret/password/token 等；诊断包省略损坏原文 |
+| 分应用多用户 | `app-policy.conf` 按 `<user-id>:<package> <mode>`，支持 user 10 等 |
+| 诚实状态 | `probe` 未探测到为 `unknown`；`shared` 无下游 `pending` |
+| 离线启动 | 内置 `cn_ip.mrs` / `cn_domain.mrs`，默认关闭 `prefer-asn`/`uselightgbm`/`collectdata` |
+
+---
+
+## 7. 构建与测试
+
+```bash
+bash build-controller.sh
+VERSION_CODE=20261223 bash build.sh
+```
+
+- 构建环境：Go 1.22+（纯 Go、`CGO_ENABLED=0`）；`build.sh` 优先使用 `GO_BIN` 环境变量或 PATH 中的 `go`。
+- `versionCode` 默认 `YYYYMMDD`，可用环境变量覆盖；`version` 手动维护在 `module/module.prop`。
+- 内置控制器：`build.sh` 从 `controller/app/build.gradle.kts` 读版本，默认打包 `dist/MioBPF-Controller-v<versionName>.apk`；`CONTROLLER_APK` 可覆盖。模块内路径 `controller/MioBPF-Controller.apk`，由 `customize.sh` 安装。
+- Go 单测：`cd mihomoctl && go test ./...`
+- 控制器单测：Gradle `:app:testDebugUnitTest`
+- 集成测试：
+
+```bash
+MIHOMO_TEST_CORE=/path/to/mihomo-windows-amd64-ebpf.exe \
+MIHOMOCTL=build/host/mihomoctl.exe \
+PYTHONUTF8=1 bash tests/integration.sh
+```
+
+历史结果：2026-12-18 Play 修复后 **75 PASS / 0 FAIL**。  
+注意：`tests/integration.sh` 仍含 `sub disable` 步骤，需按 v1.0.7+「单选、无停用」语义更新后再跑。
+
+---
+
+## 8. 历史真机验收摘要
+
+> 完整记录见 `docs/real-device-test-2026-12-18.md`、`docs/v104-acceptance/`～`docs/v108-latency/`、`docs/v1010-shared/`、`docs/v1011-tile/`。下列早期结论中的“未覆盖”项，多数已由后续版本补齐，以 handover 为准。
+
+### 8.1 v1.0.1（2026-12-18）
+
+- 安装/升级/启动、eBPF cgroup attach、fake-ip、TCP/UDP 代理、CN 旁路、订阅/规则/分应用、核心 update/rollback、诊断脱敏、卸载清理均通过。
+- 修复 `dns-guard.sh` `read_conf()` 末行 false 导致误报无配置。
+- 设备：vivo V2217A / Android 16 / KernelSU / arm64。
+
+### 8.2 v1.0.2 + 控制器
+
+- 订阅自动取名（`Profile-Title` / `Content-Disposition`）、`sub current` 用量/到期。
+- 控制器四页 + 磁贴 + 出站模式下拉真机可用。
+
+### 8.3 控制器修复（节点双选、测速、BuildFast）
+
+- 单一选中 key；延迟区可点单测速；`BuildFast` 使 preselect `1252ms → 130–193ms`。
+
+### 8.4 v1.0.4 Play 修复
+
+- 保留 `cgroup + hijack + bypass-rule-set: [cn_ip]`；Play 显式规则 + 海外 DNS；`rules update` 分级重载/重启；`init` 幂等迁移。
+- 真机：Play 完整下载安装、VoLTE 通话与短信通过。
+
+### 8.5 v1.0.9–v1.0.11
+
+- 模块内置控制器；代理范围三选项与 hybrid 共存；磁贴防闪烁；热点客户端手动验证可用。详见 `docs/handover.md` 第 12 节。
+
+### 8.6 需真机确认的通用项（主机无法替代）
+
+- 任意数据面改动后的 eBPF attach / 流量路径
+- 不同版本 arm64 核心 update/rollback
+- `bpftool` 级残留检查（设备可能无 bpftool）
+- 可选 `dns-guard.sh` 在目标 ROM 的兼容性
+
+---
+
+## 9. 相关文档
+
+| 文档 | 内容 |
+|---|---|
+| [README.md](../README.md) | 产品功能介绍 |
+| [controller.md](controller.md) | 控制器 App 使用说明 |
+| [handover.md](handover.md) | 项目交接（状态、待办、速查） |
+| [real-device-test-2026-12-18.md](real-device-test-2026-12-18.md) | 真机覆盖矩阵 |
+| [v1010-shared/](v1010-shared/README.md) | 代理范围 / hybrid 共存 |
+| [v1011-tile/](v1011-tile/README.md) | 磁贴防闪烁 |

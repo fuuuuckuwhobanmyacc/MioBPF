@@ -1,15 +1,22 @@
 # MioBPF 项目交接文档
 
-更新时间：2026-12-18 09:40（GMT+8）  
+更新时间：2026-12-18 17:04（GMT+8）  
 适用对象：接手继续开发、真机验证或发布的人员。
 
 ---
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-18 10:26）：模块 v1.0.11、控制器 v1.0.6；已提交 `9abdb7b` 并推送 `origin/main`，已发布 GitHub Release `v1.0.11`。模块包内置控制器 APK。v1.0.11 修复状态栏磁贴闪烁：缓存上次状态、禁止 `onStartListening()` 重置默认态、仅在状态/文案/图标变化时 `updateTile()`、取消旧刷新任务防竞态；代理范围三选项从仪表盘移到设置页。v1.0.10 的 hybrid 热重载与 cgroup + shared packet_rewrite 共存已真机验证；热点/USB 客户端经代理访问互联网由用户手动验证可用。最终恢复 `local` 且核心运行。**
+**最新状态（2026-12-18 17:00）：模块 v1.0.11、控制器 v1.0.6；代码与产物已推送 `origin/main`，GitHub Release `v1.0.11` 已发布；仓库已由私有改为公开（https://github.com/fuuuuckuwhobanmyacc/MioBPF）。**
 
-MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 mihomo eBPF 透明代理模块，配套一个 NetProxy 风格的 Kotlin Compose 控制器 App。模块与控制器已完成多轮真机验证。**2026-12-18 最终决策：保留 `cgroup + hijack + bypass-rule-set: [cn_ip]` 稳定基线；Google Play 下载通过 Play 调度/CDN 的显式规则与 Play 域名海外 DNS 策略修复（`fake-ip-filter` 不加入 `cn_domain`）；`mihomoctl rules update` 对 bypass 引用的规则集改为重启核心以同步 BPF map，普通规则集仍热重载；采用选项 B，由 `init` 幂等补写旧配置缺失的 Play 例外。** 真机已验证 Play 下载、真实 VoLTE 通话与短信。TC 数据面实验已结束，未作为默认。模块版本已升到 `v1.0.11` 并构建 `dist/MioBPF-v1.0.11.zip`（内置控制器 APK + 代理范围三选项 + 磁贴防闪烁）；v1.0.4–v1.0.10 成果已提交并推送到 `origin/main`，v1.0.11 为当前本地验证通过、待同步发布版本。
+**最新待落地（2026-12-18 17:04 记录，尚未实施）：第 13 节列出 6 项改动需求；落地前，当前发布状态与行为仍以下文为准。**
+
+- **v1.0.11**：修复状态栏磁贴闪烁（缓存上次状态、`onStartListening()` 不重置默认态、仅状态/文案/图标变化时 `updateTile()`、取消旧刷新任务防竞态）；代理范围三选项从仪表盘移到「设置 → 代理」。
+- **v1.0.10**：代理范围三档（仅本机 / 仅热点与共享 / 本机与共享），CLI `shared mode [local|shared|both]`；hybrid 热重载与 `cgroup + shared packet_rewrite` 共存已真机验证；**热点/USB 客户端经代理访问互联网已由用户手动验证可用**。
+- **v1.0.9**：模块包内置控制器 APK，安装/升级模块时按 versionCode 自动安装或升级 App。
+- **稳定基线（2026-12-18 最终决策）**：保留 `cgroup + hijack + bypass-rule-set: [cn_ip]`；Google Play 用显式规则 + Play 域名海外 DNS 例外修复（`fake-ip-filter` 不加入 `cn_domain`）；`rules update` 对 bypass 引用的规则集重启核心同步 BPF map；`init` 幂等补写旧配置缺失的 Play 例外。真机已验证 Play 下载、真实 VoLTE 通话与短信。TC 数据面实验已结束，未作为默认。
+
+MioBPF 是面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 mihomo eBPF 透明代理模块，配套 NetProxy 风格 Kotlin Compose 控制器 App，模块与控制器已完成多轮真机验证。
 
 ---
 
@@ -18,10 +25,20 @@ MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch�
 ### 2.1 本地工作区
 
 - 工作区：`D:/workspace/2026-12-18-03-10-36`
-- Git 分支：`main`
-- 同步基线：上一轮提交为 `0c561c1`（`MioBPF v1.0.10: add proxy scope modes and verified tethering data plane`）；本轮新增 v1.0.11 磁贴防闪烁与设置页入口成果，最新提交以 `git log -1` 为准。
-- 远端：`https://github.com/fuuuuckuwhobanmyacc/MioBPF`（私有仓库）
-- 工作区状态：**已提交并推送至 `origin/main`**（模块 v1.0.11、控制器 v1.0.6、磁贴防闪烁、设置页代理范围、文档与 `dist` 产物）；发布渠道为 GitHub Releases，标签 `v1.0.11`。
+- Git 分支：`main`（与 `origin/main` 同步）
+- 远端：https://github.com/fuuuuckuwhobanmyacc/MioBPF（**公开仓库**，2026-12-18 16:55 由私有改为公开）
+- 最新提交：`83ab9ae`（`docs: record manual hotspot client verification as passed`）
+- 近期关键提交：
+  | 提交 | 说明 |
+  |---|---|
+  | `83ab9ae` | 文档：热点客户端手动验证通过 |
+  | `a27a3ef` | 文档：记录 v1.0.11 发布状态 |
+  | `9abdb7b` | v1.0.11 磁贴防闪烁 + 设置页代理范围 |
+  | `0c561c1` | v1.0.10 代理范围三选项 |
+  | `70821c1` | v1.0.9 模块内置控制器 APK |
+  | `31afe68` | v1.0.8 + 控制器 v1.0.4 同步 |
+- 发布渠道：GitHub Releases；当前标签 `v1.0.11`（另有 `v1.0.10`、`v1.0.9`）。
+- 工作区状态：干净（无未提交改动）。
 
 ### 2.2 关键目录
 
@@ -31,7 +48,9 @@ MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch�
 | `mihomoctl/` | Go 控制 CLI 源码（YAML v3 Node API、事务快照、节点索引、订阅/规则/核心/分应用等） |
 | `controller/` | 控制器 App 源码（Kotlin + Jetpack Compose + Miuix 0.9.4） |
 | `tests/integration.sh` | 主机侧端到端集成测试 |
-| `docs/` | 真机报告、控制器说明、截图、本文档 |
+| `docs/` | 真机报告、控制器说明、截图、开发说明、本文档 |
+| `README.md` | 产品功能介绍（面向用户） |
+| `docs/development.md` | 架构、CLI、构建测试与工程细节（面向开发者） |
 | `build.sh` | 构建模块 zip 并将控制器 APK 内置为 `controller/MioBPF-Controller.apk`：`bash build.sh` |
 | `build-controller.sh` | 构建控制器 APK：`bash build-controller.sh` |
 
@@ -44,11 +63,11 @@ MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch�
 
 固定核心：`liuran001/mihomo` 提交 `319c9cd033d54082e13a4e715ba4448e9f336470`，ELF SHA-256 `d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`。
 
-> 上表为当前产物：模块 v1.0.11 和控制器 v1.0.6。v1.0.11 修复状态栏磁贴首帧闪烁并把代理范围入口移到设置页；v1.0.10 的 hybrid 热重载与 cgroup + shared packet_rewrite 共存已真机验证，详见 `docs/v1010-shared/README.md`。磁贴验证见 `docs/v1011-tile/README.md`。`dist` 下仍保留历史版本；历史模块包仍包含旧 WebUI 文件。
+> 上表为当前产物：模块 v1.0.11 + 控制器 v1.0.6，均已随代码推送到 `origin/main` 并上传到 Release `v1.0.11`。`dist` 下保留历史版本；历史模块包仍包含旧 WebUI 文件。
 
 ---
 
-## 3. 真机当前状态（2026-12-18 09:28 快照）
+## 3. 真机当前状态（2026-12-18 最近一次验证后快照）
 
 设备：vivo V2217A（PD2217A），Android 16 / SDK 36，内核 `5.10.246-gki-g02b2e21da816`，KernelSU，SELinux Enforcing，arm64-v8a，Wi-Fi `wlan1` 双栈。
 
@@ -204,19 +223,22 @@ $CTL restart --timeout 20
 - 当前版本：v1.0.6（versionCode 7），包名 `com.miobpf.manager`。
 - NetProxy 同款四页布局：仪表盘 / 节点 / 订阅 / 设置，Miuix 0.9.4 风格。
 - 仪表盘：服务开关、速率折线、CPU/内存、内网 IP/累计流量、出站模式原版下拉、当前节点；**已按用户要求删除订阅卡与顶栏刷新**。
-- 设置：代理范围三选项已移到“代理”分组；状态栏磁贴使用缓存状态防闪烁。
+- 设置：**代理范围三选项**（仅本机网络 / 仅热点与共享网络 / 本机网络与共享网络，Miuix `OverlayDropdownPreference`，与出站模式同款交互，对应 CLI `shared mode local/shared/both`）；分应用代理、规则集、运行环境探测、核心管理、日志、主题、诊断、关于、**开机自启动开关**。
 - 节点：双列卡片、单节点延迟区点击测速、整组“测速”、单一选中框；只显示当前启用订阅的节点。
 - 订阅：名称留空自动取名、用量/到期、更新/删除；**只保留“启用”，无“停用”**；已启用显示“使用中”，点其他订阅的“启用”即单选切换；切换后刷新节点列表；添加新订阅后若未启用，提示点击启用。
-- 设置：分应用代理、规则集、运行环境探测、核心管理、日志、主题、诊断、关于；包含**开机自启动开关**（v1.0.5 起）。
-- 状态栏磁贴：ACTIVE / INACTIVE / UNAVAILABLE，点击启停核心，长按打开 App。
+- 状态栏磁贴（v1.0.11 防闪烁）：SharedPreferences 缓存 `tile_running`；`onStartListening()` / `onTileAdded()` 先恢复缓存、不重置默认态；仅 state/label/图标变化时 `updateTile()`；查询失败/过渡态保留缓存；`refreshJob` 取消旧任务、`toggleJob` 防重入；App 轮询同步缓存并在启停后 `requestListeningState()`。点击启停核心，长按打开 App。证据见 `docs/v1011-tile/README.md`。
 - Root 通过 `su -c mihomoctl`；实时状态与节点切换通过 mihomo 本地 API。
 
 ### 5.3 验证
 
-- Go 单测：当前 v1.0.8 通过（含 Play 规则/DNS 策略、`rules update` 重启/热重载/回滚、旧配置 Play 例外迁移、订阅单选/新增/删除、回退 BuildFast、节点索引等）；`gofmt -l` 无输出。
-- 控制器 JVM 单测：8 项通过。
-- 主机侧集成测试：2026-12-18 早前版本结果为 75 PASS / 0 FAIL；v1.0.5–v1.0.8 之后尚未重跑。`tests/integration.sh` 仍包含 `sub disable` 步骤，需按“无停用、单选启用”更新后再运行。
-- 真机报告/验收记录：`docs/v104-acceptance/README.md`、`docs/v105-autostart/README.md`、`docs/v106-subs/README.md`、`docs/v107-single-sub/README.md`、`docs/v108-latency/README.md`，以及旧 `docs/real-device-test-2026-12-18.md`。
+- Go 单测：v1.0.11 前最后一次完整跑通过（含代理范围映射/`shared mode`、Play 规则/DNS 策略、`rules update` 重启/热重载/回滚、订阅单选、BuildFast 回退等）；`gofmt -l` 无输出。
+- 控制器 JVM 单测：通过（磁贴防闪烁改动后已重跑）。
+- 主机侧集成测试：2026-12-18 早前版本 75 PASS / 0 FAIL；v1.0.5 之后尚未重跑。`tests/integration.sh` 仍含 `sub disable` 步骤，需按“无停用、单选启用”更新后再运行。
+- 真机报告/验收记录：
+  - `docs/v104-acceptance/`、`docs/v105-autostart/`、`docs/v106-subs/`、`docs/v107-single-sub/`、`docs/v108-latency/`
+  - `docs/v1010-shared/README.md`（代理范围 / hybrid 共存 / TC filter）
+  - `docs/v1011-tile/README.md`（磁贴防闪烁 + 设置页入口）
+  - `docs/real-device-test-2026-12-18.md`（总覆盖矩阵；热点 shared/hybrid 已记为通过）
 
 ---
 
@@ -224,18 +246,19 @@ $CTL restart --timeout 20
 
 | 优先级 | 事项 | 说明 |
 |---|---|---|
-| 已完成 | 提交/推送 v1.0.8 及全部未提交改动 | 已提交并推送至 `origin/main` |
-| 已完成 | v1.0.9 内置控制器真机安装验证 | v1.0.10 真机安装日志确认 `pm install` 自动升级到控制器 v1.0.5 |
-| 已完成 | 热点客户端端到端流量验证 | v1.0.10 已验证 cgroup + shared packet_rewrite 共存、TC filter 挂载与 hybrid 热重载；热点/USB 客户端经代理访问互联网由用户手动验证可用（2026-12-18） |
-| 已完成 | v1.0.11 提交/推送/发布 | 已提交 `9abdb7b` 并推送；已创建 Release `v1.0.11` 并上传模块 zip 与控制器 APK |
-| 高 | 更新并重跑 `tests/integration.sh` | 脚本仍包含 `sub disable`/多订阅步骤，v1.0.7 起已改为单选、无停用；Go/控制器单测已通过 |
-| 中 | 同步根 `README.md` | WebUI 说明已删除，但版本/产物表仍是 v1.0.4/控制器 v1.0.2，历史测试结果也需更新 |
-| 中 | App 新增/自愈流程未单独 UI 回归 | 新增订阅默认规则与“唯一未启用订阅自愈”在后端/隔离数据根验证，未单独点击 App 新增对话框验证 |
-| 中 | 历史多启用订阅状态 | 新版本不再产生多启用；升级前若已有多个启用订阅，不会自动猜测归一，可用 `sub use <name>` 收敛；当前设备只有 1 个启用 |
-| 低 | 旧 `dist` 包仍含旧 WebUI | v1.0.8 已无 WebUI；旧版本压缩包未清理，若需彻底移除需另行决定 |
-| 低 | 热点/USB 共享 | `shared` / `hybrid` 在真机热点场景尚未完整验证 |
-| 低 | 不同版本核心更新 | 仅用同版 arm64 副本验证核心 update/rollback 流程 |
+| 已完成 | v1.0.4–v1.0.11 提交/推送 | 均在 `origin/main`；最新 `83ab9ae` |
+| 已完成 | v1.0.9 内置控制器真机安装验证 | v1.0.10 起真机确认 `pm install` 自动安装/升级控制器 |
+| 已完成 | 代理范围三选项 + hybrid 共存 | v1.0.10 真机验证；`docs/v1010-shared/README.md` |
+| 已完成 | 热点/USB 客户端经代理访问 | 用户手动验证可用（2026-12-18）；内核层证据见 `docs/v1010-shared/README.md` |
+| 已完成 | 磁贴防闪烁 + 代理范围移设置页 | v1.0.11 真机验证；`docs/v1011-tile/README.md` |
+| 已完成 | GitHub 仓库转公开 | 2026-12-18 16:55，API 回读 `visibility=public`，无登录可访问 |
+| 高 | 更新并重跑 `tests/integration.sh` | 脚本仍含 `sub disable`/多订阅步骤，v1.0.7 起已改为单选、无停用 |
+| 中 | App 新增/自愈流程 UI 回归 | 新增订阅默认规则与“唯一未启用订阅自愈”在后端验证过，未单独点 App 新增对话框回归 |
+| 中 | 历史多启用订阅状态 | 新版本不再产生多启用；升级前若已有多个启用，可用 `sub use <name>` 收敛 |
+| 低 | 旧 `dist` 包仍含旧 WebUI | v1.0.8 已无 WebUI；旧压缩包未清理 |
+| 低 | 不同版本核心更新 | 仅用同版 arm64 副本验证 update/rollback |
 | 低 | bpftool 级残留检查 | 设备无 bpftool，依赖进程/端口/直连恢复间接确认 |
+| 低 | TC 数据面完整清单 | 历史实验（第 4 节）未做完 IMS/DNS/IPv6/接口切换对比；当前默认仍为 cgroup，不影响发布 |
 
 ---
 
@@ -251,6 +274,10 @@ $CTL stop
 $CTL restart --timeout 20
 $CTL mode                 # 查看/切换 rule|global|direct
 $CTL autostart            # 查看/切换开机自启动：on|off
+$CTL shared mode          # 查看代理范围
+$CTL shared mode local|shared|both   # 仅本机 / 仅热点与共享 / 两者（底层 hybrid）
+$CTL shared status
+$CTL shared sync          # 探测并追加下联网卡
 $CTL probe
 $CTL diagnose
 
@@ -273,9 +300,8 @@ $CTL rules list
 $CTL rules update cn_ip|cn_domain|all [--url URL] [--sha256 HEX]
 
 # 构建
-bash build.sh              # 模块 zip；默认 versionCode=当天 YYYYMMDD
-VERSION_CODE=20261220 bash build.sh   # 复现当前 v1.0.8 的 versionCode
 bash build-controller.sh   # 控制器 APK
+VERSION_CODE=20261223 bash build.sh   # 模块 zip（内置当前版本控制器 APK）
 ```
 
 切换使用 MioBPF（设备当前 NetProxy 已停用）：
@@ -291,14 +317,15 @@ mihomoctl start
 
 ## 8. 安全与注意事项
 
-- GitHub 仓库为私有；曾在本轮对话中出现过 GitHub Token，**不要写入仓库文件**，建议用户后续在 GitHub 设置中轮换。
+- **GitHub 仓库已公开**（2026-12-18）：任何人可读代码、文档与 Release。此前仓库为私有；对话历史中曾出现过 GitHub Token，**不要写入仓库文件**，建议在 GitHub 设置中轮换该 Token。
+- 公开后请避免提交：订阅 URL、节点/账号信息、设备备份、`/data/local/tmp` 导出内容。当前仓库提交前已做过 Token/私钥扫描。
 - 不要修改 `.gitattributes` 中的换行规则：脚本必须保持 LF，否则 Android `/system/bin/sh` 可能执行失败。
 - 模块 id 与数据路径仍为 `mihomo-ebpf`（`/data/adb/modules/mihomo-ebpf/`、`/data/adb/mihomo-ebpf/`），显示名与仓库名为 MioBPF；这是为了兼容既有安装和升级。
 - 主机侧不是 Android，无法替代真机验证 eBPF attach；任何数据面改动都必须真机验证后再发布。
 - `dns-mode: hijack` 在私人 DNS 为“自动”时可能出现 DoT 绕过；从“自动”改为“关闭”后需要开关一次 Wi-Fi 才立即生效。
 - 模块 v1.0.8 起不再包含 WebUI；历史 `dist` 压缩包仍含旧 WebUI，不要误把旧包当作无 WebUI 版本分发。
 - 设备当前开机自启动关闭；重启后核心不会自动启动，需要 App 开启或在 root shell 执行 `mihomoctl start`。
-- 备份目录/压缩包包含订阅 URL、节点信息等敏感数据；保持目录 700、文件 600，不要打包进公开产物或删除前未确认用途。
+- 备份目录/压缩包包含订阅 URL、节点信息等敏感数据；保持目录 700、文件 600，**不要提交进公开仓库**。
 
 ---
 
@@ -306,16 +333,17 @@ mihomoctl start
 
 接手人应先确认：
 
-- [ ] 能访问 `fuuuuckuwhobanmyacc/MioBPF` 私有仓库；知道 v1.0.4–v1.0.10 成果已推送到 `origin/main`，v1.0.11 为本地验证通过待发布；当前产物为模块 v1.0.11、控制器 v1.0.6，模块包内置控制器 APK，代理范围在设置页，磁贴已防闪烁。
-- [ ] 能构建模块 zip 与控制器 APK（`bash build.sh`、`bash build-controller.sh`）。
-- [ ] 理解稳定配置是 `cgroup + hijack + bypass-rule-set: [cn_ip]` + Play 规则/DNS 例外；TC 实验已结束，不是当前状态。
-- [ ] 知道模块自 v1.0.8 起无 WebUI；安装目录和包内无 `webroot`，历史 `dist` 包仍有旧 WebUI。
-- [ ] 知道订阅是全局单选、无停用：`sub use`/`sub enable` 切换，`sub disable` 已移除；App 只有“启用/使用中”；节点页只显示当前启用订阅；首个订阅导入自动启用，后续新增默认不启用，删除后唯一未启用订阅会自动启用。
-- [ ] 知道订阅切换仍会做一次完整 `mihomo -t` 校验；v1.0.8 已去掉 Start 后和 fallback 的重复校验，带节点回退切换实测 3948ms → 2131ms。
-- [ ] 知道设备当前开机自启动关闭；重启后核心不会自动启动，需要 App 开启或手动 `mihomoctl start`。
-- [ ] 知道 `/data/local/tmp/tcbackup/`、`playfix*`、`v104-*`、`v106-*`、`v107-pretest`、`v108-pretest` 等备份的用途与敏感性。
-- [ ] 知道 Go 单测与控制器 8 项单测通过；`tests/integration.sh` 尚未按单选/无停用语义更新并重跑。
-- [ ] 知道当前设备快照为 3 个订阅、仅吹雪云启用、`default-selected=🇯🇵日本•移联01`；订阅/节点由 App 可随时更改，以 `sub list` 为准。
+- [ ] 能访问**公开仓库** https://github.com/fuuuuckuwhobanmyacc/MioBPF；知道 v1.0.4–v1.0.11 均已推送 `origin/main`，Release 当前为 `v1.0.11`；产物为模块 v1.0.11、控制器 v1.0.6。
+- [ ] 能构建模块 zip 与控制器 APK（`bash build-controller.sh` 后 `VERSION_CODE=YYYYMMDD bash build.sh`）。
+- [ ] 理解稳定配置是 `cgroup + hijack + bypass-rule-set: [cn_ip]` + Play 规则/DNS 例外；TC 实验（第 4 节）已结束，不是当前状态。
+- [ ] 知道模块自 v1.0.8 起无 WebUI；v1.0.9 起模块包内置控制器 APK（`controller/MioBPF-Controller.apk`），安装时按 versionCode 自动升级 App。
+- [ ] 知道订阅是全局单选、无停用：`sub use`/`sub enable` 切换，`sub disable` 已移除；App 只有“启用/使用中”；节点页只显示当前启用订阅。
+- [ ] 知道代理范围三选项在 **App 设置页**（不在仪表盘）：仅本机 / 仅热点与共享 / 本机与共享；CLI `shared mode [local|shared|both]`；热点客户端代理已手动验证可用。
+- [ ] 知道状态栏磁贴已做防闪烁：缓存 `tile_running`、首帧不重置、无变化不 `updateTile()`。
+- [ ] 知道设备当前开机自启动关闭；重启后核心不会自动启动。
+- [ ] 知道订阅切换仍会做一次完整 `mihomo -t` 校验；BuildFast 优化后带节点回退切换约 2.1s。
+- [ ] 知道 `/data/local/tmp/tcbackup/`、`playfix*`、`v104-*`、`v106-*`、`v107-pretest`、`v108-pretest` 等备份含敏感订阅/节点信息，**不得进入公开仓库**。
+- [ ] 知道 `tests/integration.sh` 尚未按单选/无停用语义更新并重跑；Go/控制器单测已通过。
 
 ---
 
@@ -377,3 +405,101 @@ mihomoctl start
 - 控制器 JVM 单测 8 项通过。
 - `tests/integration.sh` 尚未按“无 `sub disable`、单选启用”更新并重跑。
 
+---
+
+## 12. 2026-12-18 后续开发与验收（v1.0.9–v1.0.11）
+
+### 12.1 版本进展
+
+- **v1.0.9（内置控制器）**：`build.sh` 读取控制器 `versionName/versionCode`，把 APK 打进 `controller/MioBPF-Controller.apk` 并写 `controller/version.txt`；`customize.sh` 安装/升级模块时按 versionCode 自动 `pm install -r -g`，同版本或更高跳过，失败不阻断模块安装。提交 `70821c1`，Release `v1.0.9`。
+- **v1.0.10（代理范围三选项，控制器 v1.0.5）**：
+  - CLI：`mihomoctl shared mode [local|shared|both]`；`both` → 底层 `hybrid`；`status.shared` 增加 `data_paths` / `raw_mode`。
+  - `shared/both` 自动补齐 `shared.data-plane: packet_rewrite`、`dns-mode: hijack` 与候选下联网卡。
+  - App 增加与出站模式同款 `OverlayDropdownPreference`（后在 v1.0.11 移到设置页）。
+  - 真机：三模式切换、运行中 hybrid 热重载、`cgroup active` + `TC active: local_data_plane=cgroup, shared_data_plane=packet_rewrite` 共存、`wlan1` 上 `sb_share_in/out` TC filter。证据 `docs/v1010-shared/README.md`。提交 `0c561c1`，Release `v1.0.10`。
+- **v1.0.11（磁贴防闪烁，控制器 v1.0.6）**：
+  - `MioBpfTileService`：缓存 `tile_running`；`onStartListening/onTileAdded` 不重置默认态；仅 state/label/图标变化时 `updateTile()`；取消旧刷新任务、防重入；App 轮询同步缓存 + `requestListeningState()`。
+  - 代理范围入口移到「设置 → 代理」，仪表盘只保留出站模式与当前节点。
+  - 真机：停止/启动核心后缓存正确更新；force-stop 后打开 QS 保留缓存；设置页下拉三选项正常。证据 `docs/v1011-tile/README.md`。提交 `9abdb7b`，Release `v1.0.11`。
+
+### 12.2 热点结论（用户确认）
+
+- 自动化验证覆盖到内核层（hybrid 共存、TC filter、热重载）。
+- **热点/USB 客户端经代理访问互联网由用户手动验证可用**（2026-12-18）。
+- 文档与 v1.0.10 / v1.0.11 Release 说明已同步为“验证通过”，不再标注为未覆盖。
+
+### 12.3 仓库可见性
+
+- 2026-12-18 16:55：`PATCH /repos/fuuuuckuwhobanmyacc/MioBPF`，`private: false`。
+- API 回读 `visibility=public`；无登录可打开仓库页（私有仓未登录会 404）。
+- 公开后注意：不得再提交订阅 URL、节点信息、设备备份等敏感数据；历史 Token 建议轮换。
+
+### 12.4 版本速查表
+
+| 模块 | 控制器 | 要点 | Release |
+|---|---|---|---|
+| v1.0.8 | v1.0.4 | BuildFast 延迟优化、移除 WebUI、订阅单选 | — |
+| v1.0.9 | v1.0.4 | 模块内置控制器 APK | `v1.0.9` |
+| v1.0.10 | v1.0.5 | 代理范围三选项、hybrid 共存验证 | `v1.0.10` |
+| **v1.0.11** | **v1.0.6** | **磁贴防闪烁、代理范围移设置页、热点验证通过、仓库公开** | **`v1.0.11`（当前）** |
+
+当前正式产物 SHA-256：
+
+- `dist/MioBPF-v1.0.11.zip` = `b1261b4a3b461c381e31c7f68614e39f93903e75aec107ba9551b372a4bf1b08`（39,719,223 B）
+- `dist/MioBPF-Controller-v1.0.6.apk` = `1b3d5f8ea49f4ceed72eee38c24ed34b347912bec2ed53db36ba700b6cf334c2`（12,749,969 B）
+
+---
+
+## 13. 最新待落地清单（6 项，尚未实施）
+
+> 记录时间：2026-12-18 17:04（GMT+8）。来源：用户本轮提出的新增改动。**状态：仅记录为待落地需求，尚未开始实施，不代表当前已发布版本的行为。**
+>
+> 与现状的关系：第 5、6、7、9、11 节记录的仍是 v1.0.11 已发布的现状（订阅全局单选、启用/使用中、`sub use`/`sub enable`、切订阅会校验并重启核心）。本清单第 1 项落地后将取代上述订阅交互与切换语义，届时应同步订正这些章节和命令速查；未落地前仍以现有章节为准。
+
+### 13.1 重构：订阅与节点解耦（对标 NetProxy 8.6.2，毫秒级切换）
+
+- **订阅管理页（只管源）**：移除“启用/停用”开关、“使用中”徽章及 `sub use` / `enable` / `disable` 命令；所有已导入订阅默认挂载。
+- **节点页（管切换）**：顶部提供订阅切换栏（Tab/下拉），展示对应订阅专属的 `Smart · <sub_name>` 和该订阅下的节点列表（按 `cache/nodes-index.json` 的 `provider` 字段过滤）。
+- **底层原生 YAML 合并规则**：
+  - 每个订阅注册为 `proxy-providers.<sub_name>`（`type: file`），加 `override.additional-prefix: "[<sub_name>] "` 防重名冲突（UI 展示可隐藏前缀）。
+  - 自动为每个订阅生成专属 `Smart · <sub_name>` 子组（`type: smart`、`use: [<sub_name>]`、`lazy: true` 避免未选中订阅后台测速、默认带 `exclude-filter` 与 `empty-fallback: REJECT`）。
+  - 顶层 `PROXY`（`type: select`）包含 `DIRECT` + 全部 `Smart · <sub_name>` + 全部订阅的 `use` 列表。
+- **切换策略**：日常切订阅/切节点统一只需一次 `PUT http://127.0.0.1:9090/proxies/PROXY`（~10–20ms，零重载、不碰 eBPF）；仅在新增/删除/重命名订阅时更新 `runtime/config.yaml`（优先 `PUT /configs?force=true`，失败回退 restart）。删除/重命名当前选中订阅时，`default-selected` 自动更新或回退至首个可用 `Smart · <sub_name>` / `DIRECT`。
+
+### 13.2 新增：订阅更新方式 3 档开关（自动 | 直连 | 代理）
+
+- `subscriptions/meta.json` 新增 `update_mode`（`auto | direct | proxy`，默认 `auto`）与 `last_update_mode`。
+- `auto`：先直连，仅遇网络/TLS/超时错误且核心运行时改走本机 `127.0.0.1:<mixed-port>` 重试一次（401/403/404、空节点、YAML 错误不重试）。
+- `direct`：强制 `tr.Proxy = nil`（若 eBPF 劫持 UID 0 再补 `SO_MARK` 绕过）。
+- `proxy`：强制走本机 mixed-port；核心未运行时直接报错，不自动拉起也不静默退回直连。
+- UI 加 3 选 1 分段开关；CLI 支持 `sub add/edit --update-mode` 与 `sub update --mode` 单次覆盖。
+
+### 13.3 新增：完整订阅管理（对齐最新 NetProxy，移除更新历史）
+
+- `meta.json` 补齐 `source_type`、`url`、`auto_update`、`update_interval_hours`（1–720h）、`filter`、`exclude_filter`、`headers_file`（0600 权限不进命令行）、`userinfo`、`last_updated`、`last_status`、`last_update_mode`、`last_error`。
+- 不保留订阅更新历史：不建 `history` 数组或历史文件；更新成功时置 `last_status: "ok"` 并清空 `last_error: ""`，排障过程统一写入受轮转控制的运行日志。
+- `mihomoctl sub` 补齐 `add / edit / update / remove / list / get`（改 url 不删现有节点缓存；重命名原子同步 `providers/`、`meta.json`、组引用和 `nodes-index.json`）。
+- UI 列表卡片展示流量/到期/更新模式/状态；新增与编辑复用表单，底部提供「保存」与「保存并更新」（停服点保存绝不启动核心）。
+
+### 13.4 优化：节点切换与停服预切换延迟
+
+- **运行时切换**：直走本机 `PUT /proxies/PROXY`（不绕 su、不跑 merge / `mihomo -t`），UI 乐观更新，后台异步防抖回写 `default-selected`，不触发全量刷新。
+- **停服预切换**：`mihomoctl nodes preselect` 仅查 `cache/nodes-index.json` + yaml.v3（2 空格缩进）轻量 Patch `default-selected`，移除热路径里的 merge 与 `mihomo -t`，统一延迟到点击「启动服务（start）」时执行一次；UI 加防抖只落最后一次点击。
+
+### 13.5 优化：过滤 Smart 组中的假信息节点
+
+- 每个 `Smart · <sub_name>` 组默认配置原生 `exclude-filter`（节点页 UI 可按需同步过滤）：
+
+  ```regex
+  (?i)(剩余|流量|到期|过期|套餐|官网|网址|公告|通知|客服|重置|订阅|失联|防走丢|频道|群组|Telegram|expire|traffic|reset|website|official)
+  ```
+
+- 特定机场的冷门提示词通过订阅编辑表单的 `exclude_filter` 按需补充。
+
+### 13.6 治理：控制 App 体积（144MB）与日志轮转
+
+- 用 `du -sh` 确认占用来源是 App 本体（APK/oat/lib）还是用户数据（files/logs/cache）。
+- 日志轮转：单日志文件硬上限（如 2–5 MB）、最多保留 3 份，清理临时诊断包；日常 mihomo 日志级别默认设为 `warning` 或 `info`（非排障不开 `debug`）。
+- APK 瘦身（如占用在本体）：切 Release + R8（`isMinifyEnabled` / `isShrinkResources`），仅保留 arm64-v8a，检查 assets 未误塞大文件（如二进制/规则库），做
+
+> 注：第 13.6 节最后一条在需求原文中截断于“做”字，其余内容待用户补充。
