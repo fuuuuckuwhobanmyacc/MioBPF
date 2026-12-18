@@ -7,7 +7,7 @@
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-18 10:23）：模块 v1.0.11、控制器 v1.0.6；已提交 `9abdb7b` 并推送 `origin/main`，已发布 GitHub Release `v1.0.11`。模块包内置控制器 APK。v1.0.11 修复状态栏磁贴闪烁：缓存上次状态、禁止 `onStartListening()` 重置默认态、仅在状态/文案/图标变化时 `updateTile()`、取消旧刷新任务防竞态；代理范围三选项从仪表盘移到设置页。v1.0.10 的 hybrid 热重载与 cgroup + shared packet_rewrite 共存已真机验证；v1.0.11 真机验证磁贴缓存随服务状态更新、进程重建后保留、设置页代理范围交互正常。最终恢复 `local` 且核心运行。**
+**最新状态（2026-12-18 10:26）：模块 v1.0.11、控制器 v1.0.6；已提交 `9abdb7b` 并推送 `origin/main`，已发布 GitHub Release `v1.0.11`。模块包内置控制器 APK。v1.0.11 修复状态栏磁贴闪烁：缓存上次状态、禁止 `onStartListening()` 重置默认态、仅在状态/文案/图标变化时 `updateTile()`、取消旧刷新任务防竞态；代理范围三选项从仪表盘移到设置页。v1.0.10 的 hybrid 热重载与 cgroup + shared packet_rewrite 共存已真机验证；热点/USB 客户端经代理访问互联网由用户手动验证可用。最终恢复 `local` 且核心运行。**
 
 MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 mihomo eBPF 透明代理模块，配套一个 NetProxy 风格的 Kotlin Compose 控制器 App。模块与控制器已完成多轮真机验证。**2026-12-18 最终决策：保留 `cgroup + hijack + bypass-rule-set: [cn_ip]` 稳定基线；Google Play 下载通过 Play 调度/CDN 的显式规则与 Play 域名海外 DNS 策略修复（`fake-ip-filter` 不加入 `cn_domain`）；`mihomoctl rules update` 对 bypass 引用的规则集改为重启核心以同步 BPF map，普通规则集仍热重载；采用选项 B，由 `init` 幂等补写旧配置缺失的 Play 例外。** 真机已验证 Play 下载、真实 VoLTE 通话与短信。TC 数据面实验已结束，未作为默认。模块版本已升到 `v1.0.11` 并构建 `dist/MioBPF-v1.0.11.zip`（内置控制器 APK + 代理范围三选项 + 磁贴防闪烁）；v1.0.4–v1.0.10 成果已提交并推送到 `origin/main`，v1.0.11 为当前本地验证通过、待同步发布版本。
 
@@ -226,7 +226,7 @@ $CTL restart --timeout 20
 |---|---|---|
 | 已完成 | 提交/推送 v1.0.8 及全部未提交改动 | 已提交并推送至 `origin/main` |
 | 已完成 | v1.0.9 内置控制器真机安装验证 | v1.0.10 真机安装日志确认 `pm install` 自动升级到控制器 v1.0.5 |
-| 中 | 热点客户端端到端流量验证 | v1.0.10 已验证 cgroup + shared packet_rewrite 共存、TC filter 挂载与 hybrid 热重载；未连接第二台设备做热点客户端封包级验证 |
+| 已完成 | 热点客户端端到端流量验证 | v1.0.10 已验证 cgroup + shared packet_rewrite 共存、TC filter 挂载与 hybrid 热重载；热点/USB 客户端经代理访问互联网由用户手动验证可用（2026-12-18） |
 | 已完成 | v1.0.11 提交/推送/发布 | 已提交 `9abdb7b` 并推送；已创建 Release `v1.0.11` 并上传模块 zip 与控制器 APK |
 | 高 | 更新并重跑 `tests/integration.sh` | 脚本仍包含 `sub disable`/多订阅步骤，v1.0.7 起已改为单选、无停用；Go/控制器单测已通过 |
 | 中 | 同步根 `README.md` | WebUI 说明已删除，但版本/产物表仍是 v1.0.4/控制器 v1.0.2，历史测试结果也需更新 |

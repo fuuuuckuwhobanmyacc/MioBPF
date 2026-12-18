@@ -122,7 +122,7 @@ listeners:
 - 停服静默：`merge`、`nodes preselect`、`sub` 配置变更、`rules update`、`core update` 在核心停止时绝不自动拉起（`core update` 按规格会重启以做健康检查）。
 - 升级迁移：覆盖升级保留已有 `config/*.yaml`；`mihomoctl init` 仅对旧配置缺失的 Play 规则/DNS 例外做幂等补写，不覆盖已有字段（v1.0.4，见下）。
 - 空闲/离线启动：内置 `cn_ip.mrs` / `cn_domain.mrs`，默认关闭 `prefer-asn` 与 `uselightgbm`。
-- 代理范围三档（v1.0.10）：`mihomoctl shared mode [local|shared|both]` / App 仪表盘下拉。`local` 为本机 cgroup，`shared` 为下联 `packet_rewrite`，`both` 对应 eBPF `hybrid`；切换会重建 eBPF listener，现有连接可能中断。
+- 代理范围三档（v1.0.10，v1.0.11 起入口在设置页）：`mihomoctl shared mode [local|shared|both]` / App 设置页下拉。`local` 为本机 cgroup，`shared` 为下联 `packet_rewrite`，`both` 对应 eBPF `hybrid`；切换会重建 eBPF listener，现有连接可能中断。热点客户端代理已手动验证可用。
 - 诚实状态：`probe` 探测不到的一律 `unknown`；`shared` 无下游网卡报 `pending`；`diagnose` 对损坏 JSON/YAML 省略原文并注明原因。
 
 ### 默认配置要点
@@ -219,9 +219,9 @@ mihomoctl shared sync            # 动态探测下联网卡并追加到 shared.i
 - UID = `user-id * 100000 + appId`；解析来源优先 `pm list packages -U --user <id>`，回退 `/data/system/packages.list` 与系统包内置映射；无法解析的包记入 `unresolved` 告警并跳过。
 - 变更通过 `apps set/remove` 原子写入并 `merge` 校验；运行中会 `PUT /configs` 热重载。
 
-### 热点 / USB 共享（阶段 3，默认关闭）
+### 热点 / USB 共享（阶段 3，默认关闭；热点客户端已手动验证可用）
 
-将 `config/inbound.yaml` 中 `mode` 改为 `shared` 或 `hybrid`，并取消 `shared:` 段注释（`interface` 填常见下游候选如 `[swlan0, ap0, rndis0, ncm0, usb0]`，**不要写 wlan0**）。`service.sh` 每 15 秒调用 `mihomoctl shared sync`：探测默认上游之外的候选下游网卡，发现新名字自动追加到 `shared.interface`、重新校验并热重载；未检测到下游时报 `pending`，不会修改配置也不会重启核心。`shared.data-plane` 默认 `packet_rewrite`，可选 `socket_assign`。
+将 `config/inbound.yaml` 中 `mode` 改为 `shared` 或 `hybrid`，并取消 `shared:` 段注释（`interface` 填常见下游候选如 `[swlan0, ap0, rndis0, ncm0, usb0]`，**不要写 wlan0**）。`service.sh` 每 15 秒调用 `mihomoctl shared sync`：探测默认上游之外的候选下游网卡，发现新名字自动追加到 `shared.interface`、重新校验并热重载；未检测到下游时报 `pending`，不会修改配置也不会重启核心。`shared.data-plane` 默认 `packet_rewrite`，可选 `socket_assign`。App 用户可更简单地用「设置 → 代理 → 代理范围」切换为「仅热点与共享网络」或「本机网络与共享网络」。**热点/USB 客户端经代理访问互联网已手动验证可用。**
 
 ### 可选：物理出口 DNS 防漏守卫（默认关闭）
 

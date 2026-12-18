@@ -45,7 +45,7 @@
 | `stop` 清理 / 重启恢复 | 通过 | 进程退出、端口关闭、直连恢复；重启核心后流量恢复 |
 | 巡检自动重启 | 通过 | `kill -9` 核心后检测到退出并在约 5 秒后重启（pid 变化），流量恢复 |
 | `uninstall.sh` | 通过 | 停服，移除 `/dev/mihomo-ebpf`，保留 `/data/adb/mihomo-ebpf` |
-| shared / hybrid 热点共享 | **未覆盖** | 仅验证 local 模式下 `shared status=disabled` / `shared sync` 无操作 |
+| shared / hybrid 热点共享 | **通过** | v1.0.10/v1.0.11：`shared mode local/shared/both` 切换正确、运行中 hybrid 热重载成功、日志同时出现 `cgroup active` 与 `TC active (local_data_plane=cgroup, shared_data_plane=packet_rewrite)`、`wlan1` 上挂载 `sb_share_in/out`；热点/USB 客户端经代理访问互联网由用户手动验证可用 |
 | VoLTE / VoNR / IMS 真实通话 | **未覆盖** | 仅确认 `com.android.phone`、`providers.telephony` → UID 1001 注入 `exclude-uid` |
 | bpftool 列举残留 | **未覆盖** | 设备无 `bpftool`；通过进程/端口/流量与内核自动分离语义间接验证 |
 | 不同版本新核心更新 | **未覆盖** | `core update` 用同版本 arm64 核心副本验证了完整流程 |
@@ -143,7 +143,7 @@ dns-guard: disabled        # 清理后 v4/v6 匹配规则数均为 0
 1. **订阅信息节点**：测试用真实订阅包含“剩余流量 / 套餐到期 / 距离下次重置”三个伪装成 vless 的信息节点，Smart 组在部分请求中选中了 `套餐到期：2027-01-14` 且可正常连通。这是订阅数据本身的问题，建议在订阅源过滤或后续为 `sub add` 增加忽略规则；本次未改代码。
 2. **probe 的 cgroup2 状态**：`/sys/fs/cgroup/cgroup.controllers` 在该 Android 16 GKI 设备上为空，`mihomoctl probe` 将 `cgroup2` 标为 `warn`；但 `local.data-plane: cgroup` 实际 attach 与接管均正常（日志与 `/ebpf` 已验证）。
 3. **无 bpftool**：设备无 `bpftool`，无法直接枚举 cgroup prog/map/link；通过进程退出、端口关闭、直连恢复、重启后无异常接管日志间接确认清理，且核心实现不 pin BPF 对象、使用 bpf_link 随进程关闭自动分离。
-4. **热点共享 / IMS 通话 / 不同版本核心更新 / 定量 DNS 泄露抓包**：本次真机未覆盖，保持 README 行为说明，后续可在需要时补充。
+4. **热点共享**：已在 v1.0.10/v1.0.11 真机验证内核层（cgroup + shared packet_rewrite 共存、TC filter 挂载、hybrid 热重载），热点/USB 客户端经代理访问互联网由用户手动验证可用（2026-12-18）。**IMS 通话 / 不同版本核心更新 / 定量 DNS 泄露抓包**本次真机未覆盖，保持 README 行为说明，后续可在需要时补充。
 5. **与 NetProxy 共存**：两者端口与 eBPF 接管冲突，必须二选一运行。测试后设备已恢复原 NetProxy 运行状态；MioBPF 处于已安装但 `disable` 状态。
 
 ---
