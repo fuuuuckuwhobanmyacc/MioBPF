@@ -7,7 +7,7 @@
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-18 19:08）：模块 v1.0.14、控制器 v1.0.9；第 16 节的编辑页/顶栏 UI 优化已完成本地实现、构建及真机验证（当前核心运行中，PID 14453）。代码、文档、README 与 v1.0.12–v1.0.14 产物已提交 `84351e9` 并推送到 GitHub `origin/main`；未创建新 GitHub Release，最新 Release 仍为 v1.0.11。用户的新版产品介绍 README 已作为基线合入 v1.0.13/v1.0.14 更新，详见 16.4。**
+**最新状态（2026-12-18 19:08）：模块 v1.0.14、控制器 v1.0.9；第 16 节的编辑页/顶栏 UI 优化已完成本地实现、构建及真机验证（当前核心运行中，PID 14453）。代码、文档、README 与 v1.0.12–v1.0.14 产物已提交 `84351e9` 并推送到 GitHub `origin/main`；GitHub Release `v1.0.14` 已发布（`https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.14`），ZIP 与 APK 两个附件已上传，`releases/latest` 已指向 v1.0.14。用户的新版产品介绍 README 已作为基线合入 v1.0.13/v1.0.14 更新，详见 16.4。**
 
 **v1.0.14 变更与验证详见第 16 节，v1.0.13 详见第 15 节，v1.0.12 详见第 14 节。第 3、5、6、7、9、10–12 节中 v1.0.11 及更早的订阅单选/启用、节点页双 Tab、切订阅重启核心、日志不轮转、APK 未压缩等描述属于历史状态，不再代表当前行为。第 13 节保留原始需求文本。**
 
@@ -547,7 +547,7 @@ mihomoctl start
 
 ### 14.4 已知边界/后续
 
-- **未 git commit / push / Release**：当前远端仍是 v1.0.11；需用户确认推送与发布后另行处理（公开仓库不得提交备份、订阅 URL、节点或 headers）。
+- **发布状态（后续更新）**：v1.0.12 当时尚未 commit/push/Release；这些改动已随 v1.0.14 一并推送并发布，见第 16 节。公开仓库不得提交备份、订阅 URL、节点或 headers。
 - **auto_update 未做后台定时调度器**：按确认 v2 方案，本轮只落 `auto_update/update_interval_hours` 字段、表单、CLI 校验与展示；没有到点自动拉取任务。
 - **`tests/integration.sh` 已按新语义改写但本次主机环境没有 bash/WSL，未实际执行整脚本**；等价的主机冒烟（真实核心）与真机验证已如上完成。CI/有 bash 的开发机需补跑并确认。
 - 直接模式 SO_MARK 仅保留 opt-in `MIHOMO_DIRECT_SO_MARK`；当前真机 temp sub direct 拉取成功，未观察到 UID 0 被劫持，故未启用/硬编码任何 mark 值。
@@ -595,7 +595,7 @@ mihomoctl start
 
 ### 15.4 已知边界 / 后续
 
-- 未 git commit/push/Release（与 14.4 相同）；提交前不要带入 `build/` 的订阅 URL、headers 和截图。
+- **发布状态（后续更新）**：v1.0.13 当时尚未 commit/push/Release；这些改动已随 v1.0.14 一并推送并发布，见第 16 节。公开提交仍不得带入 `build/` 的订阅 URL、headers 和截图。
 - 未整包刷入 ZIP 或重启手机；已真机手工替换活动模块文件 + 新 CLI init/start 验证。需要发布前，按既有 `ksud module install` + 重启流程再跑一次即可。
 - `auto_update` 仍只保存/展示/校验，没有后台定时调度器。
 - `proxy` 模式无法绕过出口节点自身不可达；本机混合端口路径已验证。若以后要从代码上自动换节点/回退直连，需要另行确认新语义（本轮明确不做）。
@@ -639,5 +639,5 @@ mihomoctl start
 
 - 复盘：用户所说“已修改的 README”就是本地 `main` HEAD `fab4b431ac093a5036a435fe054f7ed2d6735a66`（提交说明 `docs: rewrite README as product feature intro, add development guide`，README blob `90f94f060f65194124035f37d31bb18a946ccd01`），字节内容与 `raw.githubusercontent.com/.../main/README.md` 的 7515-byte/4448-char 文本一致（SHA-256 `da16c3766738908b2e8aa51ee6fb49679b7920d4860538fab45e92c567de7828`）。之前看到版本号仍写 v1.0.11 就误判为旧稿，实际这就是用户的“产品功能介绍”新版；抓取副本 `build/remote-README.md` 与 HEAD 一致。
 - 已在用户新版 README（HEAD）上**增量合并**，不采用此前基于旧结构的本地草稿：保留“功能特性 / 界面速览 / 快速开始 / 功能说明 / 命令行 / 下载 / 兼容性 / 构建 / 文档 / 致谢”原结构，更新 v1.0.12–v1.0.14 的订阅/节点解耦、三档更新模式、UID0 直连修复、Smart 假信息规则、全屏编辑页、顶栏刷新图标与 v1.0.14/v1.0.9 产物哈希；并修复几个 Markdown 列表缩进与 `VERSION_CODE=20261226` 构建示例。`git diff HEAD -- README.md` 应只显示上述增量改动。
-- **已提交并推送**：`84351e9ca7c4ca5f9c9a4a23c9aa54fe0b8af0b8`（`MioBPF v1.0.14: sync latest module, controller and docs`）已推送到 `origin/main`；GitHub `ls-remote` 与 raw README 复读确认远端为 v1.0.14/1.0.9、哈希一致。README 增量基于用户 HEAD `fab4b43`；后续提交不要把 `build/` 缓存、截图或真实订阅 URL/headers 加入。未创建 GitHub Release，`releases/latest` 仍指向 v1.0.11。
+- **已提交、推送并发布**：`84351e9ca7c4ca5f9c9a4a23c9aa54fe0b8af0b8`（`MioBPF v1.0.14: sync latest module, controller and docs`）和 `bb880a4fccbbe60e32cd50f7c7c64185855c8ad2` 已推送到 `origin/main`；GitHub `ls-remote` 与 raw README 复读确认远端为 v1.0.14/1.0.9、哈希一致。GitHub Release `v1.0.14` 已发布（release id `487770439`，tag target `bb880a4`，创建时间 `2026-12-18T11:07:03Z`），附件 `MioBPF-v1.0.14.zip`（29,343,132 B / digest `sha256:e3a1a742871cdd8a19f1aab52b7f10a8439a612507a676ffd5483c489287948a`）与 `MioBPF-Controller-v1.0.9.apk`（1,519,111 B / digest `sha256:a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`）均 `uploaded`，`releases/latest` = v1.0.14。README 增量基于用户 HEAD `fab4b43`；后续提交不要把 `build/` 缓存、截图或真实订阅 URL/headers 加入。
 - 其余边界同 15.4：未整包闪 ZIP/未重启手机、无自动更新调度器、proxy 出口节点不可达无法消除、UID0 exclude 取舍；临时设备截图 `v1014-*.png` 与 `v1013-*.png` 含真实订阅 URL，只留本地 build 缓存、不提交。
