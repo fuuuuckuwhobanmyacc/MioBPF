@@ -2,22 +2,27 @@
 
 面向 MioBPF（mihomo eBPF 模块）的图形化控制器，界面与布局参照 NetProxy（`Fanju6/NetProxy-Magisk`，用户设备上的 v8.6.2）的仪表盘 / 节点 / 订阅 / 设置四页结构，并支持状态栏快捷磁贴。
 
-- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.0.2`
-- 产物：`dist/MioBPF-Controller-v1.0.2.apk`（debug 签名，可直接 `adb install` 或手机上安装；SHA-256 `4fcd23c6ed8c8ca7179c2ac5e1543e93df9aa4b5c7b1003c0176cb2ef53e1dfb`）
+- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.0.4`（versionCode 5）
+- 产物：`dist/MioBPF-Controller-v1.0.4.apk`（debug 签名，可直接 `adb install` 或手机上安装；SHA-256 `36510ab2c9c13faf6fed7e182e639cce2ff1bc579c6c69cf53365a88498633b6`）
+- 已内置于模块：`dist/MioBPF-v1.0.9.zip` 内含 `controller/MioBPF-Controller.apk` 与 `controller/version.txt`；刷入/升级模块时自动安装或升级控制器，已安装同版本或更高版本则跳过。
 - 源码：`controller/`（Kotlin + Jetpack Compose + Miuix 0.9.4，与 NetProxy 同款组件库）
 - 最低系统：Android 8.0（API 26）；targetSdk 37；arm64 设备通用（纯 Kotlin，无 native 库）
 
 ## 安装与首次使用
 
 ```sh
-adb install -r dist/MioBPF-Controller-v1.0.2.apk
+# 常规方式：直接刷入模块，控制器会随模块自动安装/升级
+# 手动安装方式：
+adb install -r dist/MioBPF-Controller-v1.0.4.apk
 # 或把 APK 拷到手机点击安装
 ```
 
-1. 先刷入 `dist/MioBPF-v1.0.3.zip`（Magisk / KernelSU / APatch）并重启。
+1. 先刷入 `dist/MioBPF-v1.0.9.zip`（Magisk / KernelSU / APatch）并重启；安装日志会显示控制器安装/跳过状态。
 2. 打开 **MioBPF**，首次会通过 KernelSU / Magisk 申请一次 Root 授权，点允许即可（所有管理动作都是 `su -c /data/adb/modules/mihomo-ebpf/bin/mihomoctl ...`）。
 3. **Android 设置 → 网络 → 私人 DNS 设为“关闭”**；若此前是“自动”，修改后建议开关一次 Wi-Fi 让解析器立即切回 53 端口劫持（否则可能出现 DoT 泄露或解析到 IPv6 后首包失败）。App「设置 → 运行环境探测」里 `私人 DNS` 显示 `off` 即为正确。
 4. 在「订阅」页点右上角 `+` 添加订阅，或在「节点」页直接选择已有节点。
+
+> 内置控制器安装失败时模块安装仍会继续，常见原因是已有同包名但不同签名的 App；先卸载 `com.miobpf.manager` 再重新刷入模块即可。卸载 MioBPF 模块不会自动卸载控制器 App；如需移除请自行在系统中卸载。
 
 > 与 NetProxy / FlClash 等模块或 VPN 不能同时运行：它们会争用 `127.0.0.1:9090` 并同时接管 eBPF。使用 MioBPF 前请停止并禁用其它代理模块（`touch /data/adb/modules/netproxy/disable`）。
 
@@ -42,7 +47,9 @@ adb install -r dist/MioBPF-Controller-v1.0.2.apk
 
 ```sh
 bash build-controller.sh
-# 产物：dist/MioBPF-Controller-v1.0.2.apk
+# 产物：dist/MioBPF-Controller-v1.0.4.apk
+VERSION_CODE=20261221 bash build.sh
+# 产物：dist/MioBPF-v1.0.9.zip（内含 controller/MioBPF-Controller.apk）
 # 单测：JAVA_HOME=... GRADLE_USER_HOME=D:/AgentTools/gradle-home \
 #        D:/AgentTools/_toolchain/gradle-9.9.1/bin/gradle --offline -p controller :app:testDebugUnitTest
 ```
@@ -51,11 +58,12 @@ bash build-controller.sh
 
 ## 变更记录
 
+- **v1.0.4**：订阅改为全局单选、无“停用”（未启用显示“启用”，当前订阅显示“使用中”）；节点页只显示当前启用订阅；模块 v1.0.9 起把本 APK 内置到 `controller/`，刷入模块时自动安装/升级。
 - **v1.0.2**：移除仪表盘「当前订阅」卡与 `sub current` 轮询；仪表盘/节点/订阅/设置子页右上角去除圆形刷新控件（节点改「测速」文字按钮；订阅仅 `+`，多订阅时列表内「更新全部」；Apps/Core 无刷新；Rules 内联「更新全部」；Probe 底部「重新探测」；Logs 内联「刷新」）；节点卡延迟/「测速」区域可点击做单节点 `delay proxy` 测速；切换节点底层改为模块 v1.0.3 的快速 preselect（跳过 `mihomo -t`，约 1.25s → 0.2s）。
 - **v1.0.1**：修复节点页从 SMART 切到具体节点时出现两个选中框（PROXY 仅按持久化选择唯一高亮，切换后重载节点索引）；出站模式改为 NetProxy 原版 Miuix `OverlayDropdownPreference` 下拉菜单并采用默认配色（移除居中按钮弹窗）；当前节点改为 `ArrowPreference`。
 - **v1.0.0**：首版（四页布局、当前订阅卡、分应用/规则/探测/核心/日志/诊断、状态栏磁贴、主题切换）。
 
-## 已知限制（v1.0.2）
+## 已知限制（v1.0.4）
 
 - 需要一次 Root 授权（未实现模块本地 HTTP 管理守护进程，因此不是免 Root 管理器）。
 - 订阅抓取由 `mihomoctl` 直接发起（不经代理）；若订阅域名在当前网络被阻断，请用可直连的机场地址或本地文件导入。`sub update` 失败时保留旧节点与旧用量。

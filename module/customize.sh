@@ -37,6 +37,43 @@ chmod 0755 "$MODDIR/customize.sh" "$MODDIR/service.sh" "$MODDIR/uninstall.sh" "$
 # 模块不再提供 WebUI；清理覆盖升级时可能残留的旧静态页。
 rm -rf "$MODDIR/webroot"
 
+# 3.5) 控制器 App 安装/升级（随模块内置；失败不阻断模块安装）
+CONTROLLER_APK="$MODDIR/controller/MioBPF-Controller.apk"
+CONTROLLER_META="$MODDIR/controller/version.txt"
+CONTROLLER_PKG="com.miobpf.manager"
+if [ -f "$CONTROLLER_APK" ]; then
+  NEW_VC=""
+  NEW_NAME=""
+  if [ -f "$CONTROLLER_META" ]; then
+    NEW_VC="$(sed -n 's/^versionCode=//p' "$CONTROLLER_META" 2>/dev/null | head -1 | tr -d '\r\n ')"
+    NEW_NAME="$(sed -n 's/^versionName=//p' "$CONTROLLER_META" 2>/dev/null | head -1 | tr -d '\r\n ')"
+  fi
+
+  PM_BIN="$(command -v pm 2>/dev/null || true)"
+  if [ -z "$PM_BIN" ] && [ -x /system/bin/pm ]; then
+    PM_BIN="/system/bin/pm"
+  fi
+
+  if [ -z "$PM_BIN" ]; then
+    ui_print "! 未找到 pm，跳过控制器自动安装；可手动安装 $CONTROLLER_APK"
+  else
+    CUR_VC="$("$PM_BIN" dump "$CONTROLLER_PKG" 2>/dev/null | sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' | head -1)"
+    [ -z "$CUR_VC" ] && CUR_VC="$(dumpsys package "$CONTROLLER_PKG" 2>/dev/null | sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' | head -1)"
+
+    if [ -n "$CUR_VC" ] && [ -n "$NEW_VC" ] && [ "$CUR_VC" -ge "$NEW_VC" ] 2>/dev/null; then
+      ui_print "- 控制器 App 已是 v${NEW_NAME:-$NEW_VC}（code $NEW_VC），跳过安装"
+    else
+      ui_print "- 安装内置控制器 App v${NEW_NAME:-unknown}（code ${NEW_VC:-unknown}）"
+      "$PM_BIN" install -r -g "$CONTROLLER_APK" >/dev/null 2>&1
+      if [ $? -eq 0 ]; then
+        ui_print "- 控制器 App 安装完成"
+      else
+        ui_print "! 控制器 App 安装失败：请检查签名冲突，或手动安装 $CONTROLLER_APK"
+      fi
+    fi
+  fi
+fi
+
 # 4) 初始化持久目录（由 mihomoctl init 完成：只在文件缺失时复制 defaults，
 #    替换 __SECRET__ / __DATA_DIR__ 占位符，生成持久随机 secret；已有配置/订阅/日志绝不覆盖）
 export MIHOMO_MODULE_DIR="$MODDIR"

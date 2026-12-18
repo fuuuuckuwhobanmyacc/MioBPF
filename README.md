@@ -6,24 +6,24 @@
 
 | 路径 | 说明 |
 |---|---|
-| `dist/MioBPF-v1.0.4.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集（v1.0.4：Google Play 修复并保留 `cn_ip` 旁路；规则更新按 bypass 分级重载/回滚；旧配置自动补写 Play 例外） |
-| `dist/MioBPF-Controller-v1.0.2.apk` | Android 控制器 App（NetProxy 同款 Miuix 界面：仪表盘/节点/订阅/设置 + 状态栏磁贴，见 `docs/controller.md`；v1.0.2：移除仪表盘订阅卡与各页右上刷新，节点延迟区可单击单测速，订阅名留空自动取名） |
+| `dist/MioBPF-v1.0.9.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集与内置控制器 APK（v1.0.9：模块包内置控制器 v1.0.4，安装/升级模块时自动安装或升级控制器；保留 `cgroup + hijack + cn_ip` 旁路、Play 修复、订阅单选与延迟优化） |
+| `dist/MioBPF-Controller-v1.0.4.apk` | Android 控制器 App（NetProxy 同款 Miuix 界面：仪表盘/节点/订阅/设置 + 状态栏磁贴，见 `docs/controller.md`；同时已内置于模块包 `controller/MioBPF-Controller.apk`） |
 | `controller/` | 控制器 App 源码（Kotlin + Jetpack Compose + Miuix 0.9.4，纯离线可构建） |
 | `module/` | 模块源目录（`module.prop`、`defaults/`、`bin/mihomo`） |
 | `mihomoctl/` | Go 控制 CLI 源码（`gopkg.in/yaml.v3` Node API、单元测试） |
 | `tests/integration.sh` + `tests/http_server.py` | 主机侧端到端集成测试（使用同提交真实 mihomo 做 `-t` 校验） |
-| `build.sh` | 构建 `mihomoctl`（linux/arm64）、组装模块、打包 `dist/MioBPF-v<version>.zip` |
+| `build.sh` | 构建 `mihomoctl`（linux/arm64）、组装模块、内置控制器 APK、打包 `dist/MioBPF-v<version>.zip` |
 | `docs/real-device-test-2026-12-18.md` | 真机（vivo V2217A / Android 16 / KernelSU，内核 5.10 GKI）实测报告：模块与控制器通过项、修复的问题、未覆盖项 |
 | `docs/controller.md` | 控制器 App 使用说明（页面功能、磁贴、留空取名、构建、限制）与 `docs/screenshots/` 真机截图 |
-| `build-controller.sh` | 构建控制器 APK 并输出到 `dist/MioBPF-Controller-v1.0.2.apk` |
+| `build-controller.sh` | 构建控制器 APK 并输出到 `dist/MioBPF-Controller-v1.0.4.apk`；随后 `build.sh` 会将其内置到模块包 |
 | `build/host/mihomoctl(.exe)`、`build/mihomoctl-arm64` | 本机构建产物（模块包内已含 arm64 CLI） |
 
 关键哈希（本次构建）：
 
-- `dist/MioBPF-v1.0.4.zip`：`f4a8006d592ebc44c49770821b55339b7c1b44bc689f127e1439eb91a1471a05`（27,291,995 字节）
-- `dist/MioBPF-Controller-v1.0.2.apk`：`4fcd23c6ed8c8ca7179c2ac5e1543e93df9aa4b5c7b1003c0176cb2ef53e1dfb`（12,747,825 字节）
+- `dist/MioBPF-v1.0.9.zip`：`5f8361847da0ac0d370104556cd7e96ac22bfd3a80750f8b28689c63d6f84814`（39,711,348 字节）
+- `dist/MioBPF-Controller-v1.0.4.apk`：`36510ab2c9c13faf6fed7e182e639cce2ff1bc579c6c69cf53365a88498633b6`（12,748,313 字节）
 - `module/bin/mihomo`（固定核心）：`d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`
-- `build/mihomoctl-arm64`：`44a267479e770f9e3027cdb61167cf07325b52aaeab57b514a383cfc51dc6e40`
+- `build/mihomoctl-arm64`：`8a469aa2ba937a157610695bd188d42179065dc8020bcf0976e8c6e6d37c292f`
 - 离线规则：`cn_ip.mrs` `aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7`；`cn_domain.mrs` `0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6`
 
 ---
@@ -140,8 +140,8 @@ listeners:
 ### 刷入
 
 1. 确认设备 arm64-v8a 且已 Root（Magisk / KernelSU / APatch）。
-2. 刷入 `dist/MioBPF-v1.0.4.zip` 并重启。
-3. 安装控制器 App（推荐）：`adb install -r dist/MioBPF-Controller-v1.0.2.apk`，打开 **MioBPF** 并在 KernelSU/Magisk 中允许一次 Root；页面与磁贴说明见 `docs/controller.md`。
+2. 刷入 `dist/MioBPF-v1.0.9.zip` 并重启。模块已内置控制器 v1.0.4：安装/升级模块时会按 versionCode 自动安装或升级 `com.miobpf.manager`；若已有同版本或更高版本则跳过，失败不会阻断模块安装。
+3. 打开 **MioBPF** 并在 KernelSU/Magisk 中允许一次 Root；页面与磁贴说明见 `docs/controller.md`。如需手动安装同版本 APK，可执行 `adb install -r dist/MioBPF-Controller-v1.0.4.apk`。
 4. 查看 `/data/adb/mihomo-ebpf/data/logs/service.log` 与 `mihomo.log`。
 5. **Android 设置 → 网络 → 私人 DNS（Private DNS）设为“关闭”**（不要选“自动”，否则 DoT 853 会绕过 53 端口劫持）；从“自动”改为“关闭”后建议开关一次 Wi-Fi，让解析器立即生效。
 6. CLI 入口：`/data/adb/modules/mihomo-ebpf/bin/mihomoctl`（建议 `alias mihomoctl=/data/adb/modules/mihomo-ebpf/bin/mihomoctl`；以下命令均在 root shell 执行）。
@@ -252,13 +252,14 @@ block_dns53=false   # 可选：阻断上游接口 53（可能影响 bypass 应�
 ## 构建与测试
 
 ```bash
-bash build.sh            # 构建 linux/arm64 CLI、组装 module、生成 dist/MioBPF-v1.0.4.zip
-bash build-controller.sh # 构建控制器 App（Gradle 9.9.1 离线），生成 dist/MioBPF-Controller-v1.0.1.apk
+bash build-controller.sh # 构建控制器 App（Gradle 9.9.1 离线），生成 dist/MioBPF-Controller-v1.0.4.apk
+VERSION_CODE=20261221 bash build.sh  # 构建 CLI、内置控制器、生成 dist/MioBPF-v1.0.9.zip
 ```
 
 - 控制器单测：`JAVA_HOME=D:/AgentTools/jdk-17.0.2 GRADLE_USER_HOME=D:/AgentTools/gradle-home D:/AgentTools/_toolchain/gradle-9.9.1/bin/gradle --offline -p controller :app:testDebugUnitTest`（格式化/到期天数/磁贴状态映射/shell 引用）。
 
 - 构建环境：Go 1.22+（本次使用 Go 1.27.0，纯 Go、`CGO_ENABLED=0`）。`build.sh` 会优先使用 `GO_BIN`、PATH 中的 `go`，或 `D:/AgentTools/_toolchain` 下的工具链；`versionCode` 由构建自动生成为 `YYYYMMDD`，`version` 手动维护。
+- 内置控制器：`build.sh` 会从 `controller/app/build.gradle.kts` 读取 `versionName` / `versionCode`，默认打包 `dist/MioBPF-Controller-v<versionName>.apk`；需要指定其它 APK 时用 `CONTROLLER_APK=/path/to.apk bash build.sh`。模块内路径为 `controller/MioBPF-Controller.apk` 与 `controller/version.txt`，安装由 `module/customize.sh` 完成；升级模块不会卸载已安装的控制器 App。
 - 单元测试：`cd mihomoctl && go test ./...`（覆盖 YAML 注释保留 Patch、脱敏、多用户 app-policy、mrs/ELF 校验、订阅校验、路由解析、参数解析；新增默认 Play 规则/DNS 策略、`rules update` 的 bypass 规则集重启/普通规则集热重载/`.bak` 回滚、旧配置 Play 例外幂等迁移等测试）。
 - 端到端集成测试（2026-12-18 Play 修复后 **75 PASS / 0 FAIL**；Windows/Git Bash 下建议设置 `PYTHONUTF8=1`）：
 

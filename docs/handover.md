@@ -1,15 +1,15 @@
 # MioBPF 项目交接文档
 
-更新时间：2026-12-18 09:29（GMT+8）  
+更新时间：2026-12-18 09:40（GMT+8）  
 适用对象：接手继续开发、真机验证或发布的人员。
 
 ---
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-18 09:29）：模块 v1.0.8、控制器 v1.0.4，均已刷入设备。订阅改为全局单选、无停用；节点页只显示当前启用订阅；模块 WebUI 已移除；切换路径的重复完整校验已优化。**
+**最新状态（2026-12-18 09:40）：模块 v1.0.9、控制器 v1.0.4；v1.0.8 及以下版本已在真机验证。v1.0.9 将控制器 APK 内置到模块包，安装/升级模块时自动安装或升级控制器。订阅仍为全局单选、无停用；节点页只显示当前启用订阅；模块 WebUI 已移除；切换路径的重复完整校验已优化。**
 
-MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 mihomo eBPF 透明代理模块，配套一个 NetProxy 风格的 Kotlin Compose 控制器 App。模块与控制器已完成多轮真机验证。**2026-12-18 最终决策：保留 `cgroup + hijack + bypass-rule-set: [cn_ip]` 稳定基线；Google Play 下载通过 Play 调度/CDN 的显式规则与 Play 域名海外 DNS 策略修复（`fake-ip-filter` 不加入 `cn_domain`）；`mihomoctl rules update` 对 bypass 引用的规则集改为重启核心以同步 BPF map，普通规则集仍热重载；采用选项 B，由 `init` 幂等补写旧配置缺失的 Play 例外。** 真机已验证 Play 下载、真实 VoLTE 通话与短信。TC 数据面实验已结束，未作为默认。模块版本已升到 `v1.0.8` 并构建 `dist/MioBPF-v1.0.8.zip`；本轮已将 v1.0.4–v1.0.8 成果提交并推送到 `origin/main`。
+MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 mihomo eBPF 透明代理模块，配套一个 NetProxy 风格的 Kotlin Compose 控制器 App。模块与控制器已完成多轮真机验证。**2026-12-18 最终决策：保留 `cgroup + hijack + bypass-rule-set: [cn_ip]` 稳定基线；Google Play 下载通过 Play 调度/CDN 的显式规则与 Play 域名海外 DNS 策略修复（`fake-ip-filter` 不加入 `cn_domain`）；`mihomoctl rules update` 对 bypass 引用的规则集改为重启核心以同步 BPF map，普通规则集仍热重载；采用选项 B，由 `init` 幂等补写旧配置缺失的 Play 例外。** 真机已验证 Play 下载、真实 VoLTE 通话与短信。TC 数据面实验已结束，未作为默认。模块版本已升到 `v1.0.9` 并构建 `dist/MioBPF-v1.0.9.zip`（内置控制器 APK）；v1.0.4–v1.0.8 成果已提交并推送到 `origin/main`，v1.0.9 成果按本轮提交推送并以 GitHub Release 发布。
 
 ---
 
@@ -19,9 +19,9 @@ MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch�
 
 - 工作区：`D:/workspace/2026-12-18-03-10-36`
 - Git 分支：`main`
-- 同步基线：上一提交为 `c4222ed`（`Module v1.0.3 + controller v1.0.2: faster node switching, single-node latency test, UI cleanup`）；本轮已提交 v1.0.4–v1.0.8 成果，最新提交以 `git log -1` 为准。
+- 同步基线：上一轮提交为 `31afe68`（`MioBPF v1.0.8 + controller v1.0.4: sync latest module, app, tests, docs and artifacts`）；本轮新增 v1.0.9 内置控制器成果，最新提交以 `git log -1` 为准。
 - 远端：`https://github.com/fuuuuckuwhobanmyacc/MioBPF`（私有仓库）
-- 工作区状态：**已提交并推送至 `origin/main`**（模块 v1.0.4–v1.0.8、控制器 v1.0.3–v1.0.4、测试、文档与 `dist` 产物）。
+- 工作区状态：**已提交并推送至 `origin/main`**（模块 v1.0.9 内置控制器 APK、构建/安装脚本、文档与 `dist` 产物）；发布渠道为 GitHub Releases，标签 `v1.0.9`。
 
 ### 2.2 关键目录
 
@@ -32,19 +32,19 @@ MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch�
 | `controller/` | 控制器 App 源码（Kotlin + Jetpack Compose + Miuix 0.9.4） |
 | `tests/integration.sh` | 主机侧端到端集成测试 |
 | `docs/` | 真机报告、控制器说明、截图、本文档 |
-| `build.sh` | 构建模块 zip：`bash build.sh` |
+| `build.sh` | 构建模块 zip 并将控制器 APK 内置为 `controller/MioBPF-Controller.apk`：`bash build.sh` |
 | `build-controller.sh` | 构建控制器 APK：`bash build-controller.sh` |
 
 ### 2.3 正式产物（可刷入/安装；已随本轮同步提交）
 
 | 产物 | 版本 | SHA-256 | 大小 |
 |---|---|---|---|
-| `dist/MioBPF-v1.0.8.zip` | 模块 v1.0.8 / versionCode 20261220 | `1273cfc4777a003e0c80302f76c41d06232274a363be7f18973a5f99020e6a08` | 27,916,849 B |
+| `dist/MioBPF-v1.0.9.zip` | 模块 v1.0.9 / versionCode 20261221，内置控制器 v1.0.4 | `5f8361847da0ac0d370104556cd7e96ac22bfd3a80750f8b28689c63d6f84814` | 39,711,348 B |
 | `dist/MioBPF-Controller-v1.0.4.apk` | 控制器 v1.0.4 / versionCode 5 | `36510ab2c9c13faf6fed7e182e639cce2ff1bc579c6c69cf53365a88498633b6` | 12,748,313 B |
 
 固定核心：`liuran001/mihomo` 提交 `319c9cd033d54082e13a4e715ba4448e9f336470`，ELF SHA-256 `d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`。
 
-> 上表为当前产物：模块 v1.0.8（含订阅单选、延迟优化、WebUI 移除等）和控制器 v1.0.4（订阅单选/无停用）；均已刷入/安装到设备。`dist` 下仍保留历史版本；历史模块包仍包含旧 WebUI 文件。
+> 上表为当前产物：模块 v1.0.9（在 v1.0.8 的订阅单选、延迟优化、WebUI 移除基础上新增内置控制器 APK）和控制器 v1.0.4（订阅单选/无停用）。v1.0.8 及以下版本已在真机验证；v1.0.9 已通过本地构建/zip 完整性验证，真机安装验证仍待执行。`dist` 下仍保留历史版本；历史模块包仍包含旧 WebUI 文件。
 
 ---
 
@@ -221,7 +221,8 @@ $CTL restart --timeout 20
 
 | 优先级 | 事项 | 说明 |
 |---|---|---|
-| 已完成 | 提交/推送 v1.0.8 及全部未提交改动 | 本轮已提交并推送至 `origin/main`；最新提交以 `git log -1` 为准 |
+| 已完成 | 提交/推送 v1.0.8 及全部未提交改动 | 已提交并推送至 `origin/main` |
+| 中 | v1.0.9 内置控制器真机安装验证 | 本地构建/zip 完整性与脚本语法已通过；待真机确认 `pm install` 自动安装/升级、重复刷入跳过、签名冲突提示 |
 | 高 | 更新并重跑 `tests/integration.sh` | 脚本仍包含 `sub disable`/多订阅步骤，v1.0.7 起已改为单选、无停用；Go/控制器单测已通过 |
 | 中 | 同步根 `README.md` | WebUI 说明已删除，但版本/产物表仍是 v1.0.4/控制器 v1.0.2，历史测试结果也需更新 |
 | 中 | App 新增/自愈流程未单独 UI 回归 | 新增订阅默认规则与“唯一未启用订阅自愈”在后端/隔离数据根验证，未单独点击 App 新增对话框验证 |
@@ -300,7 +301,7 @@ mihomoctl start
 
 接手人应先确认：
 
-- [ ] 能访问 `fuuuuckuwhobanmyacc/MioBPF` 私有仓库；知道 v1.0.4–v1.0.8 成果已推送到 `origin/main`；当前产物为模块 v1.0.8、控制器 v1.0.4。
+- [ ] 能访问 `fuuuuckuwhobanmyacc/MioBPF` 私有仓库；知道 v1.0.4–v1.0.9 成果已推送到 `origin/main`；当前产物为模块 v1.0.9、控制器 v1.0.4，模块包已内置控制器 APK。
 - [ ] 能构建模块 zip 与控制器 APK（`bash build.sh`、`bash build-controller.sh`）。
 - [ ] 理解稳定配置是 `cgroup + hijack + bypass-rule-set: [cn_ip]` + Play 规则/DNS 例外；TC 实验已结束，不是当前状态。
 - [ ] 知道模块自 v1.0.8 起无 WebUI；安装目录和包内无 `webroot`，历史 `dist` 包仍有旧 WebUI。
