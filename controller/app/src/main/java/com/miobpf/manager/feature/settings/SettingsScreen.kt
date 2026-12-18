@@ -55,10 +55,13 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+
+private val SHARED_MODE_VALUES = listOf("local", "shared", "both")
 
 @Composable
 fun SettingsScreen(
@@ -114,6 +117,21 @@ fun SettingsScreen(
                 keyPrefix = "settings_proxy",
                 title = secProxy,
                 items = listOf(
+                    CardItem("proxy_scope") {
+                        OverlayDropdownPreference(
+                            title = stringResource(R.string.settings_proxy_scope),
+                            items = listOf(
+                                stringResource(R.string.proxy_scope_local),
+                                stringResource(R.string.proxy_scope_shared),
+                                stringResource(R.string.proxy_scope_both),
+                            ),
+                            selectedIndex = SHARED_MODE_VALUES.indexOf(state.sharedMode.lowercase()).let { if (it >= 0) it else 0 },
+                            enabled = state.rootGranted && state.moduleReady && !state.busy && !state.transition,
+                            onSelectedIndexChange = { index ->
+                                SHARED_MODE_VALUES.getOrNull(index)?.let { viewModel.setSharedMode(it) }
+                            },
+                        )
+                    },
                     CardItem("apps") {
                         ArrowPreference(
                             title = stringResource(R.string.settings_apps),

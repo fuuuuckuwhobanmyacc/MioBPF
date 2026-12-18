@@ -20,10 +20,15 @@ import kotlinx.coroutines.launch
 /** Quick Settings tile: one-tap start/stop, state kept in sync with the module. */
 class MioBpfTileService : TileService() {
 
+    companion object {
+        const val PREF_TILE_RUNNING = "tile_running"
+    }
+
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var refreshJob: Job? = null
     private var toggleJob: Job? = null
     private var confirmed: Boolean? = null
+    private var lastIconRes: Int? = null
 
     private val repository: ModuleRepository
         get() = Graph.repo
@@ -32,7 +37,11 @@ class MioBpfTileService : TileService() {
         super.onStartListening()
         if (toggleJob?.isActive == true) return
         refreshJob?.cancel()
-        applyTileState(null)
+        // Render the last known state immediately. Never reset to INACTIVE/UNAVAILABLE here:
+        // doing so paints one stale frame before the async status query completes.
+        val cached = readCachedState()
+        confirmed = cached
+        if (cached != null) applyTileState(cached, persist = false)
         refreshJob = serviceScope.launch { syncTileState() }
     }
 
@@ -46,7 +55,8 @@ class MioBpfTileService : TileService() {
         if (toggleJob?.isActive == true) return
         val expected = confirmed ?: return
         refreshJob?.cancel()
-        applyTileState(null)
+        // Keep the known state visible while the toggle is in flight.
+        applyTileState(expected, persist = false)
         toggleJob = serviceScope.launch {
             try {
                 // Panel/state may have changed while the shade was open.
@@ -71,33 +81,65 @@ class MioBpfTileService : TileService() {
                 status = repository.status()
             }
             currentCoroutineContext().ensureActive()
-            applyTileState(status.tileConfirmed)
+            val state = status.tileConfirmed
+            if (state != null) {
+                applyTileState(state)
+            } else {
+                // Transitional state: keep the last known state instead of flashing UNAVAILABLE.
+                confirmed?.let { applyTileState(it, persist = false) }
+            }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             currentCoroutineContext().ensureActive()
-            applyTileState(null)
+            // Query failed: keep the cached state; no unconditional updateTile().
         }
     }
 
-    private fun applyTileState(isRunning: Boolean?) {
+    private fun applyTileState(isRunning: Boolean?, persist: Boolean = true) {
         confirmed = isRunning
-        val tile = qsTile ?: return
-        tile.state = when (isRunning) {
+        val tile = qsTile
+        if (tile == null) {
+            if (persist) persistState(isRunning)
+            return
+        }
+        val state = when (isRunning) {
             true -> Tile.STATE_ACTIVE
             false -> Tile.STATE_INACTIVE
             null -> Tile.STATE_UNAVAILABLE
         }
-        tile.icon = Icon.createWithResource(
-            this,
-            if (isRunning == true) R.drawable.ic_qs_active else R.drawable.ic_qs_inactive,
-        )
-        tile.label = getString(R.string.tile_label)
-        tile.updateTile()
+        val label = getString(R.string.tile_label)
+        val iconRes = if (isRunning == true) R.drawable.ic_qs_active else R.drawable.ic_qs_inactive
+        if (tile.state != state || tile.label != label || lastIconRes != iconRes) {
+            tile.state = state
+            tile.label = label
+            tile.icon = Icon.createWithResource(this, iconRes)
+            lastIconRes = iconRes
+            tile.updateTile()
+        }
+        if (persist) persistState(isRunning)
+    }
+
+    private fun readCachedState(): Boolean? = when (Graph.prefs.getString(PREF_TILE_RUNNING, null)) {
+        "true" -> true
+        "false" -> false
+        else -> null
+    }
+
+    private fun persistState(isRunning: Boolean?) {
+        if (isRunning == null) return
+        val value = isRunning.toString()
+        if (Graph.prefs.getString(PREF_TILE_RUNNING, null) != value) {
+            Graph.prefs.edit().putString(PREF_TILE_RUNNING, value).apply()
+        }
     }
 
     override fun onTileAdded() {
         super.onTileAdded()
+        if (toggleJob?.isActive == true) return
         refreshJob?.cancel()
+        val cached = readCachedState()
+        confirmed = cached
+        if (cached != null) applyTileState(cached, persist = false)
         refreshJob = serviceScope.launch { syncTileState() }
     }
 

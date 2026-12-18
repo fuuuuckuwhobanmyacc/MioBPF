@@ -7,9 +7,9 @@
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-18 10:03）：模块 v1.0.10、控制器 v1.0.5；v1.0.10 新增代理范围三选项（仅本机 / 仅热点与共享 / 两者），模块包内置控制器 APK。v1.0.10 已真机验证安装、App 下拉、CLI 三模式切换、运行中 hybrid 热重载、cgroup + shared packet_rewrite 共存与 TC filter 挂载；最终恢复 `local` 且网络 204。订阅仍为全局单选、无停用；节点页只显示当前启用订阅；模块 WebUI 已移除。**
+**最新状态（2026-12-18 10:18）：模块 v1.0.11、控制器 v1.0.6；模块包内置控制器 APK。v1.0.11 修复状态栏磁贴闪烁：缓存上次状态、禁止 `onStartListening()` 重置默认态、仅在状态/文案/图标变化时 `updateTile()`、取消旧刷新任务防竞态；代理范围三选项从仪表盘移到设置页。v1.0.10 的 hybrid 热重载与 cgroup + shared packet_rewrite 共存已真机验证；v1.0.11 真机验证磁贴缓存随服务状态更新、进程重建后保留、设置页代理范围交互正常。最终恢复 `local` 且核心运行。**
 
-MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 mihomo eBPF 透明代理模块，配套一个 NetProxy 风格的 Kotlin Compose 控制器 App。模块与控制器已完成多轮真机验证。**2026-12-18 最终决策：保留 `cgroup + hijack + bypass-rule-set: [cn_ip]` 稳定基线；Google Play 下载通过 Play 调度/CDN 的显式规则与 Play 域名海外 DNS 策略修复（`fake-ip-filter` 不加入 `cn_domain`）；`mihomoctl rules update` 对 bypass 引用的规则集改为重启核心以同步 BPF map，普通规则集仍热重载；采用选项 B，由 `init` 幂等补写旧配置缺失的 Play 例外。** 真机已验证 Play 下载、真实 VoLTE 通话与短信。TC 数据面实验已结束，未作为默认。模块版本已升到 `v1.0.10` 并构建 `dist/MioBPF-v1.0.10.zip`（内置控制器 APK + 代理范围三选项）；v1.0.4–v1.0.9 成果已提交并推送到 `origin/main`，v1.0.10 成果在本轮验证通过后提交推送并以 GitHub Release 发布。
+MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 mihomo eBPF 透明代理模块，配套一个 NetProxy 风格的 Kotlin Compose 控制器 App。模块与控制器已完成多轮真机验证。**2026-12-18 最终决策：保留 `cgroup + hijack + bypass-rule-set: [cn_ip]` 稳定基线；Google Play 下载通过 Play 调度/CDN 的显式规则与 Play 域名海外 DNS 策略修复（`fake-ip-filter` 不加入 `cn_domain`）；`mihomoctl rules update` 对 bypass 引用的规则集改为重启核心以同步 BPF map，普通规则集仍热重载；采用选项 B，由 `init` 幂等补写旧配置缺失的 Play 例外。** 真机已验证 Play 下载、真实 VoLTE 通话与短信。TC 数据面实验已结束，未作为默认。模块版本已升到 `v1.0.11` 并构建 `dist/MioBPF-v1.0.11.zip`（内置控制器 APK + 代理范围三选项 + 磁贴防闪烁）；v1.0.4–v1.0.10 成果已提交并推送到 `origin/main`，v1.0.11 为当前本地验证通过、待同步发布版本。
 
 ---
 
@@ -19,9 +19,9 @@ MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch�
 
 - 工作区：`D:/workspace/2026-12-18-03-10-36`
 - Git 分支：`main`
-- 同步基线：上一轮提交为 `70821c1`（`MioBPF v1.0.9: bundle controller APK in module`）；本轮新增 v1.0.10 代理范围三选项成果，最新提交以 `git log -1` 为准。
+- 同步基线：上一轮提交为 `0c561c1`（`MioBPF v1.0.10: add proxy scope modes and verified tethering data plane`）；本轮新增 v1.0.11 磁贴防闪烁与设置页入口成果，最新提交以 `git log -1` 为准。
 - 远端：`https://github.com/fuuuuckuwhobanmyacc/MioBPF`（私有仓库）
-- 工作区状态：**验证通过后提交并推送至 `origin/main`**（模块 v1.0.10、控制器 v1.0.5、CLI/App 代理范围、文档与 `dist` 产物）；发布渠道为 GitHub Releases，标签 `v1.0.10`。
+- 工作区状态：**本地已构建并真机验证，尚未提交/推送/发布**（模块 v1.0.11、控制器 v1.0.6、磁贴防闪烁、设置页代理范围、文档与 `dist` 产物）。
 
 ### 2.2 关键目录
 
@@ -39,12 +39,12 @@ MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch�
 
 | 产物 | 版本 | SHA-256 | 大小 |
 |---|---|---|---|
-| `dist/MioBPF-v1.0.10.zip` | 模块 v1.0.10 / versionCode 20261222，内置控制器 v1.0.5 与代理范围三选项 | `a978f6bbaf39c6d507a63d7ce09c969d0449c7e596d848663e1c06cd27d4a44a` | 39,717,691 B |
-| `dist/MioBPF-Controller-v1.0.5.apk` | 控制器 v1.0.5 / versionCode 6 | `19b73a99b3fc6b5960845d70def330dc40bb45ef40a43035146298386cd19525` | 12,749,973 B |
+| `dist/MioBPF-v1.0.11.zip` | 模块 v1.0.11 / versionCode 20261223，内置控制器 v1.0.6、代理范围三选项、磁贴防闪烁 | `b1261b4a3b461c381e31c7f68614e39f93903e75aec107ba9551b372a4bf1b08` | 39,719,223 B |
+| `dist/MioBPF-Controller-v1.0.6.apk` | 控制器 v1.0.6 / versionCode 7 | `1b3d5f8ea49f4ceed72eee38c24ed34b347912bec2ed53db36ba700b6cf334c2` | 12,749,969 B |
 
 固定核心：`liuran001/mihomo` 提交 `319c9cd033d54082e13a4e715ba4448e9f336470`，ELF SHA-256 `d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`。
 
-> 上表为当前产物：模块 v1.0.10（在 v1.0.9 内置控制器基础上新增代理范围三选项）和控制器 v1.0.5（仪表盘新增代理范围下拉）。v1.0.10 已真机验证安装、CLI/App 三模式切换、hybrid 热重载与 cgroup + shared packet_rewrite 共存；未连接第二台设备做热点客户端封包级验证，详见 `docs/v1010-shared/README.md`。`dist` 下仍保留历史版本；历史模块包仍包含旧 WebUI 文件。
+> 上表为当前产物：模块 v1.0.11 和控制器 v1.0.6。v1.0.11 修复状态栏磁贴首帧闪烁并把代理范围入口移到设置页；v1.0.10 的 hybrid 热重载与 cgroup + shared packet_rewrite 共存已真机验证，详见 `docs/v1010-shared/README.md`。磁贴验证见 `docs/v1011-tile/README.md`。`dist` 下仍保留历史版本；历史模块包仍包含旧 WebUI 文件。
 
 ---
 
@@ -54,8 +54,8 @@ MioBPF 是一个面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch�
 
 | 项目 | 当前值 |
 |---|---|
-| 模块 | 设备当前运行 **v1.0.10**（versionCode 20261222），`/data/adb/modules/mihomo-ebpf`；无 `webroot`（WebUI 已移除） |
-| 控制器 | v1.0.5（versionCode 6），包名 `com.miobpf.manager` |
+| 模块 | 设备当前运行 **v1.0.11**（versionCode 20261223），`/data/adb/modules/mihomo-ebpf`；无 `webroot`（WebUI 已移除） |
+| 控制器 | v1.0.6（versionCode 7），包名 `com.miobpf.manager` |
 | 核心进程 | 正在运行（09:28 快照 pid `19991`，`reachable:true`；pid 会随重启变化） |
 | 开机自启动 | 关闭（`autostart.enabled=false`；重启后不会自动拉起核心，当前核心是手动 `start` 启动的） |
 | 出站模式 | `rule` |
@@ -201,9 +201,10 @@ $CTL restart --timeout 20
 
 ### 5.2 控制器 App
 
-- 当前版本：v1.0.5（versionCode 6），包名 `com.miobpf.manager`。
+- 当前版本：v1.0.6（versionCode 7），包名 `com.miobpf.manager`。
 - NetProxy 同款四页布局：仪表盘 / 节点 / 订阅 / 设置，Miuix 0.9.4 风格。
-- 仪表盘：服务开关、速率折线、CPU/内存、内网 IP/累计流量、出站模式原版下拉、代理范围原版下拉（仅本机网络 / 仅热点与共享网络 / 本机网络与共享网络）、当前节点；**已按用户要求删除订阅卡与顶栏刷新**。
+- 仪表盘：服务开关、速率折线、CPU/内存、内网 IP/累计流量、出站模式原版下拉、当前节点；**已按用户要求删除订阅卡与顶栏刷新**。
+- 设置：代理范围三选项已移到“代理”分组；状态栏磁贴使用缓存状态防闪烁。
 - 节点：双列卡片、单节点延迟区点击测速、整组“测速”、单一选中框；只显示当前启用订阅的节点。
 - 订阅：名称留空自动取名、用量/到期、更新/删除；**只保留“启用”，无“停用”**；已启用显示“使用中”，点其他订阅的“启用”即单选切换；切换后刷新节点列表；添加新订阅后若未启用，提示点击启用。
 - 设置：分应用代理、规则集、运行环境探测、核心管理、日志、主题、诊断、关于；包含**开机自启动开关**（v1.0.5 起）。
@@ -226,6 +227,7 @@ $CTL restart --timeout 20
 | 已完成 | 提交/推送 v1.0.8 及全部未提交改动 | 已提交并推送至 `origin/main` |
 | 已完成 | v1.0.9 内置控制器真机安装验证 | v1.0.10 真机安装日志确认 `pm install` 自动升级到控制器 v1.0.5 |
 | 中 | 热点客户端端到端流量验证 | v1.0.10 已验证 cgroup + shared packet_rewrite 共存、TC filter 挂载与 hybrid 热重载；未连接第二台设备做热点客户端封包级验证 |
+| 中 | v1.0.11 提交/推送/发布 | 本地构建、单测与真机验证已通过；当前工作区尚未提交/推送/发布 |
 | 高 | 更新并重跑 `tests/integration.sh` | 脚本仍包含 `sub disable`/多订阅步骤，v1.0.7 起已改为单选、无停用；Go/控制器单测已通过 |
 | 中 | 同步根 `README.md` | WebUI 说明已删除，但版本/产物表仍是 v1.0.4/控制器 v1.0.2，历史测试结果也需更新 |
 | 中 | App 新增/自愈流程未单独 UI 回归 | 新增订阅默认规则与“唯一未启用订阅自愈”在后端/隔离数据根验证，未单独点击 App 新增对话框验证 |
@@ -304,7 +306,7 @@ mihomoctl start
 
 接手人应先确认：
 
-- [ ] 能访问 `fuuuuckuwhobanmyacc/MioBPF` 私有仓库；知道 v1.0.4–v1.0.10 成果已推送到 `origin/main`；当前产物为模块 v1.0.10、控制器 v1.0.5，模块包已内置控制器 APK 并支持代理范围三选项。
+- [ ] 能访问 `fuuuuckuwhobanmyacc/MioBPF` 私有仓库；知道 v1.0.4–v1.0.10 成果已推送到 `origin/main`，v1.0.11 为本地验证通过待发布；当前产物为模块 v1.0.11、控制器 v1.0.6，模块包内置控制器 APK，代理范围在设置页，磁贴已防闪烁。
 - [ ] 能构建模块 zip 与控制器 APK（`bash build.sh`、`bash build-controller.sh`）。
 - [ ] 理解稳定配置是 `cgroup + hijack + bypass-rule-set: [cn_ip]` + Play 规则/DNS 例外；TC 实验已结束，不是当前状态。
 - [ ] 知道模块自 v1.0.8 起无 WebUI；安装目录和包内无 `webroot`，历史 `dist` 包仍有旧 WebUI。

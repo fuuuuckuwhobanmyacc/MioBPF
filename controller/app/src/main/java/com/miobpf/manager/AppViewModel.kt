@@ -1,6 +1,9 @@
 package com.miobpf.manager
 
 import android.app.Application
+import android.content.ComponentName
+import android.os.Build
+import android.service.quicksettings.TileService
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.miobpf.manager.core.AppPolicyEntry
@@ -16,6 +19,7 @@ import com.miobpf.manager.core.RuleFileInfo
 import com.miobpf.manager.core.ServiceStatus
 import com.miobpf.manager.core.SubInfo
 import com.miobpf.manager.core.UserInfo
+import com.miobpf.manager.service.MioBpfTileService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -94,6 +98,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         update { it.copy(notice = message, noticeId = noticeSeq) }
     }
 
+    /** Keep the Quick Settings tile's cached state fresh while the app is open. */
+    private fun syncTileCache(status: ServiceStatus) {
+        val running = status.tileConfirmed ?: return
+        val key = MioBpfTileService.PREF_TILE_RUNNING
+        val value = running.toString()
+        if (Graph.prefs.getString(key, null) != value) {
+            Graph.prefs.edit().putString(key, value).apply()
+        }
+    }
+
+    private fun requestTileRefresh() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            TileService.requestListeningState(
+                getApplication(),
+                ComponentName(getApplication(), MioBpfTileService::class.java),
+            )
+        }
+    }
+
     fun consumeNotice() = update { it.copy(notice = null) }
 
     fun startPolling() {
@@ -136,6 +159,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         try {
             val status = repo.status()
+            syncTileCache(status)
             val now = System.currentTimeMillis()
             val running = status.running && status.reachable
             val nodeHint = if (running) MihomoApi.selectedNode() else null
@@ -240,6 +264,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 if (running) repo.stop() else repo.start()
                 update { it.copy(busy = false, transition = false) }
+                requestTileRefresh()
                 doRefresh(true)
             } catch (e: Exception) {
                 update { it.copy(busy = false, transition = false) }
