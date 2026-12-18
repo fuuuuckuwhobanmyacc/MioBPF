@@ -109,6 +109,7 @@ App policy:
 
 Hotspot / USB tethering (shared mode):
   shared status
+  shared mode [local|shared|both] show or change proxy scope (local | hotspot/shared only | both)
   shared sync                   discover new downstream interfaces, append to shared.interface, hot reload
 
 All commands print JSON to stdout; logs/diagnostics go to stderr.
@@ -454,7 +455,13 @@ func cmdRestart(args []string) (any, error) {
 
 func sharedStatusFromMap(merged map[string]any) map[string]any {
 	mode, shared, ok := iface.ModeOf(merged)
-	out := map[string]any{"mode": mode, "enabled": false, "state": "disabled"}
+	out := map[string]any{
+		"mode":       iface.DataPathsOf(mode),
+		"data_paths": iface.DataPathsOf(mode),
+		"raw_mode":   mode,
+		"enabled":    false,
+		"state":      "disabled",
+	}
 	if !ok {
 		out["state"] = "unknown"
 		out["note"] = "no listeners[type=ebpf] configured"

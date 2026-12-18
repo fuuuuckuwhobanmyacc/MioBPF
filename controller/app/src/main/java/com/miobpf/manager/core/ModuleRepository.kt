@@ -34,6 +34,7 @@ class ModuleRepository {
             stoppedByUser = es.optBoolean("stopped_by_user", false),
             sharedEnabled = shared.optBoolean("enabled", false),
             sharedState = shared.optString("state", ""),
+            sharedMode = shared.optString("data_paths", if (shared.optBoolean("enabled", false)) "shared" else "local"),
             autostart = autostart,
         )
     }
@@ -65,6 +66,16 @@ class ModuleRepository {
 
     suspend fun setMode(mode: String) {
         val r = RootShell.runCli("mode", mode, timeoutSec = 60)
+        if (!r.ok) cliErr(r)
+    }
+
+    suspend fun sharedMode(): String {
+        val j = RootShell.runCli("shared", "mode").requireOk()
+        return j.optString("data_paths", "local")
+    }
+
+    suspend fun setSharedMode(mode: String) {
+        val r = RootShell.runCli("shared", "mode", mode, timeoutSec = 90)
         if (!r.ok) cliErr(r)
     }
 

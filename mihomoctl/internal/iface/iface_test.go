@@ -31,3 +31,33 @@ func TestModeOf(t *testing.T) {
 		t.Fatalf("interfaces=%v", got)
 	}
 }
+
+func TestProxyScopeMapping(t *testing.T) {
+	cases := map[string]string{
+		"local":   "local",
+		"shared":  "shared",
+		"hybrid":  "both",
+		"both":    "both",
+		"unknown": "local",
+	}
+	for in, want := range cases {
+		if got := DataPathsOf(in); got != want {
+			t.Errorf("DataPathsOf(%q)=%q want %q", in, got, want)
+		}
+	}
+	rawCases := map[string]string{
+		"local":  "local",
+		"shared": "shared",
+		"both":   "hybrid",
+		"hybrid": "hybrid",
+	}
+	for in, want := range rawCases {
+		got, err := RawMode(in)
+		if err != nil || got != want {
+			t.Errorf("RawMode(%q)=%q,%v want %q", in, got, err, want)
+		}
+	}
+	if _, err := RawMode("bad"); err == nil {
+		t.Fatal("RawMode(bad) should fail")
+	}
+}

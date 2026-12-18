@@ -169,6 +169,10 @@ fun DashboardScreen(
                         state = state,
                         onSelect = { mode -> viewModel.setMode(mode) },
                     )
+                    SharedModeDropdownRow(
+                        state = state,
+                        onSelect = { mode -> viewModel.setSharedMode(mode) },
+                    )
                     ArrowPreference(
                         title = stringResource(R.string.dashboard_current_node),
                         summary = currentNodelabel(state),
@@ -183,6 +187,7 @@ fun DashboardScreen(
 }
 
 private val MODE_VALUES = listOf("rule", "global", "direct")
+private val SHARED_MODE_VALUES = listOf("local", "shared", "both")
 
 /** NetProxy-style outbound mode row: Miuix OverlayDropdownPreference popup with default theme colors. */
 @Composable
@@ -199,6 +204,24 @@ private fun ModeDropdownRow(state: UiState, onSelect: (String) -> Unit) {
         selectedIndex = index,
         enabled = state.rootGranted && state.moduleReady && !state.busy && !state.transition,
         onSelectedIndexChange = { i -> MODE_VALUES.getOrNull(i)?.let(onSelect) },
+    )
+}
+
+/** NetProxy-style proxy scope row: same Miuix dropdown interaction as outbound mode. */
+@Composable
+private fun SharedModeDropdownRow(state: UiState, onSelect: (String) -> Unit) {
+    val labels = listOf(
+        stringResource(R.string.proxy_scope_local),
+        stringResource(R.string.proxy_scope_shared),
+        stringResource(R.string.proxy_scope_both),
+    )
+    val index = SHARED_MODE_VALUES.indexOf(state.sharedMode.lowercase()).let { if (it >= 0) it else 0 }
+    OverlayDropdownPreference(
+        title = stringResource(R.string.dashboard_proxy_scope),
+        items = labels,
+        selectedIndex = index,
+        enabled = state.rootGranted && state.moduleReady && !state.busy && !state.transition,
+        onSelectedIndexChange = { i -> SHARED_MODE_VALUES.getOrNull(i)?.let(onSelect) },
     )
 }
 

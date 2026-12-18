@@ -85,12 +85,39 @@ func Detect() Detection {
 // MergeInfo describes the effective shared-mode interface state.
 type MergeInfo struct {
 	Enabled       bool     `json:"enabled"`
-	State         string   `json:"state"` // disabled | pending | active
+	DataPaths     string   `json:"data_paths"` // local | shared | both
+	State         string   `json:"state"`      // disabled | pending | active
 	Declared      []string `json:"declared"`
 	Detected      []string `json:"detected"`
 	Effective     []string `json:"effective"`
 	Upstream      string   `json:"upstream,omitempty"`
 	DetectionNote string   `json:"detection_note,omitempty"`
+}
+
+// DataPathsOf converts the eBPF listener mode into the user-facing proxy scope.
+func DataPathsOf(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "shared":
+		return "shared"
+	case "hybrid", "both":
+		return "both"
+	default:
+		return "local"
+	}
+}
+
+// RawMode converts a user-facing proxy scope into the eBPF listener mode.
+func RawMode(dataPaths string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(dataPaths)) {
+	case "local":
+		return "local", nil
+	case "shared":
+		return "shared", nil
+	case "both", "hybrid":
+		return "hybrid", nil
+	default:
+		return "", fmt.Errorf("unsupported proxy scope %q (allowed: local, shared, both)", dataPaths)
+	}
 }
 
 // ModeOf extracts the effective eBPF listener mode from merged config.
@@ -151,9 +178,9 @@ func StringList(v any) []string {
 func ApplyMerge(merged map[string]any) (*MergeInfo, error) {
 	mode, shared, ok := ModeOf(merged)
 	if !ok {
-		return &MergeInfo{Enabled: false, State: "disabled"}, nil
+		return &MergeInfo{Enabled: false, DataPaths: "local", State: "disabled"}, nil
 	}
-	info := &MergeInfo{Enabled: false, State: "disabled", Declared: []string{}, Detected: []string{}, Effective: []string{}}
+	info := &MergeInfo{Enabled: false, DataPaths: DataPathsOf(mode), State: "disabled", Declared: []string{}, Detected: []string{}, Effective: []string{}}
 	if mode != "shared" && mode != "hybrid" {
 		return info, nil
 	}

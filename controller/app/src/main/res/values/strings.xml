@@ -38,6 +38,10 @@
     <string name="mode_rule">规则</string>
     <string name="mode_global">全局</string>
     <string name="mode_direct">直连</string>
+    <string name="dashboard_proxy_scope">代理范围</string>
+    <string name="proxy_scope_local">仅本机网络</string>
+    <string name="proxy_scope_shared">仅热点与共享网络</string>
+    <string name="proxy_scope_both">本机网络与共享网络</string>
     <string name="dashboard_sub_title">当前订阅</string>
     <string name="sub_none">未添加订阅</string>
     <string name="sub_no_usage">机场未提供用量信息，点击“更新订阅”获取</string>

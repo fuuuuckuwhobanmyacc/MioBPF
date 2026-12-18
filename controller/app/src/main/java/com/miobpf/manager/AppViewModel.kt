@@ -37,6 +37,7 @@ data class UiState(
     val moduleReady: Boolean = false,
     val status: ServiceStatus = ServiceStatus(),
     val mode: String = "rule",
+    val sharedMode: String = "local",
     val nodeHint: String? = null,
     val traffic: MihomoApi.Traffic? = null,
     val uploadSpeed: Long = 0,
@@ -209,6 +210,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     moduleReady = true,
                     status = status,
                     mode = mode,
+                    sharedMode = status.sharedMode.ifBlank { "local" },
                     nodeHint = nodeHint,
                     traffic = traffic,
                     uploadSpeed = upSpeed,
@@ -260,6 +262,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
                 notify(e.message ?: "切换模式失败")
+            }
+        }
+    }
+
+    fun setSharedMode(mode: String) {
+        if (_state.value.busy) return
+        viewModelScope.launch {
+            update { it.copy(busy = true) }
+            try {
+                repo.setSharedMode(mode)
+                update { it.copy(busy = false) }
+                val label = when (mode) {
+                    "shared" -> "仅热点与共享网络"
+                    "both" -> "本机网络与共享网络"
+                    else -> "仅本机网络"
+                }
+                notify("代理范围已切换为 $label")
+                doRefresh(true)
+            } catch (e: Exception) {
+                update { it.copy(busy = false) }
+                notify(e.message ?: "切换代理范围失败")
             }
         }
     }

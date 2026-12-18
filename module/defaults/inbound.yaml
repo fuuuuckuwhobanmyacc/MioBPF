@@ -3,7 +3,8 @@
 listeners:
   - name: ebpf-inbound
     type: ebpf
-    # local | shared | hybrid；阶段 3 热点/USB 共享时改为 shared 或 hybrid
+    # local | shared | hybrid；App/CLI 使用 local|shared|both，both 对应 hybrid
+    # 可用 `mihomoctl shared mode [local|shared|both]` 切换代理范围
     mode: local
     network: [tcp, udp]
     udp-timeout: 300
@@ -22,7 +23,7 @@ listeners:
       bypass-private-address: true
       # include-uid / exclude-uid 由 config/app-policy.conf 在 merge 时解析注入（唯一事实源），
       # 请勿在此硬编码分应用 UID（包含系统电话/IMS 默认直连策略）。
-    # 阶段 3：热点 / USB 共享（shared 模式）。启用时把 mode 改为 shared 或 hybrid。
+    # 阶段 3：热点 / USB 共享（shared/hybrid 模式）。由 shared mode 命令按需启用并补齐默认字段。
     # 禁止硬编码 wlan0（通常是上联 Wi-Fi）；填写常见下游候选网卡，
     # `mihomoctl shared sync` 会把动态探测到的真实下联网卡自动追加进来。
     # shared:
