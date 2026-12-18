@@ -1,0 +1,65 @@
+﻿== runtime providers
+runtime_provider_免流云机场=yes
+runtime_provider_吹雪云=no
+runtime_provider_水牛云=no
+== source use/default
+11:    # use: [<订阅名>]   # 由 `mihomoctl sub add` 自动追加，使订阅节点可直接手动预选
+15:    default-selected: SMART
+16:    use:
+31:    # use: [<订阅名>]   # 由 `mihomoctl sub add` 自动追加
+35:    use:
+== source provider paths
+/data/adb/mihomo-ebpf/subscriptions/providers/免流云机场.yaml
+/data/adb/mihomo-ebpf/subscriptions/providers/吹雪云.yaml
+/data/adb/mihomo-ebpf/subscriptions/providers/水牛云.yaml
+== meta enabled
+      "name": "免流云机场",
+      "enabled": true,
+      "name": "吹雪云",
+      "enabled": false,
+      "name": "水牛云",
+      "enabled": false,
+---
+
+{
+  "configured": {
+    "autostart": {
+      "enabled": false,
+      "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+      "persisted": true
+    },
+    "controller": "127.0.0.1:9090",
+    "ebpf_mode": "local",
+    "fragments_changed_since_merge": false,
+    "runtime_modified_at": "2026-12-18T00:49:52Z",
+    "runtime_present": true,
+    "runtime_sha256": "511d910ee4690a9790abe433651d65da4dcfa503e9cd6b84f4022809c44496af",
+    "unmerged_fragments": []
+  },
+  "effective": {
+    "effective_state": {
+      "last_error": "",
+      "pid": 0,
+      "running": false,
+      "started_at": "2026-12-18T00:49:38Z",
+      "stopped_by_user": true
+    },
+    "pid": 0,
+    "reachable": false,
+    "running": false,
+    "state": "stopped"
+  },
+  "ok": true,
+  "shared": {
+    "enabled": false,
+    "mode": "local",
+    "state": "disabled"
+  }
+}
+---
+{
+  "enabled": false,
+  "ok": true,
+  "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+  "persisted": true
+}

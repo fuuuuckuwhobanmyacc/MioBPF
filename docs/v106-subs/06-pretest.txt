@@ -1,0 +1,6 @@
+﻿total 1324
+-rw-r--r-- 1 root root 1352083 2026-12-18 08:48 pre-20261218-084851.tar.gz
+PRETEST_TS=20261218-084851
+2e03c111405fd54372b78c3a0251f363d3c33368c80b504e31d0773905816e27  /data/local/tmp/v106-restore/mihomo-ebpf/config/proxy-groups.yaml
+3f04704d332be6f921a1c471582f9440a82c90017f32150ecc4b306887d42bd3  /data/local/tmp/v106-restore/mihomo-ebpf/subscriptions/meta.json
+b470b84cf0cd3189e10615bffea7d5cbd9f61134ba1c2cfd513ddd45b776a5f6  /data/adb/mihomo-ebpf/config/autostart.conf

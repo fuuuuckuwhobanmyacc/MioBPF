@@ -1,0 +1,7 @@
+﻿{
+  "error": {
+    "code": "fetch_failed",
+    "message": "download rule set: Get \"https://***\": tls: failed to verify certificate: x509: certificate signed by unknown authority"
+  },
+  "ok": false
+}

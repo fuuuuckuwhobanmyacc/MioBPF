@@ -5,6 +5,7 @@ package rulesx
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/fsx"
+	"mihomoctl/internal/httpc"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
 	"mihomoctl/internal/redact"
@@ -43,7 +45,22 @@ type UpdateResult struct {
 	SHA256      string `json:"sha256,omitempty"`
 	Bytes       int    `json:"bytes,omitempty"`
 	HotReloaded bool   `json:"hot_reloaded,omitempty"`
+	Restarted   bool   `json:"restarted,omitempty"`
 	RolledBack  bool   `json:"rolled_back,omitempty"`
+}
+
+type runtimeOps struct {
+	running        func(paths.Paths) (bool, int)
+	bypassRuleSets func(paths.Paths) (map[string]bool, error)
+	hotReload      func(paths.Paths, string) error
+	restart        func(paths.Paths) error
+}
+
+var defaultRuntimeOps = runtimeOps{
+	running:        proc.IsRunning,
+	bypassRuleSets: loadBypassRuleSets,
+	hotReload:      reloadRule,
+	restart:        restartCore,
 }
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$`)
@@ -100,7 +117,7 @@ func fetchRule(src string, expectedSHA string) ([]byte, error) {
 			return nil, errs.Wrap(errs.CodeUsage, err, "invalid rule URL")
 		}
 		req.Header.Set("User-Agent", "mihomoctl/1.0 (Clash.Meta)")
-		client := &http.Client{Timeout: 60 * time.Second}
+		client := httpc.Client(60 * time.Second)
 		resp, err := client.Do(req)
 		if err != nil {
 			return nil, errs.Wrap(errs.CodeFetch, err, "download rule set")
@@ -168,6 +185,10 @@ func errorsAs(err error, target **errs.Error) bool {
 }
 
 func UpdateOne(p paths.Paths, name, urlOverride, shaOverride string) (*UpdateResult, error) {
+	return updateOne(p, name, urlOverride, shaOverride, defaultRuntimeOps)
+}
+
+func updateOne(p paths.Paths, name, urlOverride, shaOverride string, ops runtimeOps) (*UpdateResult, error) {
 	name = normalizeName(name)
 	if !nameRe.MatchString(name) {
 		return nil, errs.New(errs.CodeUsage, "invalid rule name %q", name)
@@ -200,26 +221,100 @@ func UpdateOne(p paths.Paths, name, urlOverride, shaOverride string) (*UpdateRes
 		res.Error = redact.String(ferr.Error())
 		return res, ferr
 	}
+
 	target := p.RuleFile(name)
-	snap := txn.Capture(target)
-	if err := fsx.AtomicWriteFile(target, data, 0o600); err != nil {
-		snap.Restore()
-		res.Error = err.Error()
-		return res, errs.Wrap(errs.CodeInternal, err, "write rule file")
-	}
-	if running, _ := proc.IsRunning(p); running {
-		if rerr := reloadRule(p, name); rerr != nil {
-			_ = snap.Restore()
-			res.RolledBack = true
-			res.Error = redact.String(rerr.Error())
-			return res, rerr
+	hadTarget := fsx.Exists(target)
+	running, _ := ops.running(p)
+	bypassReferenced := false
+	if running {
+		sets, berr := ops.bypassRuleSets(p)
+		if berr != nil {
+			res.Error = redact.String(berr.Error())
+			return res, berr
 		}
-		res.HotReloaded = true
+		bypassReferenced = sets[name]
+	}
+
+	snap := txn.Capture(target)
+	if hadTarget {
+		if berr := fsx.CopyFile(target, target+".bak", 0o600); berr != nil {
+			res.Error = redact.String(berr.Error())
+			return res, errs.Wrap(errs.CodeInternal, berr, "back up rule file")
+		}
+	}
+	if werr := fsx.AtomicWriteFile(target, data, 0o600); werr != nil {
+		restoreErr := restoreRuleFile(target, hadTarget, snap)
+		if restoreErr != nil {
+			res.Error = redact.String(fmt.Sprintf("%v; restore old rule failed: %v", werr, restoreErr))
+		} else {
+			res.RolledBack = true
+			res.Error = redact.String(werr.Error())
+		}
+		return res, errs.Wrap(errs.CodeInternal, werr, "write rule file")
+	}
+
+	if running {
+		if bypassReferenced {
+			if rerr := ops.restart(p); rerr != nil {
+				restoreErr := restoreRuleFile(target, hadTarget, snap)
+				// Try to bring the core back up with the old rule file even when
+				// restoring the file itself failed, so the device does not stay offline.
+				recoveryErr := ops.restart(p)
+				res.RolledBack = restoreErr == nil
+				parts := []string{fmt.Sprintf("rule restart failed: %v", redact.String(rerr.Error()))}
+				if restoreErr != nil {
+					parts = append(parts, fmt.Sprintf("restore old rule failed: %v", redact.String(restoreErr.Error())))
+				} else {
+					parts = append(parts, "old rule file restored")
+				}
+				if recoveryErr != nil {
+					parts = append(parts, fmt.Sprintf("recovery restart failed: %v", redact.String(recoveryErr.Error())))
+				} else {
+					parts = append(parts, "core restarted with old rule")
+				}
+				msg := strings.Join(parts, "; ")
+				res.Error = redact.String(msg)
+				return res, errs.New(errorCode(rerr), "%s", msg)
+			}
+			res.Restarted = true
+		} else {
+			if rerr := ops.hotReload(p, name); rerr != nil {
+				restoreErr := restoreRuleFile(target, hadTarget, snap)
+				if restoreErr != nil {
+					msg := fmt.Sprintf("rule reload failed: %v; restore old rule failed: %v", redact.String(rerr.Error()), redact.String(restoreErr.Error()))
+					res.Error = redact.String(msg)
+					return res, errs.New(errorCode(rerr), "%s", msg)
+				}
+				res.RolledBack = true
+				res.Error = redact.String(rerr.Error())
+				return res, rerr
+			}
+			res.HotReloaded = true
+		}
 	}
 	res.OK = true
 	res.Bytes = len(data)
 	res.SHA256 = fsx.SHA256Bytes(data)
 	return res, nil
+}
+
+// restoreRuleFile restores the previous rule file. The persistent .bak file is the
+// primary source; the in-memory snapshot covers updates of a newly created rule file
+// (where no .bak exists) and unusual .bak write failures.
+func restoreRuleFile(target string, hadTarget bool, snap *txn.Snapshot) error {
+	if hadTarget {
+		if err := fsx.CopyFile(target+".bak", target, 0o600); err == nil {
+			return nil
+		}
+	}
+	return snap.Restore()
+}
+
+func errorCode(err error) string {
+	if e, ok := err.(*errs.Error); ok {
+		return e.Code
+	}
+	return errs.CodeInternal
 }
 
 func UpdateAll(p paths.Paths) ([]*UpdateResult, error) {

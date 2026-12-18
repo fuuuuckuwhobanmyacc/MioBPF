@@ -1,0 +1,25 @@
+﻿{
+  "count": 1,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "吹雪云",
+      "profile_title": "吹雪云",
+      "source": "http://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-17T20:38:13Z",
+      "updated_at": "2026-12-17T20:38:13Z",
+      "last_status": "error",
+      "last_error": "download subscription: Get \"http://***\": dial tcp 127.0.0.1:18080: connect: connection refused",
+      "userinfo": {
+        "upload": 2000000000,
+        "download": 20000000000,
+        "total": 50000000000,
+        "expire": 1799910981
+      },
+      "sha256": "df5158cc145365e6a33b620b303db4f509da5861473fa1fade660dff846842b7",
+      "node_count": 25
+    }
+  ]
+}

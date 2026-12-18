@@ -1,0 +1,411 @@
+﻿{
+  "count": 3,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "免流云机场",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:12:01Z",
+      "updated_at": "2026-12-18T00:12:01Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 7275563016,
+        "download": 1642701248427,
+        "total": 10995116277760,
+        "expire": 1839734418
+      },
+      "sha256": "f4d8ebc3356b0f9c224ce2ca9750d6d8d0c910dda0d7702597329ec59b55c0f5",
+      "node_count": 40
+    },
+    {
+      "name": "吹雪云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": false,
+      "added_at": "2026-12-18T00:15:27Z",
+      "updated_at": "2026-12-18T00:15:27Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 335501758,
+        "download": 26855241421,
+        "total": 549755813888,
+        "expire": 1799910981
+      },
+      "sha256": "c35660bacbb871ef9f69e84ebf57d7096bf4b9cb831099d2b5096e89c77a1861",
+      "node_count": 25
+    },
+    {
+      "name": "水牛云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": false,
+      "added_at": "2026-12-18T00:15:59Z",
+      "updated_at": "2026-12-18T00:15:59Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 3246490335,
+        "download": 426204298662,
+        "total": 5368709120000,
+        "expire": 0
+      },
+      "sha256": "067a6e25d924cb654acda2d4c296a1f1c4484105741d909c7c1ea4604188b03f",
+      "node_count": 51
+    }
+  ]
+}
+---
+{
+  "groups": [
+    {
+      "name": "PROXY",
+      "type": "select",
+      "default_selected": "SMART",
+      "members": [
+        "SMART",
+        "DIRECT",
+        "剩余流量：8703.34 GB",
+        "套餐到期：2028-04-19",
+        "无网更新订阅 | 禁止回国",
+        "官网:https://mly1.1230658.xyz/mly",
+        "tg群：https://t.me/mly_cloud",
+        "-----VIP CN-国内免流区-----",
+        "CN-内蒙 01 | ws 80 | 1x",
+        "CN-内蒙 02| ws 443 | 1x",
+        "CN-内蒙 03| ws 19331 | 1x",
+        "CN-湖北BGP 01 | ws 19521 | 1x",
+        "CN-湖北BGP 02 | ws 28888 | 1x",
+        "CN-湖北BGP 03 | ws 46666 | 1x",
+        "CN-湖北BGP 04 | ws 52011 | 1x",
+        "CN-湖北BGP 05 | ws 39527 | 1x",
+        "CN-云南 01 | ws 80 | 1x",
+        "CN-云南 02 | ws 443 | 1x",
+        "CN-云南 03 | ws 13554 | 1x",
+        "CN-云南 04 | ws 10086 | 1x",
+        "CN-云南 05 | ws 28416 | 1x",
+        "-----VIP国外免流区-----",
+        "HK-香港 01",
+        "HK-香港 02",
+        "HK-香港 03",
+        "TW-台湾 01",
+        "TW-台湾 02",
+        "TW-台湾 03",
+        "JP-日本 01",
+        "JP-日本 02",
+        "JP-日本 03",
+        "SG - 新加坡 01",
+        "SG - 新加坡 02",
+        "SG - 新加坡 03",
+        "KR-韩国 01",
+        "KR-韩国 02",
+        "KR-韩国 03",
+        "US-美国 01",
+        "US-美国 02",
+        "US-美国 03",
+        "US-美国 04",
+        "US-美国 05"
+      ]
+    }
+  ],
+  "index": {
+    "core_version": "Mihomo Meta alpha-smart-319c9cd-ebpf android arm64 with go1.26.12 Thu Dec 17 08:05:44 UTC 2026",
+    "generated_at": "2026-12-18T01:10:29Z",
+    "path": "/data/adb/mihomo-ebpf/cache/nodes-index.json",
+    "runtime_sha256": "511d910ee4690a9790abe433651d65da4dcfa503e9cd6b84f4022809c44496af",
+    "warnings": null
+  },
+  "nodes": {
+    "-----VIP CN-国内免流区-----": {
+      "name": "-----VIP CN-国内免流区-----",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "-----VIP国外免流区-----": {
+      "name": "-----VIP国外免流区-----",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "CN-云南 01 | ws 80 | 1x": {
+      "name": "CN-云南 01 | ws 80 | 1x",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "CN-云南 02 | ws 443 | 1x": {
+      "name": "CN-云南 02 | ws 443 | 1x",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "CN-云南 03 | ws 13554 | 1x": {
+      "name": "CN-云南 03 | ws 13554 | 1x",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "CN-云南 04 | ws 10086 | 1x": {
+      "name": "CN-云南 04 | ws 10086 | 1x",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "CN-云南 05 | ws 28416 | 1x": {
+      "name": "CN-云南 05 | ws 28416 | 1x",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "CN-内蒙 01 | ws 80 | 1x": {
+      "name": "CN-内蒙 01 | ws 80 | 1x",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "CN-内蒙 02| ws 443 | 1x": {
+      "name": "CN-内蒙 02| ws 443 | 1x",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "CN-内蒙 03| ws 19331 | 1x": {
+      "name": "CN-内蒙 03| ws 19331 | 1x",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "CN-湖北BGP 01 | ws 19521 | 1x": {
+      "name": "CN-湖北BGP 01 | ws 19521 | 1x",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "CN-湖北BGP 02 | ws 28888 | 1x": {
+      "name": "CN-湖北BGP 02 | ws 28888 | 1x",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "CN-湖北BGP 03 | ws 46666 | 1x": {
+      "name": "CN-湖北BGP 03 | ws 46666 | 1x",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "CN-湖北BGP 04 | ws 52011 | 1x": {
+      "name": "CN-湖北BGP 04 | ws 52011 | 1x",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "CN-湖北BGP 05 | ws 39527 | 1x": {
+      "name": "CN-湖北BGP 05 | ws 39527 | 1x",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "HK-香港 01": {
+      "name": "HK-香港 01",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "HK-香港 02": {
+      "name": "HK-香港 02",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "HK-香港 03": {
+      "name": "HK-香港 03",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "JP-日本 01": {
+      "name": "JP-日本 01",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "JP-日本 02": {
+      "name": "JP-日本 02",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "JP-日本 03": {
+      "name": "JP-日本 03",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "KR-韩国 01": {
+      "name": "KR-韩国 01",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "KR-韩国 02": {
+      "name": "KR-韩国 02",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "KR-韩国 03": {
+      "name": "KR-韩国 03",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "SG - 新加坡 01": {
+      "name": "SG - 新加坡 01",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "SG - 新加坡 02": {
+      "name": "SG - 新加坡 02",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "SG - 新加坡 03": {
+      "name": "SG - 新加坡 03",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "TW-台湾 01": {
+      "name": "TW-台湾 01",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "TW-台湾 02": {
+      "name": "TW-台湾 02",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "TW-台湾 03": {
+      "name": "TW-台湾 03",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "US-美国 01": {
+      "name": "US-美国 01",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "US-美国 02": {
+      "name": "US-美国 02",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "US-美国 03": {
+      "name": "US-美国 03",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "US-美国 04": {
+      "name": "US-美国 04",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "US-美国 05": {
+      "name": "US-美国 05",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "tg群：https://t.me/mly_cloud": {
+      "name": "tg群：https://t.me/mly_cloud",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "剩余流量：8703.34 GB": {
+      "name": "剩余流量：8703.34 GB",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "套餐到期：2028-04-19": {
+      "name": "套餐到期：2028-04-19",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "官网:https://mly1.1230658.xyz/mly": {
+      "name": "官网:https://mly1.1230658.xyz/mly",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    },
+    "无网更新订阅 | 禁止回国": {
+      "name": "无网更新订阅 | 禁止回国",
+      "type": "vmess",
+      "provider": "免流云机场",
+      "enabled": true
+    }
+  },
+  "ok": true
+}
+---
+14124
+
+{
+  "configured": {
+    "autostart": {
+      "enabled": false,
+      "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+      "persisted": true
+    },
+    "controller": "127.0.0.1:9090",
+    "ebpf_mode": "local",
+    "fragments_changed_since_merge": false,
+    "runtime_modified_at": "2026-12-18T01:10:29Z",
+    "runtime_present": true,
+    "runtime_sha256": "511d910ee4690a9790abe433651d65da4dcfa503e9cd6b84f4022809c44496af",
+    "unmerged_fragments": []
+  },
+  "effective": {
+    "controller_version": "alpha-smart-319c9cd-ebpf",
+    "ebpf": {
+      "inbounds": [
+        {
+          "id": 1,
+          "local_data_plane": "cgroup",
+          "maintenance": null,
+          "mode": "local",
+          "self_bypass": "userspace_socket_cookie",
+          "shared_data_plane": "packet_rewrite"
+        }
+      ]
+    },
+    "effective_state": {
+      "last_error": "",
+      "pid": 14124,
+      "running": true,
+      "started_at": "2026-12-18T01:10:29Z",
+      "stopped_by_user": false
+    },
+    "pid": 14124,
+    "reachable": true,
+    "running": true
+  },
+  "ok": true,
+  "shared": {
+    "enabled": false,
+    "mode": "local",
+    "state": "disabled"
+  }
+}

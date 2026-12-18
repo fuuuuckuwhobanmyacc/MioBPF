@@ -1,6 +1,12 @@
 package configx
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"mihomoctl/internal/paths"
+)
 
 func TestDeepMerge(t *testing.T) {
 	dst := map[string]any{
@@ -34,5 +40,70 @@ func TestControllerInfo(t *testing.T) {
 	addr, secret = ControllerInfo(map[string]any{})
 	if addr != "127.0.0.1:9090" || secret != "" {
 		t.Fatalf("defaults wrong: %s %s", addr, secret)
+	}
+}
+
+func writeMeta(t *testing.T, p paths.Paths, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p.SubMeta()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.SubMeta(), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFilterDisabledSubscriptionProviders(t *testing.T) {
+	p := paths.Paths{DataDir: t.TempDir()}
+	writeMeta(t, p, `{"schema":1,"subscriptions":{
+		"active":{"enabled":true},
+		"inactive":{"enabled":false}
+	}}`)
+	merged := map[string]any{
+		"proxy-providers": map[string]any{
+			"active":   map[string]any{"type": "file"},
+			"inactive": map[string]any{"type": "file"},
+			"custom":   map[string]any{"type": "file"},
+		},
+	}
+	if err := filterDisabledSubscriptionProviders(merged, p); err != nil {
+		t.Fatalf("filter: %v", err)
+	}
+	providers, ok := merged["proxy-providers"].(map[string]any)
+	if !ok {
+		t.Fatal("proxy-providers type changed")
+	}
+	if _, ok := providers["active"]; !ok {
+		t.Fatal("enabled provider was removed")
+	}
+	if _, ok := providers["inactive"]; ok {
+		t.Fatal("disabled provider was kept")
+	}
+	if _, ok := providers["custom"]; !ok {
+		t.Fatal("unmanaged custom provider was removed")
+	}
+}
+
+func TestFilterDisabledSubscriptionProvidersMissingMetaKeepsAll(t *testing.T) {
+	p := paths.Paths{DataDir: t.TempDir()}
+	merged := map[string]any{
+		"proxy-providers": map[string]any{
+			"anything": map[string]any{"type": "file"},
+		},
+	}
+	if err := filterDisabledSubscriptionProviders(merged, p); err != nil {
+		t.Fatalf("filter: %v", err)
+	}
+	if _, ok := merged["proxy-providers"].(map[string]any)["anything"]; !ok {
+		t.Fatal("provider was removed without meta.json")
+	}
+}
+
+func TestFilterDisabledSubscriptionProvidersCorruptMeta(t *testing.T) {
+	p := paths.Paths{DataDir: t.TempDir()}
+	writeMeta(t, p, `{broken`)
+	merged := map[string]any{"proxy-providers": map[string]any{"x": map[string]any{}}}
+	if err := filterDisabledSubscriptionProviders(merged, p); err == nil {
+		t.Fatal("corrupt meta.json should fail")
 	}
 }

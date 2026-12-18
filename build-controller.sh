@@ -4,7 +4,7 @@
 # Optional env overrides: JAVA_HOME, GRADLE_BIN, GRADLE_USER_HOME, ANDROID_SDK_ROOT, APP_VERSION
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-APP_VERSION="${APP_VERSION:-1.0.2}"
+APP_VERSION="${APP_VERSION:-1.0.4}"
 
 first_dir() { for d in "$@"; do [ -d "$d" ] && { echo "$d"; return 0; }; done; return 1; }
 

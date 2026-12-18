@@ -1,0 +1,22 @@
+﻿id=mihomo-ebpf
+name=MioBPF
+version=v1.0.5
+versionCode=20261218
+author=mihomo-ebpf
+description=MioBPF — liuran001/mihomo smart+eBPF 透明代理（arm64-v8a，支持 Magisk / KernelSU / APatch）
+---
+8019
+
+{
+  "enabled": true,
+  "ok": true,
+  "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+  "persisted": false
+}
+---
+  "rolled_back": false,
+  "running": true,
+  "started": true
+}
+2026-12-18 08:24:32 core started pid=8019
+dns-guard: disabled (no config/dns-guard.conf)

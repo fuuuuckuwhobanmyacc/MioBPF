@@ -1,0 +1,19 @@
+﻿{
+  "auto_named": false,
+  "hot_reloaded": false,
+  "nodes_index": "/data/local/tmp/v104-subtest/cache/nodes-index.json",
+  "ok": true,
+  "runtime_sha256": "cb04e5469ed8ce9ac098a6d776e49d37a2d367944793025b20371905fd8d0854",
+  "subscription": {
+    "name": "https-subtest",
+    "source": "https://***",
+    "kind": "remote",
+    "enabled": true,
+    "added_at": "2026-12-18T00:06:21Z",
+    "updated_at": "2026-12-18T00:06:21Z",
+    "last_status": "ok",
+    "sha256": "5067890ab08980dca4cefe90a0c6b28694d5d3c70f875da19821cd26a37ef532",
+    "node_count": 1
+  },
+  "warnings": []
+}

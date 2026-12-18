@@ -1,0 +1,25 @@
+﻿{
+  "auto_named": true,
+  "hot_reloaded": false,
+  "nodes_index": "/data/local/tmp/v104-multi/cache/nodes-index.json",
+  "ok": true,
+  "runtime_sha256": "55fd148d77e582f88f0066e911cbdc949a36c699ee32737b1565748fc187fd54",
+  "subscription": {
+    "name": "吹雪云",
+    "source": "https://***",
+    "kind": "remote",
+    "enabled": true,
+    "added_at": "2026-12-18T00:16:16Z",
+    "updated_at": "2026-12-18T00:16:16Z",
+    "last_status": "ok",
+    "userinfo": {
+      "upload": 335515382,
+      "download": 26855284624,
+      "total": 549755813888,
+      "expire": 1799910981
+    },
+    "sha256": "c35660bacbb871ef9f69e84ebf57d7096bf4b9cb831099d2b5096e89c77a1861",
+    "node_count": 25
+  },
+  "warnings": []
+}

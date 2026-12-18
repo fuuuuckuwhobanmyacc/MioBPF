@@ -236,3 +236,17 @@ rm -f /data/adb/modules/mihomo-ebpf/disable
 - **仪表盘**：删除「当前订阅」卡后页面完整显示（服务状态/速率折线、CPU/内存、内网 IP/累计流量、出站模式、当前节点 `香港•移联01`），顶栏无刷新图标；AppViewModel 不再每 15 秒执行 `sub current`。
 - **右上角控件**：对照 NetProxy 原版清理——仪表盘无刷新；节点右上为文字按钮「测速」；订阅右上仅 `+`（单订阅不显示全部更新，多订阅列表顶部显示「更新全部」）；分应用代理与核心管理无顶栏操作；规则集列表顶部「更新全部」（>1 时）+ 每卡「更新」；运行环境底部「重新探测」；日志标签行「核心日志 / 服务日志 / 刷新」。截图归档于 `docs/screenshots/`（dashboard/nodes/subscriptions/settings/apps/rules/probe/core/logs/outbound-mode）。
 - **最终设备状态**：模块 v1.0.3、控制器 v1.0.2 覆盖安装并运行；核心 pid 28117、`reachable:true`；`PROXY default-selected = 香港•移联01`（API `now` 同为该节点）；出站模式 `rule`；`curl https://www.google.com/generate_204` 返回 204；私人 DNS off；NetProxy 停用并 `disable`。
+
+---
+
+## 10. 追加：Google Play 下载修复与 IMS/SIM 回归（2026-12-18 06:30–07:25）
+
+- **最终配置**：保留 `data-plane: cgroup`、`dns-mode: hijack`、`bypass-rule-set: [cn_ip]`；`rules.yaml` 增加 8 条 Google Play 调度/CDN 显式 PROXY 规则（`xn--ngstr-lra8j.com`、`googleapis.cn`、`gvt0-3.com`、`googleusercontent.com`、`googleapis.com`）；`dns.yaml` 增加 6 个 Play 域名的代理 DoH `nameserver-policy`，并排在 `rule-set:cn_domain` 之前；`fake-ip-filter` 不加入 `cn_domain`。
+- **Play 根因**：`liuran001/mihomo` 的 `withFakeIP` 在启用 `bypass-rule-set` 时会先解析真实 IP 并按 bypass 集合判断；若 Play 调度/CDN 域名解析到国内 GGC IP（例如 `58.63.233.67`、`113.108.239.131`），连接会在 eBPF 层绕过规则直连，而这些节点不可达。修复没有移除 bypass，而是让上述域名先经代理 DoH 解析到海外地址并由显式规则接管。
+- **Play 验证**：
+  - 更早的“清空 bypass”方案已在节点 `🇺🇸美国•移联01` 下、清缓存后完整安装 `com.facebook.aura`（2026-12-18 07:11:41），证明问题定位与修复方向有效。
+  - 恢复 `bypass-rule-set: [cn_ip]` 并应用上述规则/DNS 例外后，同一节点下完整下载并安装 `com.facebook.katana`（约 112.9 MB，07:18:24 `INSTALLED`）。核心日志中 `services.googleapis.cn`、`play-fe.googleapis.com`、`*.xn--ngstr-lra8j.com` 均命中显式规则并走 `PROXY`；`services.googleapis.cn` 解析到 `142.251.23.110` 等海外 IP，未再出现新的 `CANNOT_CONNECT`。该测试确认了最终保留 bypass 的方案可行。
+- **IMS/SIM 回归**：用户在同一最终配置下实测真实 VoLTE 通话可正常听到声音、短信可接收；测试期间 Phone1 `IN_SERVICE`，IMS network 101 connected，最新 `mIsImsRegistered='true'`（`mMccmnc=46001`）。这与“保留 cgroup + bypass 以降低 IMS/SIM 风险”的决策一致。
+- **rules update 行为**：本轮还修改了 `mihomoctl rules update`。`cn_ip.mrs` 被 `bypass-rule-set` 引用，更新后会重启核心以刷新 BPF map；`cn_domain.mrs` 等普通规则集仍热重载；更新前写 `.mrs.bak`，失败还原并尝试拉起旧核心；停服时只替换文件。该行为已由新增 Go 单测及主机集成测试覆盖；设备上的旧 `mihomoctl` 尚未替换，因此真机端尚未执行新重启路径。
+- **代码/测试结果**：`module/defaults/rules.yaml`、`module/defaults/dns.yaml`、`mihomoctl/internal/rulesx/*`、`mihomoctl/internal/cmd/*`、`tests/integration.sh` 与文档已更新。Go 单测通过；主机集成测试（同提交 Windows eBPF 核心，`PYTHONUTF8=1`）**75 PASS / 0 FAIL**。
+- **限制与后续**：上述验证基于 v1.0.3 运行配置，Play 完整下载使用固定 `🇺🇸美国•移联01`；随后设备已按用户要求把 PROXY 切回 `🇯🇵日本•移联01`，`/dns/query` 对 `services.googleapis.cn` 返回 `142.251.23.110`、`play-fe.googleapis.com` 返回 `142.251.15x.7`，尚未用日本节点重复完整 APK 下载。模块版本已升到 `v1.0.4` 并构建 `dist/MioBPF-v1.0.4.zip`（选项 B 的旧配置幂等迁移也在该版本中）；v1.0.4 尚未刷入真机，新 `rules update` 重启路径、旧配置迁移与日本节点完整 Play 下载仍待刷入后验收。详见 `README.md` 与 `docs/handover.md` 第 10 节。

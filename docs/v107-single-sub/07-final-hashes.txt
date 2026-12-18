@@ -1,0 +1,7 @@
+﻿65ad979a56165ce4b6bfe42806362bdfaf0d115e7c388046dde9060818e0f441  /data/adb/mihomo-ebpf/config/proxy-groups.yaml
+3570ea1b823d07cbbf8daef95ee5c132194e5d1639b2c4aa2f5cf06912d3980a  /data/adb/mihomo-ebpf/subscriptions/meta.json
+b470b84cf0cd3189e10615bffea7d5cbd9f61134ba1c2cfd513ddd45b776a5f6  /data/adb/mihomo-ebpf/config/autostart.conf
+---
+1.2M	/data/local/tmp/v107-pretest/pre-20261218-090855.tar.gz
+total 1324
+-rw------- 1 root root 1352646 2026-12-18 09:08 pre-20261218-090855.tar.gz

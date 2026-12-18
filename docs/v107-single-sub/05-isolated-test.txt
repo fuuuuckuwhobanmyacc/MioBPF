@@ -1,0 +1,248 @@
+﻿=== init isolated root
+{
+  "data_dir": "/data/local/tmp/v107test/data",
+  "initialized": [
+    "config/app-policy.conf",
+    "config/base.yaml",
+    "config/dns.yaml",
+    "config/inbound.yaml",
+    "config/proxy-groups.yaml",
+    "config/rules.yaml",
+    "rules/cn_domain.mrs",
+    "rules/cn_ip.mrs"
+  ],
+  "module_dir": "/data/adb/modules/mihomo-ebpf",
+  "ok": true,
+  "play_migration": {},
+  "preserved": [],
+  "runtime_dir": "/data/local/tmp/v107test/runtime",
+  "secret_generated": true
+}
+=== add sub_a (first subscription => enabled)
+{
+  "auto_named": false,
+  "hot_reloaded": false,
+  "nodes_index": "/data/local/tmp/v107test/data/cache/nodes-index.json",
+  "ok": true,
+  "runtime_sha256": "0672d073f00479c01625150c491016173a57afcf2c6544fca7da1113ed828654",
+  "subscription": {
+    "name": "sub_a",
+    "source": "/data/local/tmp/v107test/sub_a.yaml",
+    "kind": "local",
+    "enabled": true,
+    "added_at": "2026-12-18T01:11:20Z",
+    "updated_at": "2026-12-18T01:11:20Z",
+    "last_status": "ok",
+    "sha256": "c6d7c33d11351822db16a8366fbc7f4f1860881c4d9467ab3f2411b41f9a0798",
+    "node_count": 1
+  },
+  "warnings": []
+}
+=== add sub_b (later subscription => disabled)
+{
+  "auto_named": false,
+  "hot_reloaded": false,
+  "nodes_index": "/data/local/tmp/v107test/data/cache/nodes-index.json",
+  "ok": true,
+  "runtime_sha256": "0672d073f00479c01625150c491016173a57afcf2c6544fca7da1113ed828654",
+  "subscription": {
+    "name": "sub_b",
+    "source": "/data/local/tmp/v107test/sub_b.yaml",
+    "kind": "local",
+    "enabled": false,
+    "added_at": "2026-12-18T01:11:20Z",
+    "updated_at": "2026-12-18T01:11:20Z",
+    "last_status": "ok",
+    "sha256": "636aa412d66b581913025498ef93e90d659e4b74760bfd4f6e84deca9b4e5c75",
+    "node_count": 1
+  },
+  "warnings": []
+}
+=== sub list after adds
+{
+  "count": 2,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "sub_a",
+      "source": "/data/local/tmp/v107test/sub_a.yaml",
+      "kind": "local",
+      "enabled": true,
+      "added_at": "2026-12-18T01:11:20Z",
+      "updated_at": "2026-12-18T01:11:20Z",
+      "last_status": "ok",
+      "sha256": "c6d7c33d11351822db16a8366fbc7f4f1860881c4d9467ab3f2411b41f9a0798",
+      "node_count": 1
+    },
+    {
+      "name": "sub_b",
+      "source": "/data/local/tmp/v107test/sub_b.yaml",
+      "kind": "local",
+      "enabled": false,
+      "added_at": "2026-12-18T01:11:20Z",
+      "updated_at": "2026-12-18T01:11:20Z",
+      "last_status": "ok",
+      "sha256": "636aa412d66b581913025498ef93e90d659e4b74760bfd4f6e84deca9b4e5c75",
+      "node_count": 1
+    }
+  ]
+}
+=== use sub_b
+{
+  "enabled": true,
+  "hot_reloaded": false,
+  "name": "sub_b",
+  "ok": true,
+  "restarted": false,
+  "warnings": []
+}
+=== sub list after use
+{
+  "count": 2,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "sub_a",
+      "source": "/data/local/tmp/v107test/sub_a.yaml",
+      "kind": "local",
+      "enabled": false,
+      "added_at": "2026-12-18T01:11:20Z",
+      "updated_at": "2026-12-18T01:11:20Z",
+      "last_status": "ok",
+      "sha256": "c6d7c33d11351822db16a8366fbc7f4f1860881c4d9467ab3f2411b41f9a0798",
+      "node_count": 1
+    },
+    {
+      "name": "sub_b",
+      "source": "/data/local/tmp/v107test/sub_b.yaml",
+      "kind": "local",
+      "enabled": true,
+      "added_at": "2026-12-18T01:11:20Z",
+      "updated_at": "2026-12-18T01:11:20Z",
+      "last_status": "ok",
+      "sha256": "636aa412d66b581913025498ef93e90d659e4b74760bfd4f6e84deca9b4e5c75",
+      "node_count": 1
+    }
+  ]
+}
+=== remove sub_b (sub_a is the sole remaining subscription and must auto-enable)
+{
+  "hot_reloaded": false,
+  "ok": true,
+  "removed": "sub_b",
+  "warnings": []
+}
+=== sub list after remove
+{
+  "count": 1,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "sub_a",
+      "source": "/data/local/tmp/v107test/sub_a.yaml",
+      "kind": "local",
+      "enabled": true,
+      "added_at": "2026-12-18T01:11:20Z",
+      "updated_at": "2026-12-18T01:11:20Z",
+      "last_status": "ok",
+      "sha256": "c6d7c33d11351822db16a8366fbc7f4f1860881c4d9467ab3f2411b41f9a0798",
+      "node_count": 1
+    }
+  ]
+}
+=== add sub_b/sub_c, use sub_b, then remove sub_b (two remain => no auto selection)
+=== sub list after removing active with two remaining
+{
+  "count": 2,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "sub_a",
+      "source": "/data/local/tmp/v107test/sub_a.yaml",
+      "kind": "local",
+      "enabled": false,
+      "added_at": "2026-12-18T01:11:20Z",
+      "updated_at": "2026-12-18T01:11:20Z",
+      "last_status": "ok",
+      "sha256": "c6d7c33d11351822db16a8366fbc7f4f1860881c4d9467ab3f2411b41f9a0798",
+      "node_count": 1
+    },
+    {
+      "name": "sub_c",
+      "source": "/data/local/tmp/v107test/sub_c.yaml",
+      "kind": "local",
+      "enabled": false,
+      "added_at": "2026-12-18T01:11:21Z",
+      "updated_at": "2026-12-18T01:11:21Z",
+      "last_status": "ok",
+      "sha256": "bbc473b8a85bb84c1f438164aa4438f5bf5b82a6c5c79bab4365c92098334803",
+      "node_count": 1
+    }
+  ]
+}
+=== merge with zero enabled (must validate)
+{
+  "app_policy": {
+    "mode": "blacklist",
+    "entries": [
+      {
+        "line": 14,
+        "user_id": 0,
+        "package": "com.android.phone",
+        "mode": "bypass",
+        "uids": [
+          1001
+        ],
+        "resolved": true
+      },
+      {
+        "line": 15,
+        "user_id": 0,
+        "package": "com.android.providers.telephony",
+        "mode": "bypass",
+        "uids": [
+          1001
+        ],
+        "resolved": true
+      }
+    ],
+    "include_uid": null,
+    "exclude_uid": [
+      1001
+    ],
+    "applied": true
+  },
+  "core_version": "Mihomo Meta alpha-smart-319c9cd-ebpf android arm64 with go1.26.12 Thu Dec 17 08:05:44 UTC 2026",
+  "fragments": [
+    "base.yaml",
+    "inbound.yaml",
+    "dns.yaml",
+    "proxy-groups.yaml",
+    "rules.yaml"
+  ],
+  "nodes_index": {
+    "groups": 2,
+    "nodes": 2,
+    "path": "/data/local/tmp/v107test/data/cache/nodes-index.json"
+  },
+  "ok": true,
+  "runtime_config": "/data/local/tmp/v107test/data/runtime/config.yaml",
+  "runtime_sha256": "f16184bf3297508d17c42743527215ac1058e40b2eba2a87c3ebeef0ba48e30a",
+  "shared": {
+    "enabled": false,
+    "state": "disabled",
+    "declared": [],
+    "detected": [],
+    "effective": []
+  },
+  "validated": true,
+  "warnings": []
+}
+=== sub disable is gone
+{
+  "error": {
+    "code": "usage",
+    "message": "unknown sub subcommand \"disable\""
+  },
+  "ok": false
+}

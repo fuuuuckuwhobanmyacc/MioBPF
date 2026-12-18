@@ -1,0 +1,10 @@
+﻿{
+  "already_running": false,
+  "core_version": "alpha-smart-319c9cd-ebpf",
+  "log_file": "/data/adb/mihomo-ebpf/data/logs/mihomo.log",
+  "ok": true,
+  "pid": 11821,
+  "rolled_back": false,
+  "running": true,
+  "started": true
+}

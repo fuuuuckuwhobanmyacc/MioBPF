@@ -1,0 +1,9 @@
+﻿== services.googleapis.cn
+{"AD":false,"Answer":[{"TTL":49,"data":"142.251.23.110","name":"services.googleapis.cn.","type":1}],"CD":false,"Question":[{"Name":"services.googleapis.cn.","Qtype":1,"Qclass":1}],"RA":true,"RD":true,"Status":0,"TC":false}
+
+== play-fe.googleapis.com
+{"AD":false,"Answer":[{"TTL":213,"data":"142.251.155.7","name":"play-fe.googleapis.com.","type":1},{"TTL":213,"data":"142.251.154.7","name":"play-fe.googleapis.com.","type":1},{"TTL":213,"data":"142.251.150.7","name":"play-fe.googleapis.com.","type":1},{"TTL":213,"data":"142.251.151.7","name":"play-fe.googleapis.com.","type":1},{"TTL":213,"data":"142.251.152.7","name":"play-fe.googleapis.com.","type":1},{"TTL":213,"data":"142.251.156.7","name":"play-fe.googleapis.com.","type":1},{"TTL":213,"data":"142.251.153.7","name":"play-fe.googleapis.com.","type":1},{"TTL":213,"data":"142.251.157.7","name":"play-fe.googleapis.com.","type":1}],"CD":false,"Question":[{"Name":"play-fe.googleapis.com.","Qtype":1,"Qclass":1}],"RA":true,"RD":true,"Status":0,"TC":false}
+
+== xn--ngstr-lra8j.com
+{"AD":false,"Authority":[{"TTL":60,"data":"ns1.google.com. dns-admin.google.com. 1046140839 900 900 1800 60","name":"xn--ngstr-lra8j.com.","type":6}],"CD":false,"Question":[{"Name":"xn--ngstr-lra8j.com.","Qtype":1,"Qclass":1}],"RA":true,"RD":true,"Status":0,"TC":false}
+

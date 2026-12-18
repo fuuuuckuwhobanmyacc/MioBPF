@@ -1,0 +1,57 @@
+# DNS —— 防泄露 + IPv4/IPv6 节点混用 + 防循环（原生 mihomo dns 段）
+# 系统前置提示：Android「私人 DNS / Private DNS」必须设为“关闭”（不要选“自动”），
+# 否则 DoT 853 会绕过 eBPF 的 53 端口劫持。
+dns:
+  enable: true
+  # 关键：域名交给远端节点解析，规避手机端 AAAA 撞上 IPv4-only 节点导致断网
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter-mode: blacklist
+  # 关键：不主动返回普通 AAAA 应答；远端 IPv6/双栈节点仍可走自身 IPv6 出口访问目标。
+  # 第一段（手机->节点入口）由 base.yaml 的 ipv6: true 保持 IPv6 入口可用。
+  ipv6: false
+  # 必填：用于引导解析 DoH 域名
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  # 经代理组解析的海外 DoH，防止海外域名泄露给运营商 DNS
+  nameserver:
+    - https://dns.google/dns-query#PROXY
+    - https://cloudflare-dns.com/dns-query#PROXY
+  # 必填：节点域名独立直连解析，防止死循环
+  proxy-server-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  # 国内域名走国内 DoH 拿真实 IP（配合 rules 中 RULE-SET,cn_domain,DIRECT）
+  nameserver-policy:
+    rule-set:cn_domain:
+      - https://dns.alidns.com/dns-query
+      - https://doh.pub/dns-query
+  # 保留本地/局域网/时间同步/网络探测等必须真实解析的域名
+  fake-ip-filter:
+    - "*.lan"
+    - "*.local"
+    - "*.localdomain"
+    - "*.home.arpa"
+    - "*.arpa"
+    - "localhost.ptlogin2.qq.com"
+    - "localhost.sec.qq.com"
+    - "+.msftconnecttest.com"
+    - "+.msftncsi.com"
+    - "+.captive.apple.com"
+    - "captive.apple.com"
+    - "connectivitycheck.gstatic.com"
+    - "connectivitycheck.android.com"
+    - "time.*.com"
+    - "time.*.apple.com"
+    - "time-ios.apple.com"
+    - "ntp.*.com"
+    - "+.ntp.org"
+    - "*.pool.ntp.org"
+    - "*.ntp.org.cn"
+    - "*.time.edu.cn"
+    - "+.stun.*.*"
+    - "+.stun.*.*.*"
+    - "stun.*.*"
+    - "stun.*.*.*"
+    - "+.market.xiaomi.com"

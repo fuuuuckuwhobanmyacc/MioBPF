@@ -1,0 +1,18 @@
+﻿/data/adb/mihomo-ebpf/config:
+total 24
+-rw------- 1 root root  986 2026-12-18 03:48 app-policy.conf
+-rw------- 1 root root 1025 2026-12-18 05:05 base.yaml
+-rw-r--r-- 1 root root 2981 2026-12-18 07:17 dns.yaml
+-rw------- 1 root root 1680 2026-12-18 07:17 inbound.yaml
+-rw------- 1 root root 1975 2026-12-18 07:12 proxy-groups.yaml
+-rw-r--r-- 1 root root 2141 2026-12-18 07:07 rules.yaml
+
+/data/adb/mihomo-ebpf/rules:
+total 552
+-rw------- 1 root root 532882 2026-12-18 03:47 cn_domain.mrs
+-rw------- 1 root root  24712 2026-12-18 03:51 cn_ip.mrs
+
+/data/adb/mihomo-ebpf/subscriptions:
+total 7
+-rw------- 1 root root  729 2026-12-18 07:50 meta.json
+drwxr-xr-x 2 root root 3452 2026-12-18 04:38 providers

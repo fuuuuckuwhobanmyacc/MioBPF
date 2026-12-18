@@ -1,0 +1,2 @@
+﻿fa4ff042e17972e2a3002bfa9ac77a827cb924ead7f89248e9746ed97dd67c02  D:\workspace\2026-12-18-03-10-36\dist\MioBPF-v1.0.5.zip
+a1f142e5c97f497c6950bafb1d787f872ca48b16685e260a706d1087db6aa0ec  D:\workspace\2026-12-18-03-10-36\dist\MioBPF-Controller-v1.0.3.apk

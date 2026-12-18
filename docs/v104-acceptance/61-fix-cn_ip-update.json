@@ -1,0 +1,10 @@
+﻿{
+  "ok": true,
+  "result": {
+    "name": "cn_ip",
+    "ok": true,
+    "sha256": "aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7",
+    "bytes": 24712,
+    "restarted": true
+  }
+}

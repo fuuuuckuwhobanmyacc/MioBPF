@@ -1,6 +1,6 @@
 id=mihomo-ebpf
 name=MioBPF
-version=v1.0.3
-versionCode=20261218
+version=v1.0.8
+versionCode=20261220
 author=mihomo-ebpf
 description=MioBPF — liuran001/mihomo smart+eBPF 透明代理（arm64-v8a，支持 Magisk / KernelSU / APatch）

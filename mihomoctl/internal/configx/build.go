@@ -22,6 +22,7 @@ import (
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/redact"
 	"mihomoctl/internal/store"
+	"mihomoctl/internal/submeta"
 )
 
 var FragmentOrder = []string{"base.yaml", "inbound.yaml", "dns.yaml", "proxy-groups.yaml", "rules.yaml", "custom.yaml"}
@@ -158,6 +159,33 @@ func ValidateConfig(coreBin, dataDir, configPath string) (string, error) {
 	return detail, errs.New(errs.CodeValidate, "mihomo -t did not report success:\n%s", detail)
 }
 
+// filterDisabledSubscriptionProviders removes proxy-providers entries belonging
+// to subscriptions that are disabled in subscriptions/meta.json. Providers not
+// managed by meta.json (for example hand-written custom providers) are kept.
+func filterDisabledSubscriptionProviders(merged map[string]any, p paths.Paths) error {
+	state, present, err := submeta.Load(p)
+	if err != nil {
+		return errs.Wrap(errs.CodeInternal, err, "read subscriptions/meta.json")
+	}
+	if !present {
+		return nil
+	}
+	raw, ok := merged["proxy-providers"]
+	if !ok {
+		return nil
+	}
+	providers, ok := raw.(map[string]any)
+	if !ok {
+		return nil // let mihomo -t report the malformed section
+	}
+	for name, sub := range state.Subscriptions {
+		if !sub.Enabled {
+			delete(providers, name)
+		}
+	}
+	return nil
+}
+
 // Build merges fragments, applies policy overlays, and validates with mihomo -t.
 func Build(p paths.Paths) (*BuildResult, error) {
 	return build(p, true)
@@ -177,6 +205,9 @@ func build(p paths.Paths, validate bool) (*BuildResult, error) {
 	}
 	merged, present, err := LoadFragments(p)
 	if err != nil {
+		return nil, err
+	}
+	if err := filterDisabledSubscriptionProviders(merged, p); err != nil {
 		return nil, err
 	}
 	res := &BuildResult{

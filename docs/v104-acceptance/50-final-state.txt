@@ -1,0 +1,71 @@
+﻿id=mihomo-ebpf
+name=MioBPF
+version=v1.0.4
+versionCode=20261218
+author=mihomo-ebpf
+description=MioBPF — liuran001/mihomo smart+eBPF 透明代理（arm64-v8a，支持 Magisk / KernelSU / APatch）
+---
+18057
+
+be92a167a4a60367dac0b16487dabc66ba2727e76b3b2349689beccec9c1671b  /data/adb/mihomo-ebpf/config/base.yaml
+a96df4590420cd1d643aabcd5949d63986aa8774f6273760c36ce068a8a511b5  /data/adb/mihomo-ebpf/config/dns.yaml
+28f62dc831e13e6efda9d3398bc98217d095ba0429a065aaf37aa0e2b1a74da5  /data/adb/mihomo-ebpf/config/inbound.yaml
+d31dbaeafeae4ec24603eec9d24f7441e6692eff6c2c812a9dbb02b923422c4c  /data/adb/mihomo-ebpf/config/proxy-groups.yaml
+c770598ec56dfe789acb89a152576215ad1c652db146ed135cc962e3c73f3db5  /data/adb/mihomo-ebpf/config/rules.yaml
+---
+{
+  "configured": {
+    "controller": "127.0.0.1:9090",
+    "ebpf_mode": "local",
+    "fragments_changed_since_merge": false,
+    "runtime_modified_at": "2026-12-17T23:17:24Z",
+    "runtime_present": true,
+    "runtime_sha256": "11b8dd4d3d8b4b939b79072eee9c47b7f613398c115267903e5eed7ff220c974",
+    "unmerged_fragments": []
+  },
+  "effective": {
+    "controller_version": "alpha-smart-319c9cd-ebpf",
+    "ebpf": {
+      "inbounds": [
+        {
+          "id": 1,
+          "local_data_plane": "cgroup",
+          "maintenance": [
+            {
+              "capacity": 8192,
+              "complete": true,
+              "entries": 0,
+              "failures": 0,
+              "name": "sb_cg_rec_value",
+              "passes": 2,
+              "removed": 0,
+              "retired": 0,
+              "scanned": 0,
+              "updated_at": "2026-12-18T07:58:04.032912443+08:00",
+              "usage_known": true
+            }
+          ],
+          "mode": "local",
+          "self_bypass": "userspace_socket_cookie",
+          "shared_data_plane": "packet_rewrite"
+        }
+      ]
+    },
+    "effective_state": {
+      "last_error": "",
+      "pid": 18057,
+      "running": true,
+      "started_at": "2026-12-17T23:57:04Z",
+      "stopped_by_user": false
+    },
+    "pid": 18057,
+    "reachable": true,
+    "running": true
+  },
+  "ok": true,
+  "shared": {
+    "enabled": false,
+    "mode": "local",
+    "state": "disabled"
+  }
+}

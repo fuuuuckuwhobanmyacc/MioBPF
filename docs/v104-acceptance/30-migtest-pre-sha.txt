@@ -1,0 +1,4 @@
+﻿297c447151e4464b38a818a4cc7bf0a638b80aba4049f7730a0bd47442bdceab  /data/local/tmp/v104-migtest/config/app-policy.conf
+be92a167a4a60367dac0b16487dabc66ba2727e76b3b2349689beccec9c1671b  /data/local/tmp/v104-migtest/config/base.yaml
+28f62dc831e13e6efda9d3398bc98217d095ba0429a065aaf37aa0e2b1a74da5  /data/local/tmp/v104-migtest/config/inbound.yaml
+d31dbaeafeae4ec24603eec9d24f7441e6692eff6c2c812a9dbb02b923422c4c  /data/local/tmp/v104-migtest/config/proxy-groups.yaml

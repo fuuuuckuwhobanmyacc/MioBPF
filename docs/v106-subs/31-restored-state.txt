@@ -1,0 +1,88 @@
+﻿== runtime providers
+runtime_provider_免流云机场=yes
+runtime_provider_吹雪云=yes
+runtime_provider_水牛云=yes
+== source use/default
+11:    # use: [<订阅名>]   # 由 `mihomoctl sub add` 自动追加，使订阅节点可直接手动预选
+15:    default-selected: TW-台湾 02
+16:    use:
+33:    # use: [<订阅名>]   # 由 `mihomoctl sub add` 自动追加
+37:    use:
+== source provider paths
+/data/adb/mihomo-ebpf/subscriptions/providers/免流云机场.yaml
+/data/adb/mihomo-ebpf/subscriptions/providers/吹雪云.yaml
+/data/adb/mihomo-ebpf/subscriptions/providers/水牛云.yaml
+== meta enabled
+      "name": "免流云机场",
+      "enabled": true,
+      "name": "吹雪云",
+      "enabled": true,
+      "name": "水牛云",
+      "enabled": true,
+---
+{
+  "count": 3,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "免流云机场",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:12:01Z",
+      "updated_at": "2026-12-18T00:12:01Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 7275563016,
+        "download": 1642701248427,
+        "total": 10995116277760,
+        "expire": 1839734418
+      },
+      "sha256": "f4d8ebc3356b0f9c224ce2ca9750d6d8d0c910dda0d7702597329ec59b55c0f5",
+      "node_count": 40
+    },
+    {
+      "name": "吹雪云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:15:27Z",
+      "updated_at": "2026-12-18T00:15:27Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 335501758,
+        "download": 26855241421,
+        "total": 549755813888,
+        "expire": 1799910981
+      },
+      "sha256": "c35660bacbb871ef9f69e84ebf57d7096bf4b9cb831099d2b5096e89c77a1861",
+      "node_count": 25
+    },
+    {
+      "name": "水牛云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:15:59Z",
+      "updated_at": "2026-12-18T00:15:59Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 3246490335,
+        "download": 426204298662,
+        "total": 5368709120000,
+        "expire": 0
+      },
+      "sha256": "067a6e25d924cb654acda2d4c296a1f1c4484105741d909c7c1ea4604188b03f",
+      "node_count": 51
+    }
+  ]
+}
+---
+{
+  "enabled": false,
+  "ok": true,
+  "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+  "persisted": true
+}
+---
+

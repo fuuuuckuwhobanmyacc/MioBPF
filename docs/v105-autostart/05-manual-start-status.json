@@ -1,0 +1,47 @@
+﻿{
+  "configured": {
+    "autostart": {
+      "enabled": false,
+      "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+      "persisted": true
+    },
+    "controller": "127.0.0.1:9090",
+    "ebpf_mode": "local",
+    "fragments_changed_since_merge": false,
+    "runtime_modified_at": "2026-12-18T00:18:07Z",
+    "runtime_present": true,
+    "runtime_sha256": "cb580e00a2d4e17e9eebf62b5261969b8a58e332c85373d9ce43df2e490bf0f3",
+    "unmerged_fragments": []
+  },
+  "effective": {
+    "controller_version": "alpha-smart-319c9cd-ebpf",
+    "ebpf": {
+      "inbounds": [
+        {
+          "id": 1,
+          "local_data_plane": "cgroup",
+          "maintenance": null,
+          "mode": "local",
+          "self_bypass": "userspace_socket_cookie",
+          "shared_data_plane": "packet_rewrite"
+        }
+      ]
+    },
+    "effective_state": {
+      "last_error": "",
+      "pid": 11821,
+      "running": true,
+      "started_at": "2026-12-18T00:32:50Z",
+      "stopped_by_user": false
+    },
+    "pid": 11821,
+    "reachable": true,
+    "running": true
+  },
+  "ok": true,
+  "shared": {
+    "enabled": false,
+    "mode": "local",
+    "state": "disabled"
+  }
+}

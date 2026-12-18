@@ -1,0 +1,62 @@
+﻿071fa92c430c5c5911055486df45455a6783758c6e85ef3c49c82700dc9aba55  /data/adb/mihomo-ebpf/subscriptions/meta.json
+090c29000826931a2d4160d6d4fd952e842e0409c8294aa7fc4656ea94cbd514  /data/adb/mihomo-ebpf/config/proxy-groups.yaml
+717c8f09399b6711e09e0c74ef43149aa4ac02cb3d17a1115f4e4ca34954f299  /data/adb/mihomo-ebpf/runtime/config.yaml
+18251
+
+{
+  "count": 3,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "免流云机场",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": false,
+      "added_at": "2026-12-18T00:12:01Z",
+      "updated_at": "2026-12-18T00:12:01Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 7275563016,
+        "download": 1642701248427,
+        "total": 10995116277760,
+        "expire": 1839734418
+      },
+      "sha256": "f4d8ebc3356b0f9c224ce2ca9750d6d8d0c910dda0d7702597329ec59b55c0f5",
+      "node_count": 40
+    },
+    {
+      "name": "吹雪云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:15:27Z",
+      "updated_at": "2026-12-18T00:15:27Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 335501758,
+        "download": 26855241421,
+        "total": 549755813888,
+        "expire": 1799910981
+      },
+      "sha256": "c35660bacbb871ef9f69e84ebf57d7096bf4b9cb831099d2b5096e89c77a1861",
+      "node_count": 25
+    },
+    {
+      "name": "水牛云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": false,
+      "added_at": "2026-12-18T00:15:59Z",
+      "updated_at": "2026-12-18T00:15:59Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 3246490335,
+        "download": 426204298662,
+        "total": 5368709120000,
+        "expire": 0
+      },
+      "sha256": "067a6e25d924cb654acda2d4c296a1f1c4484105741d909c7c1ea4604188b03f",
+      "node_count": 51
+    }
+  ]
+}

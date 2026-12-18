@@ -1,0 +1,100 @@
+﻿Fri Dec 18 08:06:45 CST 2026
+id=mihomo-ebpf
+name=MioBPF
+version=v1.0.4
+versionCode=20261218
+author=mihomo-ebpf
+description=MioBPF — liuran001/mihomo smart+eBPF 透明代理（arm64-v8a，支持 Magisk / KernelSU / APatch）
+---
+11003
+
+be92a167a4a60367dac0b16487dabc66ba2727e76b3b2349689beccec9c1671b  /data/adb/mihomo-ebpf/config/base.yaml
+a96df4590420cd1d643aabcd5949d63986aa8774f6273760c36ce068a8a511b5  /data/adb/mihomo-ebpf/config/dns.yaml
+28f62dc831e13e6efda9d3398bc98217d095ba0429a065aaf37aa0e2b1a74da5  /data/adb/mihomo-ebpf/config/inbound.yaml
+d31dbaeafeae4ec24603eec9d24f7441e6692eff6c2c812a9dbb02b923422c4c  /data/adb/mihomo-ebpf/config/proxy-groups.yaml
+c770598ec56dfe789acb89a152576215ad1c652db146ed135cc962e3c73f3db5  /data/adb/mihomo-ebpf/config/rules.yaml
+---
+{
+  "configured": {
+    "controller": "127.0.0.1:9090",
+    "ebpf_mode": "local",
+    "fragments_changed_since_merge": false,
+    "runtime_modified_at": "2026-12-17T23:17:24Z",
+    "runtime_present": true,
+    "runtime_sha256": "11b8dd4d3d8b4b939b79072eee9c47b7f613398c115267903e5eed7ff220c974",
+    "unmerged_fragments": []
+  },
+  "effective": {
+    "controller_version": "alpha-smart-319c9cd-ebpf",
+    "ebpf": {
+      "inbounds": [
+        {
+          "id": 1,
+          "local_data_plane": "cgroup",
+          "maintenance": [
+            {
+              "capacity": 8192,
+              "complete": true,
+              "entries": 0,
+              "failures": 0,
+              "name": "sb_cg_rec_value",
+              "passes": 2,
+              "removed": 0,
+              "retired": 0,
+              "scanned": 0,
+              "updated_at": "2026-12-18T08:06:37.826592628+08:00",
+              "usage_known": true
+            }
+          ],
+          "mode": "local",
+          "self_bypass": "userspace_socket_cookie",
+          "shared_data_plane": "packet_rewrite"
+        }
+      ]
+    },
+    "effective_state": {
+      "last_error": "",
+      "pid": 11003,
+      "running": true,
+      "started_at": "2026-12-18T00:05:37Z",
+      "stopped_by_user": false
+    },
+    "pid": 11003,
+    "reachable": true,
+    "running": true
+  },
+  "ok": true,
+  "shared": {
+    "enabled": false,
+    "mode": "local",
+    "state": "disabled"
+  }
+}
+---
+{
+  "count": 1,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "吹雪云",
+      "profile_title": "吹雪云",
+      "source": "http://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-17T20:38:13Z",
+      "updated_at": "2026-12-17T20:38:13Z",
+      "last_status": "error",
+      "last_error": "download subscription: Get \"http://***\": dial tcp 127.0.0.1:18080: connect: connection refused",
+      "userinfo": {
+        "upload": 2000000000,
+        "download": 20000000000,
+        "total": 50000000000,
+        "expire": 1799910981
+      },
+      "sha256": "df5158cc145365e6a33b620b303db4f509da5861473fa1fade660dff846842b7",
+      "node_count": 25
+    }
+  ]
+}
+---
+percent=000

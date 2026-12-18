@@ -1,0 +1,12 @@
+﻿Fri Dec 18 07:54:29 CST 2026
+id=mihomo-ebpf
+name=MioBPF
+version=v1.0.3
+versionCode=20261218
+author=mihomo-ebpf
+description=MioBPF — liuran001/mihomo smart+eBPF 透明代理（arm64-v8a，支持 Magisk / KernelSU / APatch）
+
+30307
+
+-rwxr-xr-x 1 root root 7274656 2026-12-18 05:19 /data/adb/modules/mihomo-ebpf/bin/mihomoctl
+-rwxr-xr-x 1 root root 70166808 2026-12-18 05:19 /data/adb/modules/mihomo-ebpf/bin/mihomo

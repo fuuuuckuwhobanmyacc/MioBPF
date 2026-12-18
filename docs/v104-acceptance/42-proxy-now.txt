@@ -1,0 +1,2 @@
+﻿{"alive":true,"dialer-proxy":"","emptyFallback":"COMPATIBLE","extra":{},"hidden":false,"history":[],"icon":"","interface":"","mptcp":false,"name":"PROXY","now":"🇯🇵日本•移联01","provider-name":"","routing-mark":0,"smux":false,"testUrl":"","tfo":false,"type":"Selector","udp":true,"uot":false,"xudp":false}
+

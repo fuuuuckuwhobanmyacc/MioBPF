@@ -81,6 +81,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var lastTrafficAt: Long = 0
     private var lastModeAt: Long = 0
     private var lastLanAt: Long = 0
+    private var soleSubscriptionFixRunning = false
 
     private fun update(block: (UiState) -> UiState) {
         _state.value = block(_state.value)
@@ -263,6 +264,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setAutostart(enabled: Boolean) {
+        if (_state.value.busy) return
+        viewModelScope.launch {
+            update { it.copy(busy = true) }
+            try {
+                repo.setAutostart(enabled)
+                update { it.copy(busy = false, status = it.status.copy(autostart = enabled)) }
+                notify(if (enabled) "已开启开机自启动" else "已关闭开机自启动，重启后不会自动启动服务")
+                runCatching { doRefresh(true) }
+            } catch (e: Exception) {
+                update { it.copy(busy = false) }
+                notify(e.message ?: "设置开机自启动失败")
+            }
+        }
+    }
+
     // ---- nodes ----
 
     fun loadNodes(onDone: (() -> Unit)? = null) {
@@ -368,9 +385,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val subs = repo.subList()
                 update { it.copy(subs = subs) }
+                if (subs.size == 1 && !subs[0].enabled) {
+                    repairSoleSubscription(subs[0].name, silent)
+                }
             } catch (e: Exception) {
                 if (!silent) notify(e.message ?: "读取订阅失败")
             }
+        }
+    }
+
+    private suspend fun repairSoleSubscription(name: String, silent: Boolean) {
+        if (soleSubscriptionFixRunning) return
+        soleSubscriptionFixRunning = true
+        try {
+            repo.subUse(name)
+            val fixed = repo.subList()
+            update { it.copy(subs = fixed) }
+            runCatching { doRefresh(true) }
+            loadNodes()
+            if (!silent) notify("已自动启用唯一订阅：$name")
+        } catch (e: Exception) {
+            if (!silent) notify(e.message ?: "自动启用唯一订阅失败")
+        } finally {
+            soleSubscriptionFixRunning = false
         }
     }
 
@@ -380,11 +417,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             update { it.copy(busy = true) }
             try {
                 val res = repo.subAdd(name, url, interval, ua)
-                val subName = res.optJSONObject("subscription")?.optString("name") ?: name
+                val added = res.optJSONObject("subscription")
+                val subName = added?.optString("name") ?: name
+                val addedEnabled = added?.optBoolean("enabled", true) ?: true
                 update { it.copy(busy = false) }
-                notify("已添加订阅：$subName")
+                notify(if (addedEnabled) "已添加订阅：$subName" else "已添加订阅：$subName（未启用，点击启用后切换）")
                 runCatching { doRefresh(true) }
                 loadSubscriptions(true)
+                loadNodes()
                 onDone()
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
@@ -411,19 +451,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setSubscriptionEnabled(name: String, enable: Boolean) {
+    fun useSubscription(name: String) {
         if (_state.value.busy) return
         viewModelScope.launch {
             update { it.copy(busy = true) }
             try {
-                repo.subSetEnabled(name, enable)
+                repo.subUse(name)
                 update { it.copy(busy = false) }
-                notify(if (enable) "已启用订阅 $name" else "已停用订阅 $name")
+                notify("已切换到订阅 $name")
                 runCatching { doRefresh(true) }
                 loadSubscriptions(true)
+                loadNodes()
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
-                notify(e.message ?: "操作失败")
+                notify(e.message ?: "切换订阅失败")
             }
         }
     }

@@ -23,7 +23,27 @@ dns:
     - 223.5.5.5
     - 119.29.29.29
   # 国内域名走国内 DoH 拿真实 IP（配合 rules 中 RULE-SET,cn_domain,DIRECT）
+  # Play Store 调度与 CDN 域名必须排在 rule-set:cn_domain 之前，强制走经代理的
+  # 海外 DoH；否则启用 bypass-rule-set 时可能解析出国内不可达 GGC IP。
   nameserver-policy:
+    "+.xn--ngstr-lra8j.com":
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
+    "+.googleapis.cn":
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
+    "+.googleapis.com":
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
+    "+.gvt1.com":
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
+    "+.gvt2.com":
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
+    "+.gvt3.com":
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
     rule-set:cn_domain:
       - https://dns.alidns.com/dns-query
       - https://doh.pub/dns-query

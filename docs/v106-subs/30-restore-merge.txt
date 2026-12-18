@@ -1,0 +1,60 @@
+﻿2e03c111405fd54372b78c3a0251f363d3c33368c80b504e31d0773905816e27  /data/adb/mihomo-ebpf/config/proxy-groups.yaml
+3f04704d332be6f921a1c471582f9440a82c90017f32150ecc4b306887d42bd3  /data/adb/mihomo-ebpf/subscriptions/meta.json
+---
+{
+  "app_policy": {
+    "mode": "blacklist",
+    "entries": [
+      {
+        "line": 14,
+        "user_id": 0,
+        "package": "com.android.phone",
+        "mode": "bypass",
+        "uids": [
+          1001
+        ],
+        "resolved": true
+      },
+      {
+        "line": 15,
+        "user_id": 0,
+        "package": "com.android.providers.telephony",
+        "mode": "bypass",
+        "uids": [
+          1001
+        ],
+        "resolved": true
+      }
+    ],
+    "include_uid": null,
+    "exclude_uid": [
+      1001
+    ],
+    "applied": true
+  },
+  "core_version": "Mihomo Meta alpha-smart-319c9cd-ebpf android arm64 with go1.26.12 Thu Dec 17 08:05:44 UTC 2026",
+  "fragments": [
+    "base.yaml",
+    "inbound.yaml",
+    "dns.yaml",
+    "proxy-groups.yaml",
+    "rules.yaml"
+  ],
+  "nodes_index": {
+    "groups": 2,
+    "nodes": 116,
+    "path": "/data/adb/mihomo-ebpf/cache/nodes-index.json"
+  },
+  "ok": true,
+  "runtime_config": "/data/adb/mihomo-ebpf/runtime/config.yaml",
+  "runtime_sha256": "cb580e00a2d4e17e9eebf62b5261969b8a58e332c85373d9ce43df2e490bf0f3",
+  "shared": {
+    "enabled": false,
+    "state": "disabled",
+    "declared": [],
+    "detected": [],
+    "effective": []
+  },
+  "validated": true,
+  "warnings": []
+}

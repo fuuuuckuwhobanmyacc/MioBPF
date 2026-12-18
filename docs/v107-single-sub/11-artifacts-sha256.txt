@@ -1,0 +1,6 @@
+﻿f45a1180e74be32775304470ea2d568b78ea1ccd41551512d0ac5bfa6a854057  D:\workspace\2026-12-18-03-10-36\dist\MioBPF-v1.0.7.zip
+36510ab2c9c13faf6fed7e182e639cce2ff1bc579c6c69cf53365a88498633b6  D:\workspace\2026-12-18-03-10-36\dist\MioBPF-Controller-v1.0.4.apk
+0669addc1e05b739263c9e754c8237eb7e117278e871a7408689a435ee8ddf9a  D:\workspace\2026-12-18-03-10-36\build\mihomoctl-arm64
+27920324  D:\workspace\2026-12-18-03-10-36\dist\MioBPF-v1.0.7.zip
+12748313  D:\workspace\2026-12-18-03-10-36\dist\MioBPF-Controller-v1.0.4.apk
+7340192  D:\workspace\2026-12-18-03-10-36\build\mihomoctl-arm64

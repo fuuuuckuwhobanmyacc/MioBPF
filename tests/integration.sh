@@ -107,6 +107,25 @@ assert "exclude-uid:" in rt and "- 1001" in rt
 assert "enhanced-mode: fake-ip" in rt and "ipv6: false" in rt
 assert os.path.exists(os.path.join(data,"cache/nodes-index.json"))
 '
+assert_py "default config carries Play exceptions and keeps cn_ip bypass" '
+import sys,os
+data=sys.argv[2]
+rt=open(os.path.join(data,"runtime/config.yaml"),encoding="utf-8").read()
+inbound=open(os.path.join(data,"config/inbound.yaml"),encoding="utf-8").read()
+assert "bypass-rule-set: [cn_ip]" in inbound
+assert "data-plane: cgroup" in inbound and "dns-mode: hijack" in inbound
+cn_domain_pos=rt.index("RULE-SET,cn_domain,DIRECT")
+for domain in ["xn--ngstr-lra8j.com","googleapis.cn","gvt0.com","gvt1.com","gvt2.com","gvt3.com","googleusercontent.com","googleapis.com"]:
+    rule="DOMAIN-SUFFIX,"+domain+",PROXY"
+    pos=rt.index(rule)
+    assert pos < cn_domain_pos, rule
+cn_domain_policy_pos=rt.index("rule-set:cn_domain:")
+for domain in ["xn--ngstr-lra8j.com","googleapis.cn","googleapis.com","gvt1.com","gvt2.com","gvt3.com"]:
+    key="+."+domain
+    pos=rt.index(key)
+    assert pos < cn_domain_policy_pos, key
+assert "- rule-set:cn_domain" not in rt
+'
 
 echo "== 3. subscription add / redaction / nodes / preselect =="
 run subadd sub add demo "http://127.0.0.1:$PORT/sub.yaml?v=flip" --interval 12 --header "X-Test: tok-value"
@@ -199,6 +218,7 @@ run rulebad rules update cn_ip --url "http://127.0.0.1:$PORT/rules/bad.mrs"; ass
 [ "$OLD_RULE_SHA" = "$(sha256sum "$DATA/rules/cn_ip.mrs" | cut -d' ' -f1)" ] && ok "old rule preserved after bad update" || bad "rule changed after bad update"
 GOOD_SHA="$(sha256sum "$IT/module/defaults/cn_ip.mrs" | cut -d' ' -f1)"
 run ruleok rules update cn_ip --url "http://127.0.0.1:$PORT/rules/valid-copy.mrs" --sha256 "$GOOD_SHA"; assert_ok "rules update with matching sha256 succeeds"
+[ -f "$DATA/rules/cn_ip.mrs.bak" ] && ok "rule update created cn_ip.mrs.bak" || bad "rule update did not create cn_ip.mrs.bak"
 run rulelist rules list; assert_ok "rules list succeeds"
 assert_py "rules list reports valid mrs" '
 import sys,json
@@ -289,12 +309,40 @@ import sys,json
 r=json.load(open(sys.argv[1]))["result"]
 assert r["ok"] and r.get("hot_reloaded") is True, r
 '
-run ruleok2 rules update cn_ip --url "http://127.0.0.1:$PORT/rules/valid-copy.mrs"; assert_ok "rules update while running"
-assert_py "running rules update hot-reloads provider" '
+RUN_PID1="$(cat "$MIHOMO_DEV_ROOT/runtime/mihomo.pid")"
+CFG_RULES_SHA="$(sha256sum "$DATA/config/rules.yaml" | cut -d' ' -f1)"
+CFG_DNS_SHA="$(sha256sum "$DATA/config/dns.yaml" | cut -d' ' -f1)"
+printf 'sentinel: keep\n' > "$DATA/config/custom.yaml"
+CFG_CUSTOM_SHA="$(sha256sum "$DATA/config/custom.yaml" | cut -d' ' -f1)"
+
+run ruleok2 rules update cn_ip --url "http://127.0.0.1:$PORT/rules/valid-copy.mrs"; assert_ok "rules update cn_ip while running restarts core"
+assert_py "running cn_ip update reports restart" '
 import sys,json
 r=json.load(open(sys.argv[1]))["result"]
-assert r["ok"] and r.get("hot_reloaded") is True, r
+assert r["ok"] and r.get("restarted") is True and not r.get("hot_reloaded"), r
 '
+RUN_PID2="$(cat "$MIHOMO_DEV_ROOT/runtime/mihomo.pid")"
+[ "$RUN_PID1" != "$RUN_PID2" ] && ok "core pid changed after cn_ip bypass rule update" || bad "core pid unchanged after cn_ip bypass rule update"
+
+run st_ip status; assert_ok "status after cn_ip restart"
+assert_py "core reachable after cn_ip restart" '
+import sys,json
+e=json.load(open(sys.argv[1]))["effective"]
+assert e["running"] and e["reachable"], e
+'
+
+run ruleok3 rules update cn_domain --url "http://127.0.0.1:$PORT/rules/cn_domain.mrs"; assert_ok "rules update cn_domain while running succeeds"
+assert_py "running cn_domain update hot-reloads without restart" '
+import sys,json
+r=json.load(open(sys.argv[1]))["result"]
+assert r["ok"] and r.get("hot_reloaded") is True and not r.get("restarted"), r
+'
+RUN_PID3="$(cat "$MIHOMO_DEV_ROOT/runtime/mihomo.pid")"
+[ "$RUN_PID2" = "$RUN_PID3" ] && ok "core pid unchanged after cn_domain hot reload" || bad "core restarted on cn_domain hot reload"
+[ "$CFG_RULES_SHA" = "$(sha256sum "$DATA/config/rules.yaml" | cut -d' ' -f1)" ] && ok "config/rules.yaml unchanged by rules update" || bad "config/rules.yaml changed by rules update"
+[ "$CFG_DNS_SHA" = "$(sha256sum "$DATA/config/dns.yaml" | cut -d' ' -f1)" ] && ok "config/dns.yaml unchanged by rules update" || bad "config/dns.yaml changed by rules update"
+[ "$CFG_CUSTOM_SHA" = "$(sha256sum "$DATA/config/custom.yaml" | cut -d' ' -f1)" ] && ok "config/custom.yaml unchanged by rules update" || bad "config/custom.yaml changed by rules update"
+
 run sop stop; assert_ok "stop core"
 run st3 status; assert_ok "status after stop"
 assert_py "core stopped and unreachable" '

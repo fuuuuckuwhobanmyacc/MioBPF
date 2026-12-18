@@ -19,6 +19,7 @@ import (
 	"mihomoctl/internal/configx"
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/fsx"
+	"mihomoctl/internal/httpc"
 	"mihomoctl/internal/nodesx"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
@@ -182,7 +183,7 @@ func fetch(p paths.Paths, src string, headers map[string]string) (*fetched, erro
 		if !uaSet {
 			req.Header.Set("User-Agent", DefaultUA)
 		}
-		client := &http.Client{Timeout: 45 * time.Second}
+		client := httpc.Client(45 * time.Second)
 		resp, err := client.Do(req)
 		if err != nil {
 			_ = tmp.Close()
@@ -330,6 +331,7 @@ type UpdateResult struct {
 type OpResult struct {
 	Name        string   `json:"name"`
 	HotReloaded bool     `json:"hot_reloaded"`
+	Restarted   bool     `json:"restarted,omitempty"`
 	Warnings    []string `json:"warnings,omitempty"`
 }
 
@@ -412,49 +414,25 @@ func patchProviderRemove(root *yaml.Node, name string) {
 	}
 }
 
-func patchGroupUseAdd(root *yaml.Node, groupName, provider string) bool {
-	g := yamlutil.FindGroup(root, groupName)
-	if g == nil {
+func shouldEnableNewSubscription(meta *Meta) bool {
+	return len(meta.Subscriptions) == 0
+}
+
+func ensureSoleSubscriptionEnabled(meta *Meta) bool {
+	if len(meta.Subscriptions) != 1 {
 		return false
 	}
-	use := yamlutil.SeqEnsure(g, "use")
-	yamlutil.SeqAppendUnique(use, provider)
-	if groupName == "SMART" {
-		// Drop the bootstrap placeholder once the Smart group actually has a provider.
-		proxies := yamlutil.MapGet(g, "proxies")
-		placed := yamlutil.SeqToStr(proxies)
-		if len(placed) == 1 && (placed[0] == "REJECT" || placed[0] == "DIRECT") {
-			proxies.Content = nil
+	for _, sub := range meta.Subscriptions {
+		if sub != nil && !sub.Enabled {
+			sub.Enabled = true
+			return true
 		}
 	}
-	return true
+	return false
 }
 
-func patchGroupUseRemoveAll(root *yaml.Node, provider string) {
-	groups := yamlutil.MapGet(root, "proxy-groups")
-	if groups == nil || groups.Kind != yaml.SequenceNode {
-		return
-	}
-	for _, g := range groups.Content {
-		if g.Kind != yaml.MappingNode {
-			continue
-		}
-		if use := yamlutil.MapGet(g, "use"); use != nil {
-			yamlutil.SeqRemove(use, provider)
-		}
-		// Keep the Smart group valid when its last provider is removed: restore the
-		// REJECT bootstrap placeholder instead of an empty group mihomo would reject.
-		if yamlutil.ScalarValue(yamlutil.MapGet(g, "name")) == "SMART" {
-			useLeft := len(yamlutil.SeqToStr(yamlutil.MapGet(g, "use")))
-			proxiesLeft := len(yamlutil.SeqToStr(yamlutil.MapGet(g, "proxies")))
-			if useLeft == 0 && proxiesLeft == 0 {
-				yamlutil.MapSet(g, "proxies", yamlutil.StrSeq([]string{"REJECT"}))
-			}
-		}
-	}
-}
-
-// Add fetches, validates, and installs a new subscription atomically.
+// Add fetches, validates, and installs a new subscription atomically. The first
+// subscription is enabled by default; later subscriptions start disabled.
 // An empty name uses the airport-provided title (Profile-Title -> filename ->
 // host -> "订阅"), matching NetProxy's naming rules.
 func Add(p paths.Paths, name, src string, opts AddOptions) (*Sub, *configx.BuildResult, *OpResult, error) {
@@ -505,7 +483,7 @@ func Add(p paths.Paths, name, src string, opts AddOptions) (*Sub, *configx.Build
 		now := time.Now().UTC().Format(time.RFC3339)
 		sub = &Sub{
 			Name: name, ProfileTitle: title, Source: src, Kind: f.kind, IntervalHours: opts.IntervalHours,
-			Enabled: true, Headers: opts.Headers, AddedAt: now, UpdatedAt: now,
+			Enabled: shouldEnableNewSubscription(meta), Headers: opts.Headers, AddedAt: now, UpdatedAt: now,
 			LastStatus: "ok", SHA256: fsx.SHA256Bytes(f.data), NodeCount: ps.NodeCount,
 			UserInfo: ParseUserInfo(f.headers),
 		}
@@ -518,13 +496,8 @@ func Add(p paths.Paths, name, src string, opts AddOptions) (*Sub, *configx.Build
 			snap.Restore()
 			return err
 		}
-		patchProviderAdd(root, name, p.ProviderFile(name))
-		warnings := []string{}
-		for _, grp := range []string{"PROXY", "SMART"} {
-			if !patchGroupUseAdd(root, grp, name) {
-				warnings = append(warnings, fmt.Sprintf("group %q not found; add `use: [%s]` manually where needed", grp, name))
-			}
-		}
+		ensureSubscriptionProviders(root, p, meta)
+		warnings := syncManagedGroupUse(root, sortedEnabledNames(meta))
 		if _, err := saveProxyGroupsNode(p, doc); err != nil {
 			snap.Restore()
 			return err
@@ -541,7 +514,7 @@ func Add(p paths.Paths, name, src string, opts AddOptions) (*Sub, *configx.Build
 				snap.Restore()
 				return err
 			}
-			if b, err = configx.Build(p); err != nil {
+			if b, err = configx.BuildFast(p); err != nil {
 				snap.Restore()
 				return err
 			}
@@ -590,13 +563,15 @@ func Remove(p paths.Paths, name string) (*OpResult, error) {
 		}
 		snap := txn.Capture(p.SubMeta(), p.ProviderFile(name), p.ConfigFragment("proxy-groups.yaml"),
 			p.RuntimeConfig(), p.RuntimeConfigBak(), p.NodesIndex(), p.RevisionsFile())
+		delete(meta.Subscriptions, name)
+		ensureSoleSubscriptionEnabled(meta)
 		patchProviderRemove(root, name)
-		patchGroupUseRemoveAll(root, name)
+		ensureSubscriptionProviders(root, p, meta)
+		warnings := syncManagedGroupUse(root, sortedEnabledNames(meta))
 		if _, err := saveProxyGroupsNode(p, doc); err != nil {
 			snap.Restore()
 			return err
 		}
-		delete(meta.Subscriptions, name)
 		if err := SaveMeta(p, meta); err != nil {
 			snap.Restore()
 			return err
@@ -608,12 +583,13 @@ func Remove(p paths.Paths, name string) (*OpResult, error) {
 			return err
 		}
 		fallbacks, patched := applySelectFallbacks(b.Merged, p, root)
+		warnings = append(warnings, fallbacks...)
 		if patched {
 			if _, err := saveProxyGroupsNode(p, doc); err != nil {
 				snap.Restore()
 				return err
 			}
-			if b, err = configx.Build(p); err != nil {
+			if b, err = configx.BuildFast(p); err != nil {
 				snap.Restore()
 				return err
 			}
@@ -622,7 +598,7 @@ func Remove(p paths.Paths, name string) (*OpResult, error) {
 			snap.Restore()
 			return err
 		}
-		op = &OpResult{Name: name, Warnings: fallbacks}
+		op = &OpResult{Name: name, Warnings: warnings}
 		if running, _ := proc.IsRunning(p); running {
 			if rerr := reloadConfig(p); rerr != nil {
 				op.Warnings = append(op.Warnings, "on-disk config updated, but hot reload failed: "+redact.String(rerr.Error()))
@@ -638,8 +614,48 @@ func Remove(p paths.Paths, name string) (*OpResult, error) {
 	return op, nil
 }
 
-// SetEnabled toggles a subscription's participation without deleting its file.
-func SetEnabled(p paths.Paths, name string, enable bool) (*OpResult, error) {
+// Use makes name the only enabled subscription. Provider files and node
+// selections are preserved; only enabled flags and managed group use lists change.
+func Use(p paths.Paths, name string) (*OpResult, error) {
+	return applyActiveSubsWithOps(p, name, defaultActiveSubsOps)
+}
+
+type activeSubsOps struct {
+	running   func(paths.Paths) (bool, int)
+	stop      func(paths.Paths) (*proc.StopResult, error)
+	start     func(paths.Paths, proc.StartOptions) (*proc.StartResult, error)
+	build     func(paths.Paths) (*configx.BuildResult, error)
+	buildFast func(paths.Paths) (*configx.BuildResult, error)
+	commit    func(paths.Paths, *configx.BuildResult) error
+}
+
+var defaultActiveSubsOps = activeSubsOps{
+	running:   proc.IsRunning,
+	stop:      proc.Stop,
+	start:     proc.Start,
+	build:     configx.Build,
+	buildFast: configx.BuildFast,
+	commit:    configx.Commit,
+}
+
+func planActiveSubs(meta *Meta, name string) (map[string]bool, bool, error) {
+	if sub, exists := meta.Subscriptions[name]; !exists || sub == nil {
+		return nil, false, errs.New(errs.CodeNotFound, "subscription %q not found", name)
+	}
+	desired := make(map[string]bool, len(meta.Subscriptions))
+	changed := false
+	for n, s := range meta.Subscriptions {
+		was := s != nil && s.Enabled
+		want := n == name
+		desired[n] = want
+		if want != was {
+			changed = true
+		}
+	}
+	return desired, changed, nil
+}
+
+func applyActiveSubsWithOps(p paths.Paths, name string, ops activeSubsOps) (*OpResult, error) {
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
@@ -649,14 +665,15 @@ func SetEnabled(p paths.Paths, name string, enable bool) (*OpResult, error) {
 		if err != nil {
 			return err
 		}
-		sub, exists := meta.Subscriptions[name]
-		if !exists {
-			return errs.New(errs.CodeNotFound, "subscription %q not found", name)
+		desired, changed, err := planActiveSubs(meta, name)
+		if err != nil {
+			return err
 		}
-		if sub.Enabled == enable {
+		if !changed {
+			op = &OpResult{Name: name}
 			return nil
 		}
-		if enable && !fsx.Exists(p.ProviderFile(name)) {
+		if desired[name] && !meta.Subscriptions[name].Enabled && !fsx.Exists(p.ProviderFile(name)) {
 			return errs.New(errs.CodeNotFound, "provider file for %q is missing; run `mihomoctl sub update %s` after re-adding", name, name)
 		}
 		doc, root, _, hash, err := loadProxyGroups(p)
@@ -668,28 +685,23 @@ func SetEnabled(p paths.Paths, name string, enable bool) (*OpResult, error) {
 		}
 		snap := txn.Capture(p.SubMeta(), p.ConfigFragment("proxy-groups.yaml"),
 			p.RuntimeConfig(), p.RuntimeConfigBak(), p.NodesIndex(), p.RevisionsFile())
-		warnings := []string{}
-		if enable {
-			patchProviderAdd(root, name, p.ProviderFile(name))
-			for _, grp := range []string{"PROXY", "SMART"} {
-				if !patchGroupUseAdd(root, grp, name) {
-					warnings = append(warnings, fmt.Sprintf("group %q not found; add `use: [%s]` manually", grp, name))
-				}
+
+		for n, want := range desired {
+			if s := meta.Subscriptions[n]; s != nil {
+				s.Enabled = want
 			}
-		} else {
-			patchProviderRemove(root, name)
-			patchGroupUseRemoveAll(root, name)
 		}
-		if _, err := saveProxyGroupsNode(p, doc); err != nil {
-			snap.Restore()
-			return err
-		}
-		sub.Enabled = enable
 		if err := SaveMeta(p, meta); err != nil {
 			snap.Restore()
 			return err
 		}
-		b, err := configx.Build(p)
+		ensureSubscriptionProviders(root, p, meta)
+		warnings := syncManagedGroupUse(root, sortedEnabledNames(meta))
+		if _, err := saveProxyGroupsNode(p, doc); err != nil {
+			snap.Restore()
+			return err
+		}
+		b, err := ops.build(p)
 		if err != nil {
 			snap.Restore()
 			return err
@@ -701,23 +713,35 @@ func SetEnabled(p paths.Paths, name string, enable bool) (*OpResult, error) {
 				snap.Restore()
 				return err
 			}
-			if b, err = configx.Build(p); err != nil {
+			if b, err = ops.buildFast(p); err != nil {
 				snap.Restore()
 				return err
 			}
 		}
-		if err := configx.Commit(p, b); err != nil {
+		if err := ops.commit(p, b); err != nil {
 			snap.Restore()
 			return err
 		}
-		op = &OpResult{Name: name, Warnings: warnings}
-		if running, _ := proc.IsRunning(p); running {
-			if rerr := reloadConfig(p); rerr != nil {
-				op.Warnings = append(op.Warnings, "hot reload failed: "+redact.String(rerr.Error()))
-			} else {
-				op.HotReloaded = true
+		restarted := false
+		if running, _ := ops.running(p); running {
+			stopRes, serr := ops.stop(p)
+			if serr != nil {
+				snap.Restore()
+				return errs.Wrap("core_restart_failed", serr, "restart core after subscription change")
+			}
+			if stopRes == nil || !stopRes.AlreadyStopped {
+				if _, startErr := ops.start(p, proc.StartOptions{Timeout: 20 * time.Second, SkipMerge: true}); startErr != nil {
+					snap.Restore()
+					if _, recoveryErr := ops.start(p, proc.StartOptions{Timeout: 20 * time.Second, SkipMerge: true}); recoveryErr != nil {
+						msg := "core restart failed; changes rolled back; restoring old core also failed: " + redact.String(recoveryErr.Error())
+						return errs.Wrap("core_restart_failed", startErr, "%s", msg)
+					}
+					return errs.Wrap("core_restart_failed", startErr, "core restart failed; changes rolled back and old core restarted")
+				}
+				restarted = true
 			}
 		}
+		op = &OpResult{Name: name, Restarted: restarted, Warnings: warnings}
 		return nil
 	})
 	if err != nil {
@@ -727,6 +751,74 @@ func SetEnabled(p paths.Paths, name string, enable bool) (*OpResult, error) {
 		op = &OpResult{Name: name}
 	}
 	return op, nil
+}
+
+// ensureSubscriptionProviders keeps every managed subscription defined in the
+// source proxy-providers map. merge-time filtering decides which definitions
+// actually reach runtime/config.yaml.
+func ensureSubscriptionProviders(root *yaml.Node, p paths.Paths, meta *Meta) {
+	names := make([]string, 0, len(meta.Subscriptions))
+	for name := range meta.Subscriptions {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		patchProviderAdd(root, name, p.ProviderFile(name))
+	}
+}
+
+func sortedEnabledNames(meta *Meta) []string {
+	names := make([]string, 0, len(meta.Subscriptions))
+	for name, sub := range meta.Subscriptions {
+		if sub != nil && sub.Enabled {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// syncManagedGroupUse writes the explicit enabled-subscription use lists into
+// PROXY and SMART and removes fields that would pull in every provider again.
+func syncManagedGroupUse(root *yaml.Node, enabled []string) []string {
+	warnings := []string{}
+	for _, groupName := range []string{"PROXY", "SMART"} {
+		group := yamlutil.FindGroup(root, groupName)
+		if group == nil {
+			warnings = append(warnings, fmt.Sprintf("group %q not found; update its `use` list manually", groupName))
+			continue
+		}
+		yamlutil.MapDelete(group, "include-all")
+		yamlutil.MapDelete(group, "include-all-providers")
+		current := yamlutil.SeqToStr(yamlutil.MapGet(group, "use"))
+		if !sameStringList(current, enabled) {
+			yamlutil.MapSet(group, "use", yamlutil.StrSeq(enabled))
+		}
+		if groupName == "SMART" {
+			proxies := yamlutil.MapGet(group, "proxies")
+			placed := yamlutil.SeqToStr(proxies)
+			if len(enabled) > 0 {
+				if len(placed) == 1 && (placed[0] == "REJECT" || placed[0] == "DIRECT") {
+					proxies.Content = nil
+				}
+			} else if len(placed) == 0 {
+				yamlutil.MapSet(group, "proxies", yamlutil.StrSeq([]string{"REJECT"}))
+			}
+		}
+	}
+	return warnings
+}
+
+func sameStringList(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func reloadConfig(p paths.Paths) error {
@@ -860,7 +952,7 @@ func updateOneLocked(p paths.Paths, name string) (*UpdateResult, error) {
 		if _, err := saveProxyGroupsNode(p, doc); err != nil {
 			return res, rollback(err)
 		}
-		if b, err = configx.Build(p); err != nil {
+		if b, err = configx.BuildFast(p); err != nil {
 			return res, rollback(err)
 		}
 	}
@@ -885,12 +977,14 @@ func updateOneLocked(p paths.Paths, name string) (*UpdateResult, error) {
 	res.OK = true
 	res.NodeCount = ps.NodeCount
 	res.UserInfo = sub.UserInfo
-	if running, _ := proc.IsRunning(p); running {
-		if err := reloadProvider(p, name); err != nil {
-			// Spec: keep old files and old index when hot reload fails.
-			return res, rollback(err)
+	if sub.Enabled {
+		if running, _ := proc.IsRunning(p); running {
+			if err := reloadProvider(p, name); err != nil {
+				// Spec: keep old files and old index when hot reload fails.
+				return res, rollback(err)
+			}
+			res.HotReloaded = true
 		}
-		res.HotReloaded = true
 	}
 	return res, nil
 }

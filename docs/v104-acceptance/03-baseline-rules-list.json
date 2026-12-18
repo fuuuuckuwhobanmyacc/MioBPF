@@ -1,0 +1,31 @@
+﻿{
+  "files": [
+    {
+      "name": "cn_domain",
+      "path": "/data/adb/mihomo-ebpf/rules/cn_domain.mrs",
+      "sha256": "0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6",
+      "size": 532882,
+      "valid": true
+    },
+    {
+      "name": "cn_ip",
+      "path": "/data/adb/mihomo-ebpf/rules/cn_ip.mrs",
+      "sha256": "aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7",
+      "size": 24712,
+      "valid": true
+    }
+  ],
+  "ok": true,
+  "sources": [
+    {
+      "name": "cn_domain",
+      "sha256": "",
+      "url": "https://***"
+    },
+    {
+      "name": "cn_ip",
+      "sha256": "",
+      "url": "https://***"
+    }
+  ]
+}

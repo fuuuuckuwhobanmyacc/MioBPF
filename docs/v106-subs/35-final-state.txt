@@ -1,0 +1,126 @@
+﻿Fri Dec 18 08:50:32 CST 2026
+id=mihomo-ebpf
+name=MioBPF
+version=v1.0.6
+versionCode=20261218
+author=mihomo-ebpf
+description=MioBPF — liuran001/mihomo smart+eBPF 透明代理（arm64-v8a，支持 Magisk / KernelSU / APatch）
+---
+{
+  "enabled": false,
+  "ok": true,
+  "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+  "persisted": true
+}
+---
+{
+  "count": 3,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "免流云机场",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:12:01Z",
+      "updated_at": "2026-12-18T00:12:01Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 7275563016,
+        "download": 1642701248427,
+        "total": 10995116277760,
+        "expire": 1839734418
+      },
+      "sha256": "f4d8ebc3356b0f9c224ce2ca9750d6d8d0c910dda0d7702597329ec59b55c0f5",
+      "node_count": 40
+    },
+    {
+      "name": "吹雪云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:15:27Z",
+      "updated_at": "2026-12-18T00:15:27Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 335501758,
+        "download": 26855241421,
+        "total": 549755813888,
+        "expire": 1799910981
+      },
+      "sha256": "c35660bacbb871ef9f69e84ebf57d7096bf4b9cb831099d2b5096e89c77a1861",
+      "node_count": 25
+    },
+    {
+      "name": "水牛云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:15:59Z",
+      "updated_at": "2026-12-18T00:15:59Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 3246490335,
+        "download": 426204298662,
+        "total": 5368709120000,
+        "expire": 0
+      },
+      "sha256": "067a6e25d924cb654acda2d4c296a1f1c4484105741d909c7c1ea4604188b03f",
+      "node_count": 51
+    }
+  ]
+}
+---
+{
+  "configured": {
+    "autostart": {
+      "enabled": false,
+      "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+      "persisted": true
+    },
+    "controller": "127.0.0.1:9090",
+    "ebpf_mode": "local",
+    "fragments_changed_since_merge": false,
+    "runtime_modified_at": "2026-12-18T00:50:25Z",
+    "runtime_present": true,
+    "runtime_sha256": "cb580e00a2d4e17e9eebf62b5261969b8a58e332c85373d9ce43df2e490bf0f3",
+    "unmerged_fragments": []
+  },
+  "effective": {
+    "controller_version": "alpha-smart-319c9cd-ebpf",
+    "ebpf": {
+      "inbounds": [
+        {
+          "id": 1,
+          "local_data_plane": "cgroup",
+          "maintenance": null,
+          "mode": "local",
+          "self_bypass": "userspace_socket_cookie",
+          "shared_data_plane": "packet_rewrite"
+        }
+      ]
+    },
+    "effective_state": {
+      "last_error": "",
+      "pid": 19149,
+      "running": true,
+      "started_at": "2026-12-18T00:50:28Z",
+      "stopped_by_user": false
+    },
+    "pid": 19149,
+    "reachable": true,
+    "running": true
+  },
+  "ok": true,
+  "shared": {
+    "enabled": false,
+    "mode": "local",
+    "state": "disabled"
+  }
+}
+---
+2e03c111405fd54372b78c3a0251f363d3c33368c80b504e31d0773905816e27  /data/adb/mihomo-ebpf/config/proxy-groups.yaml
+3f04704d332be6f921a1c471582f9440a82c90017f32150ecc4b306887d42bd3  /data/adb/mihomo-ebpf/subscriptions/meta.json
+be92a167a4a60367dac0b16487dabc66ba2727e76b3b2349689beccec9c1671b  /data/adb/mihomo-ebpf/config/base.yaml
+---
+time="2026-12-18T08:50:28.643699259+08:00" level=info msg="[EBPF] cgroup active: mode=local, network=tcp,udp, cgroup=/sys/fs/cgroup, ipv6=true, listeners=[tcp4=0.0.0.0:39167, tcp6=[::]:39167, udp4=0.0.0.0:39167, udp6=[::]:39167], self_bypass=userspace_socket_cookie, process_tracking=userspace, local_uid_include=[], local_uid_exclude=[1001]"

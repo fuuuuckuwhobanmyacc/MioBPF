@@ -1,0 +1,136 @@
+﻿Fri Dec 18 09:24:01 CST 2026
+id=mihomo-ebpf
+name=MioBPF
+version=v1.0.8
+---
+    versionName=1.0.4
+---
+{
+  "count": 3,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "免流云机场",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": false,
+      "added_at": "2026-12-18T00:12:01Z",
+      "updated_at": "2026-12-18T00:12:01Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 7275563016,
+        "download": 1642701248427,
+        "total": 10995116277760,
+        "expire": 1839734418
+      },
+      "sha256": "f4d8ebc3356b0f9c224ce2ca9750d6d8d0c910dda0d7702597329ec59b55c0f5",
+      "node_count": 40
+    },
+    {
+      "name": "吹雪云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": false,
+      "added_at": "2026-12-18T00:15:27Z",
+      "updated_at": "2026-12-18T00:15:27Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 335501758,
+        "download": 26855241421,
+        "total": 549755813888,
+        "expire": 1799910981
+      },
+      "sha256": "c35660bacbb871ef9f69e84ebf57d7096bf4b9cb831099d2b5096e89c77a1861",
+      "node_count": 25
+    },
+    {
+      "name": "水牛云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:15:59Z",
+      "updated_at": "2026-12-18T00:15:59Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 3246490335,
+        "download": 426204298662,
+        "total": 5368709120000,
+        "expire": 0
+      },
+      "sha256": "067a6e25d924cb654acda2d4c296a1f1c4484105741d909c7c1ea4604188b03f",
+      "node_count": 51
+    }
+  ]
+}
+---
+4:# 对应 select 组的 default-selected 字段。profile.store-selected: false 防止 cache.db 覆盖它。
+15:    default-selected: '[Hy2]美国-11|IPV6'
+a20b67e2708929136a2cf940764d5c18ca7efa4cd630946432f6a537dca95aea  /data/adb/mihomo-ebpf/config/proxy-groups.yaml
+3570ea1b823d07cbbf8daef95ee5c132194e5d1639b2c4aa2f5cf06912d3980a  /data/adb/mihomo-ebpf/subscriptions/meta.json
+b470b84cf0cd3189e10615bffea7d5cbd9f61134ba1c2cfd513ddd45b776a5f6  /data/adb/mihomo-ebpf/config/autostart.conf
+---
+13701
+
+{
+  "configured": {
+    "autostart": {
+      "enabled": false,
+      "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+      "persisted": true
+    },
+    "controller": "127.0.0.1:9090",
+    "ebpf_mode": "local",
+    "fragments_changed_since_merge": false,
+    "runtime_modified_at": "2026-12-18T01:23:22Z",
+    "runtime_present": true,
+    "runtime_sha256": "e4e114127b98001b74a2a060c897840ee1a44f98a99e69b90e2e0a8347925a48",
+    "unmerged_fragments": []
+  },
+  "effective": {
+    "controller_version": "alpha-smart-319c9cd-ebpf",
+    "ebpf": {
+      "inbounds": [
+        {
+          "id": 1,
+          "local_data_plane": "cgroup",
+          "maintenance": [
+            {
+              "capacity": 8192,
+              "complete": true,
+              "entries": 0,
+              "failures": 0,
+              "name": "sb_cg_rec_value",
+              "passes": 1,
+              "removed": 0,
+              "retired": 0,
+              "scanned": 0,
+              "updated_at": "2026-12-18T09:23:52.825541331+08:00",
+              "usage_known": true
+            }
+          ],
+          "mode": "local",
+          "self_bypass": "userspace_socket_cookie",
+          "shared_data_plane": "packet_rewrite"
+        }
+      ]
+    },
+    "effective_state": {
+      "last_error": "",
+      "pid": 13701,
+      "running": true,
+      "started_at": "2026-12-18T01:23:22Z",
+      "stopped_by_user": false
+    },
+    "pid": 13701,
+    "reachable": true,
+    "running": true
+  },
+  "ok": true,
+  "shared": {
+    "enabled": false,
+    "mode": "local",
+    "state": "disabled"
+  }
+}
+---
+WEBROOT_ABSENT

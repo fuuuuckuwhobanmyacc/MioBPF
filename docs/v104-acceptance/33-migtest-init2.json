@@ -1,0 +1,19 @@
+﻿{
+  "data_dir": "/data/local/tmp/v104-migtest",
+  "initialized": [],
+  "module_dir": "/data/adb/modules/mihomo-ebpf",
+  "ok": true,
+  "play_migration": {},
+  "preserved": [
+    "config/app-policy.conf",
+    "config/base.yaml",
+    "config/dns.yaml",
+    "config/inbound.yaml",
+    "config/proxy-groups.yaml",
+    "config/rules.yaml",
+    "rules/cn_domain.mrs",
+    "rules/cn_ip.mrs"
+  ],
+  "runtime_dir": "/data/local/tmp/v104-migtest-rt",
+  "secret_generated": false
+}

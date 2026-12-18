@@ -135,7 +135,7 @@ fun SubscriptionsScreen(
                     sub = sub,
                     busy = state.busy,
                     onUpdate = { viewModel.updateSubscription(sub.name) },
-                    onToggle = { viewModel.setSubscriptionEnabled(sub.name, !sub.enabled) },
+                    onUse = { viewModel.useSubscription(sub.name) },
                     onDelete = { pendingDelete = sub },
                     modifier = Modifier.padding(top = 8.dp),
                 )
@@ -192,7 +192,7 @@ private fun SubscriptionCard(
     sub: SubInfo,
     busy: Boolean,
     onUpdate: () -> Unit,
-    onToggle: () -> Unit,
+    onUse: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -291,10 +291,10 @@ private fun SubscriptionCard(
                     onClick = onUpdate,
                 )
                 TextButton(
-                    text = stringResource(if (sub.enabled) R.string.subs_disable else R.string.subs_enable),
+                    text = stringResource(if (sub.enabled) R.string.subs_in_use else R.string.subs_enable),
                     modifier = Modifier.weight(1f),
-                    enabled = !busy,
-                    onClick = onToggle,
+                    enabled = !busy && !sub.enabled,
+                    onClick = onUse,
                 )
                 TextButton(
                     text = stringResource(R.string.common_delete),

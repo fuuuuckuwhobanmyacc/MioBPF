@@ -102,7 +102,7 @@ func cmdRules(args []string) (any, error) {
 		if uerr != nil {
 			msg := redact.String(uerr.Error())
 			if res != nil && res.RolledBack {
-				msg = "rule hot reload failed; old rule file restored: " + msg
+				msg = "rule update failed; old rule file restored: " + msg
 			}
 			code := errs.CodeFetch
 			if e, ok := uerr.(*errs.Error); ok {

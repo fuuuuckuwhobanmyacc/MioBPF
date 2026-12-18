@@ -1,0 +1,110 @@
+﻿id=mihomo-ebpf
+name=MioBPF
+version=v1.0.5
+versionCode=20261218
+author=mihomo-ebpf
+description=MioBPF — liuran001/mihomo smart+eBPF 透明代理（arm64-v8a，支持 Magisk / KernelSU / APatch）
+---
+{
+  "enabled": false,
+  "ok": true,
+  "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+  "persisted": true
+}
+---
+{
+  "count": 3,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "免流云机场",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:12:01Z",
+      "updated_at": "2026-12-18T00:12:01Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 7275563016,
+        "download": 1642701248427,
+        "total": 10995116277760,
+        "expire": 1839734418
+      },
+      "sha256": "f4d8ebc3356b0f9c224ce2ca9750d6d8d0c910dda0d7702597329ec59b55c0f5",
+      "node_count": 40
+    },
+    {
+      "name": "吹雪云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:15:27Z",
+      "updated_at": "2026-12-18T00:15:27Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 335501758,
+        "download": 26855241421,
+        "total": 549755813888,
+        "expire": 1799910981
+      },
+      "sha256": "c35660bacbb871ef9f69e84ebf57d7096bf4b9cb831099d2b5096e89c77a1861",
+      "node_count": 25
+    },
+    {
+      "name": "水牛云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:15:59Z",
+      "updated_at": "2026-12-18T00:15:59Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 3246490335,
+        "download": 426204298662,
+        "total": 5368709120000,
+        "expire": 0
+      },
+      "sha256": "067a6e25d924cb654acda2d4c296a1f1c4484105741d909c7c1ea4604188b03f",
+      "node_count": 51
+    }
+  ]
+}
+---
+7837
+
+---
+# 代理组 —— 原生 mihomo proxy-groups 片段
+# 顶层 PROXY 为 type: select：候选包含 Smart 组 SMART、地区组（可选）与手动节点（订阅节点经 use 注入）。
+# 停服时既能预选 SMART（自动），也能预选具体节点；`mihomoctl nodes preselect PROXY <节点>` 只改
+# 对应 select 组的 default-selected 字段。profile.store-selected: false 防止 cache.db 覆盖它。
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - SMART
+      - DIRECT
+    # use: [<订阅名>]   # 由 `mihomoctl sub add` 自动追加，使订阅节点可直接手动预选
+    # 首次安装尚无订阅时默认 DIRECT，避免未配置节点就断网；
+    # 添加订阅后可执行 `mihomoctl nodes preselect PROXY SMART` 切到 Smart 自动选择，
+    # 或 `mihomoctl nodes preselect PROXY <节点名>` 手动指定节点（下次启动生效）。
+    default-selected: TW-台湾 02
+    use: [免流云机场, 吹雪云, 水牛云]
+  - name: SMART
+    type: smart
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    lazy: true
+    prefer-udp: true
+    penalize-unstable: true
+    empty-fallback: REJECT
+    # 阶段 1：关闭 LightGBM 和数据采集（离线、低耗启动）；阶段 3 可按需开启。
+    # 开启时在 base.yaml 顶层配置 lgbm-url / lgbm-auto-update / lgbm-update-interval，
+    # 并在 profile 下配置 smart-collector-size。
+    uselightgbm: false
+    collectdata: false
+    # use: [<订阅名>]   # 由 `mihomoctl sub add` 自动追加
+    # 禁止写入已弃用的 strategy: sticky-sessions；不要套用 url-test 的 tolerance / sticky。
+    # REJECT 为离线引导占位项（避免空 provider 静默直连）；首次 `sub add` 注入订阅时自动移除。
+    proxies: []
+    use: [免流云机场, 吹雪云, 水牛云]
+proxy-providers: {免流云机场: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/免流云机场.yaml}, 吹雪云: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/吹雪云.yaml}, 水牛云: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/水牛云.yaml}}

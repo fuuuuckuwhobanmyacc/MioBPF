@@ -1,0 +1,21 @@
+﻿a6e9c6b8abd9c80a04179ce625064007186e9f8ad29e781b8ec2d331f4199e36  /data/local/tmp/v104-migtest2/config/rules.yaml
+3622f55f9b7515c049a2809e1bd8024673bf1e744c3d2d267231fe2618fcbdde  /data/local/tmp/v104-migtest2/config/dns.yaml
+{
+  "data_dir": "/data/local/tmp/v104-migtest2",
+  "initialized": [],
+  "module_dir": "/data/adb/modules/mihomo-ebpf",
+  "ok": true,
+  "play_migration": {},
+  "preserved": [
+    "config/app-policy.conf",
+    "config/base.yaml",
+    "config/dns.yaml",
+    "config/inbound.yaml",
+    "config/proxy-groups.yaml",
+    "config/rules.yaml",
+    "rules/cn_domain.mrs",
+    "rules/cn_ip.mrs"
+  ],
+  "runtime_dir": "/data/local/tmp/v104-migtest2-rt",
+  "secret_generated": false
+}

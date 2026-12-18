@@ -1,0 +1,5 @@
+﻿071fa92c430c5c5911055486df45455a6783758c6e85ef3c49c82700dc9aba55  /data/adb/mihomo-ebpf/subscriptions/meta.json
+090c29000826931a2d4160d6d4fd952e842e0409c8294aa7fc4656ea94cbd514  /data/adb/mihomo-ebpf/config/proxy-groups.yaml
+717c8f09399b6711e09e0c74ef43149aa4ac02cb3d17a1115f4e4ca34954f299  /data/adb/mihomo-ebpf/runtime/config.yaml
+18251
+

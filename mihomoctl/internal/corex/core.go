@@ -16,6 +16,7 @@ import (
 	"mihomoctl/internal/configx"
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/fsx"
+	"mihomoctl/internal/httpc"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
 	"mihomoctl/internal/redact"
@@ -167,7 +168,7 @@ func downloadToFile(p paths.Paths, src string, timeout time.Duration) (string, e
 			return "", errs.Wrap(errs.CodeUsage, rerr, "invalid core URL")
 		}
 		req.Header.Set("User-Agent", "mihomoctl/1.0")
-		resp, derr := http.DefaultClient.Do(req)
+		resp, derr := httpc.Client(timeout).Do(req)
 		if derr != nil {
 			_ = tmp.Close()
 			return "", errs.Wrap(errs.CodeFetch, derr, "download core")

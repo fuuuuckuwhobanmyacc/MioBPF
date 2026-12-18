@@ -50,6 +50,20 @@ proxy-groups:
 	}
 }
 
+func TestMarshalUsesTwoSpaceIndent(t *testing.T) {
+	doc, err := Parse([]byte("a:\n  b:\n    - c\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(out), "a:\n  b:\n    - c\n"; got != want {
+		t.Fatalf("Marshal indent mismatch:\n got %q\nwant %q", got, want)
+	}
+}
+
 func TestSequenceHelpers(t *testing.T) {
 	seq := StrSeq([]string{"a", "b"})
 	if !SeqAppendUnique(seq, "c") || SeqAppendUnique(seq, "b") {

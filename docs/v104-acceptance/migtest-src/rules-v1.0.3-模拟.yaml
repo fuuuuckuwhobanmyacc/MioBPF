@@ -1,0 +1,37 @@
+# 规则与 rule-providers —— 原生 mihomo rules 片段
+# cn_ip / cn_domain 使用 type: file 指向绝对路径（/data/adb/mihomo-ebpf 在首次安装时替换为实际持久目录），
+# 避免 service.sh 相对路径错位。规则集由 `mihomoctl rules update` 原子更新。
+rule-providers:
+  cn_ip:
+    type: file
+    behavior: ipcidr
+    format: mrs
+    path: "/data/adb/mihomo-ebpf/rules/cn_ip.mrs"
+  cn_domain:
+    type: file
+    behavior: domain
+    format: mrs
+    path: "/data/adb/mihomo-ebpf/rules/cn_domain.mrs"
+
+rules:
+  # Google Play CDN / GGC: force proxy before CN domain/IP rules
+  # 国内域名：直连（dns.nameserver-policy 同步走国内 DoH 返回真实 IP）
+  - RULE-SET,cn_domain,DIRECT
+  # 私网 / 局域网 / IPv6 链路本地与保留段直连
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+  - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,224.0.0.0/4,DIRECT,no-resolve
+  - IP-CIDR6,fe80::/10,DIRECT,no-resolve
+  - IP-CIDR6,fc00::/7,DIRECT,no-resolve
+  - IP-CIDR6,::1/128,DIRECT,no-resolve
+  - IP-CIDR6,ff00::/8,DIRECT,no-resolve
+  # 国内 IP（双栈 cn_ip）：eBPF bypass-rule-set 已在入站旁路，这里作为规则引擎兜底
+  - RULE-SET,cn_ip,DIRECT,no-resolve
+  # 系统电话 / IMS / 基带相关的国内 IPv6 VoLTE/VoNR/SIM 注册由 app-policy.conf 默认
+  # 排除 com.android.phone（UID 1001）直连放行，不进入本规则引擎。
+  # 最终兜底
+  - MATCH,PROXY

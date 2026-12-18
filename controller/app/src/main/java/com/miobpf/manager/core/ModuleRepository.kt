@@ -20,6 +20,7 @@ class ModuleRepository {
         val es = eff.optJSONObject("effective_state") ?: JSONObject()
         val ebpf = eff.optJSONObject("ebpf")
         val shared = j.optJSONObject("shared") ?: JSONObject()
+        val autostart = cfg.optJSONObject("autostart")?.optBoolean("enabled", true) ?: true
         return ServiceStatus(
             running = eff.optBoolean("running", false),
             reachable = eff.optBoolean("reachable", false),
@@ -33,6 +34,7 @@ class ModuleRepository {
             stoppedByUser = es.optBoolean("stopped_by_user", false),
             sharedEnabled = shared.optBoolean("enabled", false),
             sharedState = shared.optString("state", ""),
+            autostart = autostart,
         )
     }
 
@@ -63,6 +65,11 @@ class ModuleRepository {
 
     suspend fun setMode(mode: String) {
         val r = RootShell.runCli("mode", mode, timeoutSec = 60)
+        if (!r.ok) cliErr(r)
+    }
+
+    suspend fun setAutostart(enabled: Boolean) {
+        val r = RootShell.runCli("autostart", if (enabled) "on" else "off", timeoutSec = 30)
         if (!r.ok) cliErr(r)
     }
 
@@ -216,8 +223,8 @@ class ModuleRepository {
         }
     }
 
-    suspend fun subSetEnabled(name: String, enable: Boolean) {
-        val r = RootShell.runCli("sub", if (enable) "enable" else "disable", name, timeoutSec = 60)
+    suspend fun subUse(name: String) {
+        val r = RootShell.runCli("sub", "use", name, timeoutSec = 60)
         if (!r.ok) cliErr(r)
     }
 

@@ -1,0 +1,29 @@
+﻿12-18 08:35:36.911 17743 17743 E AndroidRuntime: FATAL EXCEPTION: main
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: PID: 17743
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: java.lang.IllegalStateException: UiAutomationService android.accessibilityservice.IAccessibilityServiceClient$Stub$Proxy@e3a5b09already registered!
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.os.Parcel.createExceptionOrNull(Parcel.java:3365)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.os.Parcel.createException(Parcel.java:3341)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.os.Parcel.readException(Parcel.java:3324)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.os.Parcel.readException(Parcel.java:3266)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.view.accessibility.IAccessibilityManager$Stub$Proxy.registerUiTestAutomationService(IAccessibilityManager.java:1247)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.app.UiAutomationConnection.registerUiTestAutomationServiceLocked(UiAutomationConnection.java:688)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.app.UiAutomationConnection.connect(UiAutomationConnection.java:117)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.app.UiAutomation.connectWithTimeout(UiAutomation.java:386)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.app.UiAutomation.connect(UiAutomation.java:331)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at com.android.uiautomator.core.UiAutomationShellWrapper.connect(UiAutomationShellWrapper.java:36)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at com.android.commands.uiautomator.DumpCommand.run(DumpCommand.java:78)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at com.android.commands.uiautomator.Launcher.main(Launcher.java:83)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit.nativeFinishInit(Native Method)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit.main(RuntimeInit.java:420)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: Caused by: android.os.RemoteException: Remote stack trace:
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at com.android.server.accessibility.UiAutomationManager.registerUiTestAutomationServiceLocked(UiAutomationManager.java:109)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at com.android.server.accessibility.AccessibilityManagerService.registerUiTestAutomationService(AccessibilityManagerService.java:1751)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.view.accessibility.IAccessibilityManager$Stub.onTransact(IAccessibilityManager.java:614)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.os.Binder.execTransactInternal(Binder.java:1436)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.os.Binder.execTransact(Binder.java:1380)
+12-18 08:35:36.911 17743 17762 W IPCThreadState: call to talkWithDriver in joinThreadPool returned error: -9 (Bad file descriptor), FD: -1
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: Error reporting crash
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: java.lang.RuntimeException: Bad file descriptor
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.os.BinderProxy.transactNative(Native Method)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.os.BinderProxy.transact(BinderProxy.java:665)
+12-18 08:35:36.911 17743 17743 E AndroidRuntime: 	at android.app.IActivityManager$Stub$Proxy.handleApplicationCrash(IActivityManager.java:6779)

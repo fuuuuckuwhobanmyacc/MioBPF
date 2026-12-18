@@ -1,0 +1,39 @@
+﻿{
+  "data_dir": "/data/local/tmp/v104-migtest2",
+  "initialized": [
+    "rules/cn_domain.mrs",
+    "rules/cn_ip.mrs"
+  ],
+  "module_dir": "/data/adb/modules/mihomo-ebpf",
+  "ok": true,
+  "play_migration": {
+    "rules_added": [
+      "DOMAIN-SUFFIX,xn--ngstr-lra8j.com,PROXY",
+      "DOMAIN-SUFFIX,googleapis.cn,PROXY",
+      "DOMAIN-SUFFIX,gvt0.com,PROXY",
+      "DOMAIN-SUFFIX,gvt1.com,PROXY",
+      "DOMAIN-SUFFIX,gvt2.com,PROXY",
+      "DOMAIN-SUFFIX,gvt3.com,PROXY",
+      "DOMAIN-SUFFIX,googleusercontent.com,PROXY",
+      "DOMAIN-SUFFIX,googleapis.com,PROXY"
+    ],
+    "dns_added": [
+      "+.xn--ngstr-lra8j.com",
+      "+.googleapis.cn",
+      "+.googleapis.com",
+      "+.gvt1.com",
+      "+.gvt2.com",
+      "+.gvt3.com"
+    ]
+  },
+  "preserved": [
+    "config/app-policy.conf",
+    "config/base.yaml",
+    "config/dns.yaml",
+    "config/inbound.yaml",
+    "config/proxy-groups.yaml",
+    "config/rules.yaml"
+  ],
+  "runtime_dir": "/data/local/tmp/v104-migtest2-rt",
+  "secret_generated": false
+}

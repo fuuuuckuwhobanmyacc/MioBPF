@@ -34,6 +34,8 @@ ui_print "- 运行环境: $ROOT_IMPL"
 chmod 0755 "$MODDIR/bin/mihomo" 2>/dev/null
 chmod 0755 "$MODDIR/bin/mihomoctl" 2>/dev/null
 chmod 0755 "$MODDIR/customize.sh" "$MODDIR/service.sh" "$MODDIR/uninstall.sh" "$MODDIR/dns-guard.sh" 2>/dev/null
+# 模块不再提供 WebUI；清理覆盖升级时可能残留的旧静态页。
+rm -rf "$MODDIR/webroot"
 
 # 4) 初始化持久目录（由 mihomoctl init 完成：只在文件缺失时复制 defaults，
 #    替换 __SECRET__ / __DATA_DIR__ 占位符，生成持久随机 secret；已有配置/订阅/日志绝不覆盖）

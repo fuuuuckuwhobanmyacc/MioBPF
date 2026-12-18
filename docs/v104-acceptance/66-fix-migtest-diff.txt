@@ -1,0 +1,48 @@
+--- migtest-src\rules-v1.0.3-模拟.yaml
++++ fix-mig-out-rules.yaml
+@@ -12,8 +12,16 @@
+     behavior: domain
+     format: mrs
+     path: "/data/adb/mihomo-ebpf/rules/cn_domain.mrs"
+-
+ rules:
++  # Google Play 调度/CDN 例外（mihomoctl init 自动补齐）
++  - DOMAIN-SUFFIX,xn--ngstr-lra8j.com,PROXY
++  - DOMAIN-SUFFIX,googleapis.cn,PROXY
++  - DOMAIN-SUFFIX,gvt0.com,PROXY
++  - DOMAIN-SUFFIX,gvt1.com,PROXY
++  - DOMAIN-SUFFIX,gvt2.com,PROXY
++  - DOMAIN-SUFFIX,gvt3.com,PROXY
++  - DOMAIN-SUFFIX,googleusercontent.com,PROXY
++  - DOMAIN-SUFFIX,googleapis.com,PROXY
+   # Google Play CDN / GGC: force proxy before CN domain/IP rules
+   # 国内域名：直连（dns.nameserver-policy 同步走国内 DoH 返回真实 IP）
+   - RULE-SET,cn_domain,DIRECT
+--- migtest-src\dns-v1.0.3-模拟.yaml
++++ fix-mig-out-dns.yaml
+@@ -24,6 +24,25 @@
+     - 119.29.29.29
+   # 国内域名走国内 DoH 拿真实 IP（配合 rules 中 RULE-SET,cn_domain,DIRECT）
+   nameserver-policy:
++    # Google Play 调度/CDN 域名：强制经代理 DoH（mihomoctl init 自动补齐）
++    "+.xn--ngstr-lra8j.com":
++      - https://dns.google/dns-query#PROXY
++      - https://cloudflare-dns.com/dns-query#PROXY
++    "+.googleapis.cn":
++      - https://dns.google/dns-query#PROXY
++      - https://cloudflare-dns.com/dns-query#PROXY
++    "+.googleapis.com":
++      - https://dns.google/dns-query#PROXY
++      - https://cloudflare-dns.com/dns-query#PROXY
++    "+.gvt1.com":
++      - https://dns.google/dns-query#PROXY
++      - https://cloudflare-dns.com/dns-query#PROXY
++    "+.gvt2.com":
++      - https://dns.google/dns-query#PROXY
++      - https://cloudflare-dns.com/dns-query#PROXY
++    "+.gvt3.com":
++      - https://dns.google/dns-query#PROXY
++      - https://cloudflare-dns.com/dns-query#PROXY
+     rule-set:cn_domain:
+       - https://dns.alidns.com/dns-query
+       - https://doh.pub/dns-query

@@ -1,0 +1,10 @@
+﻿{
+  "ok": true,
+  "result": {
+    "name": "cn_domain",
+    "ok": true,
+    "sha256": "0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6",
+    "bytes": 532882,
+    "hot_reloaded": true
+  }
+}

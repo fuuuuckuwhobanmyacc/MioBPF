@@ -1,0 +1,4 @@
+﻿1273cfc4777a003e0c80302f76c41d06232274a363be7f18973a5f99020e6a08  D:\workspace\2026-12-18-03-10-36\dist\MioBPF-v1.0.8.zip
+f0467b74d860c7d4d7c7d9ff1649ea2af6d8d9f4c342ab57a55ea375a4e1ece7  D:\workspace\2026-12-18-03-10-36\build\mihomoctl-arm64
+27916849  D:\workspace\2026-12-18-03-10-36\dist\MioBPF-v1.0.8.zip
+7340192  D:\workspace\2026-12-18-03-10-36\build\mihomoctl-arm64

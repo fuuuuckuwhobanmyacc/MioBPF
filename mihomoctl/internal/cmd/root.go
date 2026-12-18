@@ -62,6 +62,7 @@ Lifecycle & config:
   restart                       stop then start
   status                        configured + effective status (shared without hotspot = pending)
   mode [rule|global|direct]     show or change top-level mode in config/base.yaml (validates; hot reloads when running)
+  autostart [on|off]            show or change whether service.sh starts the core at boot
 
 Probe & diagnostics:
   probe                         read-only device capability probe (kernel/cgroup2/bpf/tc/SELinux/Private DNS/route)
@@ -79,11 +80,14 @@ Subscriptions (local type:file providers):
   sub add <name> <url|local-path> [--interval hours] [--header 'Name: Value']...
   sub current [--node <name>]   currently used subscription with usage/expiry info (for dashboard)
   sub remove <name>
-  sub enable <name> | sub disable <name>
+  sub use <name> | sub enable <name>
+                                  switch to this as the only enabled subscription
   sub update <name|all>         fetch, validate, atomic replace; hot reload provider when running
 
 Rules:
   rules update <name|all> [--url URL] [--sha256 HEX]
+                          backup .bak, atomic replace; hot reload ordinary rule sets,
+                          restart core when referenced by bypass-rule-set
   rules list
 
 Core:
@@ -146,6 +150,8 @@ func Run(args []string) int {
 		val, err = cmdStatus(rest)
 	case "mode":
 		val, err = cmdMode(rest)
+	case "autostart":
+		val, err = cmdAutostart(rest)
 	case "probe":
 		val, err = cmdProbe(rest)
 	case "diagnose":
@@ -264,6 +270,10 @@ func cmdInit(args []string) (any, error) {
 		}
 		initialized = append(initialized, "config/"+name)
 	}
+	playMigration, merr := configx.MigratePlayExceptions(p)
+	if merr != nil {
+		return fail(errs.Wrap(errs.CodeInternal, merr, "migrate Play exceptions"))
+	}
 	// app-policy.conf
 	policyDst := p.ConfigFragment("app-policy.conf")
 	if fsx.Exists(policyDst) {
@@ -303,6 +313,7 @@ func cmdInit(args []string) (any, error) {
 		"initialized":      initialized,
 		"preserved":        preserved,
 		"secret_generated": secret != "",
+		"play_migration":   playMigration,
 	}), nil
 }
 
@@ -508,6 +519,7 @@ func cmdStatus(args []string) (any, error) {
 	}
 	configured["fragments_changed_since_merge"] = len(stale) > 0
 	configured["unmerged_fragments"] = stale
+	configured["autostart"] = autostartInfo(p)
 
 	eff := map[string]any{
 		"running": running,

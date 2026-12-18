@@ -37,7 +37,7 @@ func parseHeaderFlags(headers []string) (map[string]string, error) {
 
 func cmdSub(args []string) (any, error) {
 	if len(args) == 0 {
-		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub list|add|remove|enable|disable|update ..."))
+		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub list|add|remove|use|enable|update ..."))
 	}
 	p := paths.Load()
 	switch args[0] {
@@ -133,19 +133,44 @@ func cmdSub(args []string) (any, error) {
 			return nil, rerr
 		}
 		return obj(map[string]any{"removed": op.Name, "hot_reloaded": op.HotReloaded, "warnings": op.Warnings}), nil
-	case "enable", "disable":
+	case "enable":
 		a, err := nest.Parse(args[1:], "quiet")
 		if err != nil {
-			return fail(errs.Wrap(errs.CodeUsage, err, "sub "+args[0]))
+			return fail(errs.Wrap(errs.CodeUsage, err, "sub enable"))
 		}
 		if len(a.Pos) != 1 {
-			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub %s <name>", args[0]))
+			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub enable <name>"))
 		}
-		op, eerr := subx.SetEnabled(p, a.Pos[0], args[0] == "enable")
+		op, eerr := subx.Use(p, a.Pos[0])
 		if eerr != nil {
 			return nil, eerr
 		}
-		return obj(map[string]any{"name": op.Name, "enabled": args[0] == "enable", "hot_reloaded": op.HotReloaded, "warnings": op.Warnings}), nil
+		return obj(map[string]any{
+			"name":         op.Name,
+			"enabled":      true,
+			"hot_reloaded": op.HotReloaded,
+			"restarted":    op.Restarted,
+			"warnings":     op.Warnings,
+		}), nil
+	case "use":
+		a, err := nest.Parse(args[1:], "quiet")
+		if err != nil {
+			return fail(errs.Wrap(errs.CodeUsage, err, "sub use"))
+		}
+		if len(a.Pos) != 1 {
+			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub use <name>"))
+		}
+		op, uerr := subx.Use(p, a.Pos[0])
+		if uerr != nil {
+			return nil, uerr
+		}
+		return obj(map[string]any{
+			"name":         op.Name,
+			"enabled":      true,
+			"hot_reloaded": op.HotReloaded,
+			"restarted":    op.Restarted,
+			"warnings":     op.Warnings,
+		}), nil
 	case "update":
 		a, err := nest.Parse(args[1:], "quiet")
 		if err != nil {

@@ -202,7 +202,7 @@ func Start(p paths.Paths, opts StartOptions) (*StartResult, error) {
 		st.CoreVersion = version
 		st.StoppedByUser = false
 		st.LastError = ""
-		if b, berr := configx.Build(p); berr == nil {
+		if b, berr := configx.BuildFast(p); berr == nil {
 			st.SharedState = b.Shared.State
 		}
 		WriteEffective(p, st)

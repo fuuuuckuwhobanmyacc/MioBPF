@@ -14,6 +14,7 @@ import (
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/store"
+	"mihomoctl/internal/submeta"
 )
 
 type Index struct {
@@ -38,6 +39,7 @@ type Node struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Provider string `json:"provider,omitempty"`
+	Enabled  bool   `json:"enabled"`
 }
 
 type providerData struct {
@@ -117,6 +119,18 @@ func FromMerged(merged map[string]any, p paths.Paths) *Index {
 		Groups:      []Group{},
 	}
 	providerNodes := map[string][]string{}
+	mergedProviders := map[string]bool{}
+
+	metaState, metaPresent, metaErr := submeta.Load(p)
+	if metaErr != nil {
+		idx.Warnings = append(idx.Warnings, "subscriptions/meta.json unusable: "+metaErr.Error())
+	}
+	metaEnabled := map[string]bool{}
+	if metaState != nil {
+		for name, sub := range metaState.Subscriptions {
+			metaEnabled[name] = sub.Enabled
+		}
+	}
 
 	// Inline proxies.
 	for _, it := range asList(merged["proxies"]) {
@@ -132,14 +146,16 @@ func FromMerged(merged map[string]any, p paths.Paths) *Index {
 			idx.Warnings = append(idx.Warnings, "duplicate node name: "+name)
 			continue
 		}
-		idx.Nodes[name] = Node{Name: name, Type: str(m["type"])}
+		idx.Nodes[name] = Node{Name: name, Type: str(m["type"]), Enabled: true}
 	}
 
-	// File providers.
+	// File providers from the merged runtime config (enabled subscriptions plus
+	// unmanaged custom providers).
 	providers := asMap(merged["proxy-providers"])
 	providerNames := make([]string, 0, len(providers))
 	for name := range providers {
 		providerNames = append(providerNames, name)
+		mergedProviders[name] = true
 	}
 	sort.Strings(providerNames)
 	for _, name := range providerNames {
@@ -174,11 +190,16 @@ func FromMerged(merged map[string]any, p paths.Paths) *Index {
 				continue
 			}
 			nd.Provider = name
+			nd.Enabled = true
+			if enabled, managed := metaEnabled[name]; managed {
+				nd.Enabled = enabled
+			}
 			idx.Nodes[nd.Name] = nd
 		}
 	}
 
-	// Groups.
+	// Groups. Membership comes from the merged runtime config, so nodes from
+	// disabled subscriptions never appear as members of PROXY/SMART.
 	for _, it := range asList(merged["proxy-groups"]) {
 		g := asMap(it)
 		if g == nil {
@@ -211,6 +232,31 @@ func FromMerged(merged map[string]any, p paths.Paths) *Index {
 			}
 		}
 		idx.Groups = append(idx.Groups, grp)
+	}
+
+	// Keep local nodes of subscriptions that are not present in the runtime
+	// (disabled subscriptions, or a missing provider definition) browsable while
+	// the core is stopped. Their Enabled flag reflects meta.json.
+	if metaPresent && metaState != nil {
+		for _, name := range metaState.Names() {
+			if mergedProviders[name] {
+				continue
+			}
+			nodes, err := parseProxiesFile(p.ProviderFile(name))
+			if err != nil {
+				idx.Warnings = append(idx.Warnings, fmt.Sprintf("subscription %q provider file unusable (%v)", name, err))
+				continue
+			}
+			for _, nd := range nodes {
+				if _, exists := idx.Nodes[nd.Name]; exists {
+					idx.Warnings = append(idx.Warnings, fmt.Sprintf("node name %q also appears in subscription %q", nd.Name, name))
+					continue
+				}
+				nd.Provider = name
+				nd.Enabled = metaState.Subscriptions[name].Enabled
+				idx.Nodes[nd.Name] = nd
+			}
+		}
 	}
 	return idx
 }

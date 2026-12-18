@@ -1,0 +1,25 @@
+﻿{
+  "auto_named": true,
+  "hot_reloaded": false,
+  "nodes_index": "/data/local/tmp/v104-multi/cache/nodes-index.json",
+  "ok": true,
+  "runtime_sha256": "efab440d0d9eb0f1b937ff865ffe9a6455715dbf7d075caeea0f70ba608f4481",
+  "subscription": {
+    "name": "免流云机场",
+    "source": "https://***",
+    "kind": "remote",
+    "enabled": true,
+    "added_at": "2026-12-18T00:16:19Z",
+    "updated_at": "2026-12-18T00:16:19Z",
+    "last_status": "ok",
+    "userinfo": {
+      "upload": 7276198457,
+      "download": 1642746830115,
+      "total": 10995116277760,
+      "expire": 1839734418
+    },
+    "sha256": "d2cb0ab8a1d7838df3284dc083728dabb22285cf87d664022d9c1a0f65babb25",
+    "node_count": 40
+  },
+  "warnings": []
+}

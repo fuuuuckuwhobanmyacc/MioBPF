@@ -6,10 +6,10 @@
 
 | 路径 | 说明 |
 |---|---|
-| `dist/MioBPF-v1.0.3.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集、可选 WebUI（v1.0.3：`nodes preselect` 免 `mihomo -t` 快速提交，切换节点约 0.2s） |
+| `dist/MioBPF-v1.0.4.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集（v1.0.4：Google Play 修复并保留 `cn_ip` 旁路；规则更新按 bypass 分级重载/回滚；旧配置自动补写 Play 例外） |
 | `dist/MioBPF-Controller-v1.0.2.apk` | Android 控制器 App（NetProxy 同款 Miuix 界面：仪表盘/节点/订阅/设置 + 状态栏磁贴，见 `docs/controller.md`；v1.0.2：移除仪表盘订阅卡与各页右上刷新，节点延迟区可单击单测速，订阅名留空自动取名） |
 | `controller/` | 控制器 App 源码（Kotlin + Jetpack Compose + Miuix 0.9.4，纯离线可构建） |
-| `module/` | 模块源目录（`module.prop`、`defaults/`、`webroot/`、`bin/mihomo`） |
+| `module/` | 模块源目录（`module.prop`、`defaults/`、`bin/mihomo`） |
 | `mihomoctl/` | Go 控制 CLI 源码（`gopkg.in/yaml.v3` Node API、单元测试） |
 | `tests/integration.sh` + `tests/http_server.py` | 主机侧端到端集成测试（使用同提交真实 mihomo 做 `-t` 校验） |
 | `build.sh` | 构建 `mihomoctl`（linux/arm64）、组装模块、打包 `dist/MioBPF-v<version>.zip` |
@@ -20,10 +20,10 @@
 
 关键哈希（本次构建）：
 
-- `dist/MioBPF-v1.0.3.zip`：`68e37cdfc7bd03a0488cfa6b6640487b15f2e5517497bc36055e0e4a8f7457cb`（27,281,718 字节）
+- `dist/MioBPF-v1.0.4.zip`：`f4a8006d592ebc44c49770821b55339b7c1b44bc689f127e1439eb91a1471a05`（27,291,995 字节）
 - `dist/MioBPF-Controller-v1.0.2.apk`：`4fcd23c6ed8c8ca7179c2ac5e1543e93df9aa4b5c7b1003c0176cb2ef53e1dfb`（12,747,825 字节）
 - `module/bin/mihomo`（固定核心）：`d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`
-- `build/mihomoctl-arm64`：`6d193c1fe285addbae6b549a39fa74672d190ddcedebe4e77ecd69bd07670bd6`
+- `build/mihomoctl-arm64`：`44a267479e770f9e3027cdb61167cf07325b52aaeab57b514a383cfc51dc6e40`
 - 离线规则：`cn_ip.mrs` `aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7`；`cn_domain.mrs` `0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6`
 
 ---
@@ -103,7 +103,7 @@ listeners:
 模块严格隔离三层目录：
 
 1. **模块目录** `/data/adb/modules/mihomo-ebpf/`（刷入覆盖升级可整体替换）
-   `module.prop`、`customize.sh`、`service.sh`、`uninstall.sh`、`dns-guard.sh`（可选）、`bin/mihomo`、`bin/mihomoctl`、`defaults/`、`webroot/index.html`。
+   `module.prop`、`customize.sh`、`service.sh`、`uninstall.sh`、`dns-guard.sh`（可选）、`bin/mihomo`、`bin/mihomoctl`、`defaults/`。
 2. **持久数据目录** `/data/adb/mihomo-ebpf/`（覆盖升级不触碰）
    - `config/*.yaml`：唯一事实源（base / inbound / dns / proxy-groups / rules / 可选 custom）
    - `config/app-policy.conf`：分应用策略
@@ -120,16 +120,17 @@ listeners:
 - 每次 Patch 前校验 `cache/revisions.json` 中的内容哈希；冲突时拒绝覆盖并提示先执行 `mihomoctl merge` 重载基线。
 - 所有外部调用显式传绝对路径：`mihomo -d /data/adb/mihomo-ebpf -f /data/adb/mihomo-ebpf/runtime/config.yaml`。
 - 停服静默：`merge`、`nodes preselect`、`sub` 配置变更、`rules update`、`core update` 在核心停止时绝不自动拉起（`core update` 按规格会重启以做健康检查）。
+- 升级迁移：覆盖升级保留已有 `config/*.yaml`；`mihomoctl init` 仅对旧配置缺失的 Play 规则/DNS 例外做幂等补写，不覆盖已有字段（v1.0.4，见下）。
 - 空闲/离线启动：内置 `cn_ip.mrs` / `cn_domain.mrs`，默认关闭 `prefer-asn` 与 `uselightgbm`。
 - 诚实状态：`probe` 探测不到的一律 `unknown`；`shared` 无下游网卡报 `pending`；`diagnose` 对损坏 JSON/YAML 省略原文并注明原因。
 
 ### 默认配置要点
 
 - `base.yaml`：`ipv6: true`、`external-controller: 127.0.0.1:9090`、首次安装生成的 48 位十六进制随机持久 `secret`、`profile.store-selected: false`。
-- `inbound.yaml`：单一 `type: ebpf`（`mode: local`、`bypass-rule-set: [cn_ip]`、`local.data-plane: cgroup`、`dns-mode: hijack`、`ipv6: true`、`bypass-private-address: true`）；不叠加 TUN。
-- `dns.yaml`：`enhanced-mode: fake-ip`、`dns.ipv6: false`；`default-nameserver` 与 `proxy-server-nameserver` 为国内 IP 直连 DNS（防循环）；`nameserver` 为经 `#PROXY` 的海外 DoH；`nameserver-policy` 让 `rule-set:cn_domain` 走国内 DoH；`fake-ip-filter` 保留局域网/时钟/连通性检测等真实解析。
+- `inbound.yaml`：单一 `type: ebpf`（`mode: local`、`bypass-rule-set: [cn_ip]`、`local.data-plane: cgroup`、`dns-mode: hijack`、`ipv6: true`、`bypass-private-address: true`）；不叠加 TUN。保留 `bypass-rule-set: [cn_ip]` 以沿用 IMS/SIM 稳定基线；Google Play 调度/CDN 域名通过 DNS 与规则例外走海外代理（见“排障”）。
+- `dns.yaml`：`enhanced-mode: fake-ip`、`dns.ipv6: false`；`default-nameserver` 与 `proxy-server-nameserver` 为国内 IP 直连 DNS（防循环）；`nameserver` 为经 `#PROXY` 的海外 DoH；`nameserver-policy` 中 Google Play 调度/CDN 域名（`xn--ngstr-lra8j.com`、`googleapis.cn`、`googleapis.com`、`gvt1-3.com`）排在 `rule-set:cn_domain` 之前并指定代理 DoH，后者仍走国内 DoH；`fake-ip-filter` 保留局域网/时钟/连通性检测等真实解析，不包含 `cn_domain`。
 - `proxy-groups.yaml`：`PROXY`（`type: select`，候选 `SMART`、`DIRECT` 及 `sub add` 注入的订阅节点 `use`）；`SMART`（`type: smart`、`url`、`interval: 300`、`lazy`、`prefer-udp`、`penalize-unstable`、`empty-fallback: REJECT`、`uselightgbm: false`、`collectdata: false`）。**首次安装无订阅时 `PROXY` 默认 `DIRECT` 且 `SMART` 带 `REJECT` 占位项**（避免未配置节点就断网或静默直连）；首次 `sub add` 自动移除 `REJECT` 占位。添加订阅后可执行 `mihomoctl nodes preselect PROXY SMART` 切到 Smart 自动选择，或预选具体节点。
-- `rules.yaml`：`rule-providers.cn_ip/cn_domain` 使用绝对路径 `__DATA_DIR__/rules/*.mrs`（安装时替换）；私网/IPv6 本地保留段直连；`RULE-SET,cn_domain,DIRECT`、`RULE-SET,cn_ip,DIRECT,no-resolve`；`MATCH,PROXY`。
+- `rules.yaml`：`rule-providers.cn_ip/cn_domain` 使用 `type: file` 和 `__DATA_DIR__/rules/*.mrs`（安装时替换为绝对路径）；Google Play 的 8 条显式 PROXY 规则（`xn--ngstr-lra8j.com`、`googleapis.cn`、`gvt0-3.com`、`googleusercontent.com`、`googleapis.com`）位于 `RULE-SET,cn_domain,DIRECT` 之前；私网/IPv6 本地保留段直连；`RULE-SET,cn_ip,DIRECT,no-resolve`；`MATCH,PROXY`。
 - `app-policy.conf`：默认 `0:com.android.phone bypass`、`0:com.android.providers.telephony bypass`（保障 IMS/VoLTE/VoNR/SIM 国内 IPv6 注册直连放行）。
 
 ---
@@ -139,8 +140,8 @@ listeners:
 ### 刷入
 
 1. 确认设备 arm64-v8a 且已 Root（Magisk / KernelSU / APatch）。
-2. 刷入 `dist/MioBPF-v1.0.3.zip` 并重启。
-3. 安装控制器 App（推荐）：`adb install -r dist/MioBPF-Controller-v1.0.1.apk`，打开 **MioBPF** 并在 KernelSU/Magisk 中允许一次 Root；页面与磁贴说明见 `docs/controller.md`。
+2. 刷入 `dist/MioBPF-v1.0.4.zip` 并重启。
+3. 安装控制器 App（推荐）：`adb install -r dist/MioBPF-Controller-v1.0.2.apk`，打开 **MioBPF** 并在 KernelSU/Magisk 中允许一次 Root；页面与磁贴说明见 `docs/controller.md`。
 4. 查看 `/data/adb/mihomo-ebpf/data/logs/service.log` 与 `mihomo.log`。
 5. **Android 设置 → 网络 → 私人 DNS（Private DNS）设为“关闭”**（不要选“自动”，否则 DoT 853 会绕过 53 端口劫持）；从“自动”改为“关闭”后建议开关一次 Wi-Fi，让解析器立即生效。
 6. CLI 入口：`/data/adb/modules/mihomo-ebpf/bin/mihomoctl`（建议 `alias mihomoctl=/data/adb/modules/mihomo-ebpf/bin/mihomoctl`；以下命令均在 root shell 执行）。
@@ -175,6 +176,8 @@ mihomoctl sub enable|disable|remove demo
 # 规则
 mihomoctl rules list
 mihomoctl rules update cn_ip|cn_domain|all [--url URL] [--sha256 HEX]
+#   普通规则集热重载；被 bypass-rule-set 引用的 cn_ip 会重启核心以刷新 BPF map；
+#   成功/失败都保留 rules/<name>.mrs.bak，失败自动还原并尝试拉起旧核心
 
 # 运行态 API
 mihomoctl delay proxy "节点名" --url https://www.gstatic.com/generate_204 --timeout 5000
@@ -201,7 +204,8 @@ mihomoctl shared sync            # 动态探测下联网卡并追加到 shared.i
 - 先下载/读取到临时文件并校验（YAML 可解析、`proxies` 非空、节点名唯一/有 type；`.mrs` 校验 zstd magic 与最小长度），任何失败都保留旧文件、旧索引、旧 runtime。
 - 失败时在 `subscriptions/meta.json` 记录 `last_status: error` 与脱敏后的 `last_error`。
 - 变更订阅后重建 `nodes-index.json`；若某个 `select` 组 `default-selected` 失效，回退到组内首项并输出告警（禁用/移除订阅同样处理）。
-- 运行中：`sub update` 调 `PUT /providers/proxies/<name>` 热重载（失败则回滚文件与索引）；`rules update` 调 `PUT /providers/rules/<name>`（失败回滚旧规则文件）；新增/删除/启停订阅与 `apps` 变更调 `PUT /configs` 热重载。
+- 运行中：`sub update` 调 `PUT /providers/proxies/<name>` 热重载（失败则回滚文件与索引）；`rules update` 对被 `bypass-rule-set` 引用的规则集（当前为 `cn_ip`）默认重启核心以同步内核 BPF map，普通规则集仍调 `PUT /providers/rules/<name>` 热重载；新增/删除/启停订阅与 `apps` 变更调 `PUT /configs` 热重载。
+- 规则更新先备份旧文件为 `rules/<name>.mrs.bak` 再原子替换；重启或热重载失败时还原 `.mrs.bak` 并（重启路径）重新拉起核心，错误会出现在命令结果的 `error` 中。更新过程不修改 `config/rules.yaml`、`config/dns.yaml`、`config/custom.yaml`。停服时只替换本地规则文件，不会自动拉起核心。
 - 自定义 Header 由 Go HTTP 客户端在进程内直接发送，**不会出现在任何命令行参数或临时 headers 文件中**；`meta.json` 权限 0600，所有 `sub list` / 诊断输出中 URL 为 `scheme://***`、Header 值为 `***`。
 - 核心更新：下载/读取 → 识别 gzip → 校验 arm64 ELF 头 →（可选）SHA-256 → 用新二进制对当前 `runtime/config.yaml` 执行 `mihomo -t` → 备份旧核心到 `bin/mihomo.bak` → 原子替换 → 重启健康检查；失败自动恢复 `bin/mihomo.bak` 与 `core-meta.json` 并重启旧核心。
 
@@ -234,24 +238,29 @@ block_dns53=false   # 可选：阻断上游接口 53（可能影响 bypass 应�
 
 在 `base.yaml` 顶层加入 `lgbm-url`、`lgbm-auto-update: true`、`lgbm-update-interval: 24`，在 `profile` 下加入 `smart-collector-size`，把 `SMART` 组改为 `uselightgbm: true`、`collectdata: true`；`prefer-asn: true` 需在 `data/geo/` 放置 ASN mmdb 并在 `geox-url.asn` 配置来源。默认全部关闭，保证离线/低耗启动。
 
-### 可选：KSU 轻量 WebUI
+### 排障：Google Play 下载与 bypass 规则集更新
 
-`module/webroot/index.html` 为自包含静态页（无外部依赖）。在 KernelSU 支持的 WebUI 宿主中打开后可填写控制器地址 `http://127.0.0.1:9090` 与 `secret`（读取 `config/base.yaml`）查看代理组、测速、切换（仅本次运行）、清空 Smart 缓存。持久默认节点请使用 `mihomoctl nodes preselect`。
+- 默认保留 `bypass-rule-set: [cn_ip]`；Google Play 的调度/CDN 域名必须继续由显式规则和海外 DNS 策略处理，否则可能解析到国内不可达 GGC IP：
+  - `*.xn--ngstr-lra8j.com`、`services.googleapis.cn`、`play-fe.googleapis.com` 在核心日志中应命中 `PROXY`；
+  - `config/dns.yaml` 中的 Google Play `nameserver-policy` 必须位于 `rule-set:cn_domain` 之前。
+- 若再次出现 `CANNOT_CONNECT (8)` 或 APK 0 字节：先确认 `PROXY` 选中了非“送中”的海外节点（`profile.store-selected:false` 时核心重启/重载会回到 `proxy-groups.yaml` 的 `default-selected`），并核实 `services.googleapis.cn`、`play-fe.googleapis.com`、`*.xn--ngstr-lra8j.com` 的 DNS 与规则命中。
+- `liuran001/mihomo` 的 `withFakeIP` 在启用 `bypass-rule-set` 时会先解析真实 IP 并按旁路集合判断。若 Google 再次下发不可达的国内 GGC IP，可临时清空 `bypass-rule-set` 作为对照（会改变 DNS 行为），验证后恢复；不要把清空后的配置留作默认值。
+- 规则集更新：`cn_ip` 被 `bypass-rule-set` 引用，更新 `cn_ip.mrs` 会重启核心（预期行为）以刷新内核 BPF map；`cn_domain.mrs` 等普通规则集热重载且不中断连接。更新前会备份 `<name>.mrs.bak`；重启失败会还原备份并尝试拉起旧核心。
 
 ---
 
 ## 构建与测试
 
 ```bash
-bash build.sh            # 构建 linux/arm64 CLI、组装 module、生成 dist/MioBPF-v1.0.2.zip
+bash build.sh            # 构建 linux/arm64 CLI、组装 module、生成 dist/MioBPF-v1.0.4.zip
 bash build-controller.sh # 构建控制器 App（Gradle 9.9.1 离线），生成 dist/MioBPF-Controller-v1.0.1.apk
 ```
 
 - 控制器单测：`JAVA_HOME=D:/AgentTools/jdk-17.0.2 GRADLE_USER_HOME=D:/AgentTools/gradle-home D:/AgentTools/_toolchain/gradle-9.9.1/bin/gradle --offline -p controller :app:testDebugUnitTest`（格式化/到期天数/磁贴状态映射/shell 引用）。
 
 - 构建环境：Go 1.22+（本次使用 Go 1.27.0，纯 Go、`CGO_ENABLED=0`）。`build.sh` 会优先使用 `GO_BIN`、PATH 中的 `go`，或 `D:/AgentTools/_toolchain` 下的工具链；`versionCode` 由构建自动生成为 `YYYYMMDD`，`version` 手动维护。
-- 单元测试：`cd mihomoctl && go test ./...`（覆盖 YAML 注释保留 Patch、脱敏、多用户 app-policy、mrs/ELF 校验、订阅校验、路由解析、参数解析等）。
-- 端到端集成测试（本次 **64 PASS / 0 FAIL**，日志 `build/it.log`）：
+- 单元测试：`cd mihomoctl && go test ./...`（覆盖 YAML 注释保留 Patch、脱敏、多用户 app-policy、mrs/ELF 校验、订阅校验、路由解析、参数解析；新增默认 Play 规则/DNS 策略、`rules update` 的 bypass 规则集重启/普通规则集热重载/`.bak` 回滚、旧配置 Play 例外幂等迁移等测试）。
+- 端到端集成测试（2026-12-18 Play 修复后 **75 PASS / 0 FAIL**；Windows/Git Bash 下建议设置 `PYTHONUTF8=1`）：
 
 ```bash
 MIHOMO_TEST_CORE=/path/to/mihomo-windows-amd64-ebpf.exe \
@@ -259,7 +268,7 @@ MIHOMOCTL=build/host/mihomoctl.exe \
 bash tests/integration.sh
 ```
 
-测试使用真实同提交 `mihomo -t` 校验，覆盖：初始化/重入保留、merge、远端订阅（自定义 Header、`Subscription-Userinfo`、脱敏）、节点索引与停服预选、更新失效回退、失败保留旧文件、规则更新/回滚、多用户分应用、诊断脱敏与损坏文件省略、probe/status/shared、非法核心拒绝、运行态热重载、stop 以及启动失败回滚 `.bak`。
+测试使用真实同提交 `mihomo -t` 校验，覆盖：初始化/重入保留、merge、默认 Play 规则/DNS 策略与 `cn_ip` 旁路保留、远端订阅（自定义 Header、`Subscription-Userinfo`、脱敏）、节点索引与停服预选、更新失效回退、失败保留旧文件、规则更新 `.bak`、更新 `cn_ip` 触发重启 / `cn_domain` 热重载、更新不修改 `config/rules.yaml` / `dns.yaml` / `custom.yaml`、多用户分应用、诊断脱敏与损坏文件省略、probe/status/shared、非法核心拒绝、运行态热重载、stop 以及启动失败回滚 `.bak`。
 
 ---
 
@@ -284,7 +293,7 @@ bash tests/integration.sh
 - **核心/诊断/内置脚本**：`core update`（同版 arm64 核心副本）备份并重启健康检查通过、`core rollback` 通过、非法核心拒绝；`diagnose` 40KB 诊断包确认无 secret / 订阅 URL / 节点 UUID / 域名；`uninstall.sh` 停服并清理 `/dev/mihomo-ebpf` 且保留 `/data/adb/mihomo-ebpf`。
 - **真机测试发现并修复的问题**：`module/dns-guard.sh` 的 `read_conf()` 在最后一行配置项测试为假（如 `block_dns53=false`）时返回非零，导致启用时误报“无配置文件”。v1.0.1 已修复，真机实测 `iptables`/`ip6tables` 在 `wlan0` 的 OUTPUT 添加 tcp/udp 853 REJECT，`disable` 后规则 0 残留。
 - **同机冲突提示**：NetProxy 等同样占用 `127.0.0.1:9090` 或使用 cgroup/TC 接管的模块不能与 MioBPF 同时运行；测试结束后已恢复设备原 NetProxy 运行、MioBPF 置 `disable` 保留数据。
-- **尚未在真机覆盖**：热点/USB 共享（shared/hybrid 实际热点）、VoLTE/VoNR/IMS 真实通话、不同版本 arm64 核心更新、`bpftool` 级别残留列举（设备无 bpftool）。
+- **尚未在真机覆盖**：热点/USB 共享（shared/hybrid 实际热点）、不同版本 arm64 核心更新、`bpftool` 级别残留列举（设备无 bpftool）。
 
 ---
 
@@ -319,14 +328,28 @@ bash tests/integration.sh
 
 ---
 
+### 模块 v1.0.4：Google Play 修复、规则更新分级重载与旧配置迁移（2026-12-18）
+
+- **产物**：`dist/MioBPF-v1.0.4.zip`（27,291,995 字节，SHA-256 `f4a8006d592ebc44c49770821b55339b7c1b44bc689f127e1439eb91a1471a05`）；`module.prop` 的 `version=v1.0.4`；已构建，尚未刷入真机。
+- **存量升级（选项 B）**：`mihomoctl init` 在保留已有配置的前提下，仅补写旧 `config/rules.yaml` 中缺失的 Play 规则与 `config/dns.yaml` 中缺失的 Play DNS 例外；不覆盖已有字段，重复执行无变化。`customize.sh` 覆盖升级时会自动调用 init。
+- **最终配置**：保留 `cgroup + hijack + bypass-rule-set: [cn_ip]`；加入 Play 的 8 条显式 PROXY 规则与 6 个 Play 域名 `nameserver-policy`（位于 `rule-set:cn_domain` 之前），`fake-ip-filter` 不加入 `cn_domain`。详见“排障：Google Play 下载与 bypass 规则集更新”和默认模板。
+- **Play**：在节点 `🇺🇸美国•移联01` 下清 Play 缓存后，完整下载并安装 `com.facebook.katana`（约 112.9 MB；07:18:24 INSTALLED）；`services.googleapis.cn`、`play-fe.googleapis.com`、`*.xn--ngstr-lra8j.com` 命中 PROXY，未再走国内 GGC 死 IP。此前去掉 bypass 的试验配置曾以 `com.facebook.aura` 验证成功，最终采用保留 bypass 的基线。
+- **IMS/SIM**：用户实测真实 VoLTE 通话可正常听到声音、短信可接收；测试期间 Phone1 `IN_SERVICE`、IMS network connected，最新 `mIsImsRegistered='true'`（按 Phone1 / `mMccmnc=46001` 核对）。
+- **rules update**：`cn_ip` 被 `bypass-rule-set` 引用，更新时触发核心重启；`cn_domain` 等普通规则集热重载；更新前保存 `.mrs.bak`，重启失败自动还原并拉起旧核心。2026-12-18 Windows + 同提交 eBPF 主机核心下集成测试 75 PASS / 0 FAIL，Go 单测通过。
+- **已知限制**：Play/IMS 验证基于 v1.0.3 运行配置；Play 完整下载测试使用固定 `🇺🇸美国•移联01`。设备当前 PROXY 已切换为 `🇯🇵日本•移联01`，尚未用日本节点重复完整 Play 下载验证。v1.0.4 包已构建但未刷入设备，`rules update` 触发重启/回滚与旧配置迁移仍需刷入后真机验收。
+
+---
+
 ## 需在真机完成的最终验收（主机无法替代）
 
 主机侧已完成所有可离线验证的逻辑与真实 `-t` 校验；以下 eBPF 内核/Android 行为仍需在目标 arm64 设备上确认：
 
-- 刷入/重启不卡开机，覆盖升级后 `/data/adb/mihomo-ebpf/` 配置与订阅完整保留；
+- 刷入 v1.0.4 并重启不卡开机；从 v1.0.3 覆盖升级后 `/data/adb/mihomo-ebpf/` 配置与订阅保留，旧配置缺失的 Play 例外由 `init` 幂等补写且不改其他字段；
 - `mihomoctl status` 显示 `reachable: true`，`GET /ebpf` 可见 active inbound，TCP/UDP 与 DNS 接管生效；
 - `cn_ip` 旁路生效且 IPv4/IPv6 节点混用正常（IPv4-only 节点不断网，IPv6 入口保持可用）；
-- 系统电话/IMS（`com.android.phone`）默认豁免，VoLTE/VoNR/SIM 注册与国内 IPv6 通话正常；
+- 系统电话/IMS（`com.android.phone`）默认豁免，VoLTE/VoNR/SIM 注册与国内 IPv6 通话正常（2026-12-18 已通过真实 VoLTE 通话与短信验证）；
+- 日本节点下清 Play 缓存后完成一次完整 APK 下载/安装（当前已通过 `/dns/query` 确认 Play 域名返回 `142.251.*` 海外地址）；
+- 刷入 v1.0.4 后验证 `rules update cn_domain` 热重载不重启、`rules update cn_ip` 重启且 `status` 仍显示 cgroup active、失败时还原 `.mrs.bak`；
 - 关闭私人 DNS 后无明显 DNS 泄露；`dns-mode: hijack` 下 `su -c curl` 无自我回环；
 - `mihomoctl stop` / 卸载后网络立即恢复且无残留 TC qdisc/filter、cgroup attach、BPF pin（`bpftool prog/map/link show` 核对）；
 - `core update` 在真机执行 arm64 新二进制的 `-t` 与重启健康检查，以及失败自动回滚到 `bin/mihomo.bak`；

@@ -1,0 +1,121 @@
+﻿Fri Dec 18 09:22:59 CST 2026
+id=mihomo-ebpf
+name=MioBPF
+version=v1.0.8
+---
+WEBROOT_ABSENT
+total 36
+drwxr-xr-x  4 root root 3452 1970-02-17 01:04 .
+drwx------ 16 root root 3452 1970-02-17 01:04 ..
+drwxr-xr-x  2 root root 3452 2026-12-18 09:22 bin
+drwxr-xr-x  2 root root 3452 2026-12-18 09:22 defaults
+-rwxr-xr-x  1 root root 4549 2026-12-18 09:22 dns-guard.sh
+-rw-r--r--  1 root root  197 2026-12-18 09:22 module.prop
+-rwxr-xr-x  1 root root 4340 2026-12-18 09:22 service.sh
+-rwxr-xr-x  1 root root 1119 2026-12-18 09:22 uninstall.sh
+---
+{
+  "enabled": false,
+  "ok": true,
+  "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+  "persisted": true
+}
+---
+{
+  "configured": {
+    "autostart": {
+      "enabled": false,
+      "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+      "persisted": true
+    },
+    "controller": "127.0.0.1:9090",
+    "ebpf_mode": "local",
+    "fragments_changed_since_merge": false,
+    "runtime_modified_at": "2026-12-18T01:21:52Z",
+    "runtime_present": true,
+    "runtime_sha256": "e4e114127b98001b74a2a060c897840ee1a44f98a99e69b90e2e0a8347925a48",
+    "unmerged_fragments": []
+  },
+  "effective": {
+    "effective_state": {
+      "last_error": "",
+      "pid": 0,
+      "running": false,
+      "started_at": "",
+      "stopped_by_user": false
+    },
+    "pid": 0,
+    "reachable": false,
+    "running": false,
+    "state": "stopped"
+  },
+  "ok": true,
+  "shared": {
+    "enabled": false,
+    "mode": "local",
+    "state": "disabled"
+  }
+}
+---
+{
+  "count": 3,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "免流云机场",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": false,
+      "added_at": "2026-12-18T00:12:01Z",
+      "updated_at": "2026-12-18T00:12:01Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 7275563016,
+        "download": 1642701248427,
+        "total": 10995116277760,
+        "expire": 1839734418
+      },
+      "sha256": "f4d8ebc3356b0f9c224ce2ca9750d6d8d0c910dda0d7702597329ec59b55c0f5",
+      "node_count": 40
+    },
+    {
+      "name": "吹雪云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": false,
+      "added_at": "2026-12-18T00:15:27Z",
+      "updated_at": "2026-12-18T00:15:27Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 335501758,
+        "download": 26855241421,
+        "total": 549755813888,
+        "expire": 1799910981
+      },
+      "sha256": "c35660bacbb871ef9f69e84ebf57d7096bf4b9cb831099d2b5096e89c77a1861",
+      "node_count": 25
+    },
+    {
+      "name": "水牛云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:15:59Z",
+      "updated_at": "2026-12-18T00:15:59Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 3246490335,
+        "download": 426204298662,
+        "total": 5368709120000,
+        "expire": 0
+      },
+      "sha256": "067a6e25d924cb654acda2d4c296a1f1c4484105741d909c7c1ea4604188b03f",
+      "node_count": 51
+    }
+  ]
+}
+---
+4:# 对应 select 组的 default-selected 字段。profile.store-selected: false 防止 cache.db 覆盖它。
+15:    default-selected: '[Hy2]美国-11|IPV6'
+a20b67e2708929136a2cf940764d5c18ca7efa4cd630946432f6a537dca95aea  /data/adb/mihomo-ebpf/config/proxy-groups.yaml
+3570ea1b823d07cbbf8daef95ee5c132194e5d1639b2c4aa2f5cf06912d3980a  /data/adb/mihomo-ebpf/subscriptions/meta.json

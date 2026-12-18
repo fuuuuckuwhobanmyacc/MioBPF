@@ -14,6 +14,17 @@ rule-providers:
     path: "__DATA_DIR__/rules/cn_domain.mrs"
 
 rules:
+  # Google Play 调度/CDN 例外：必须在 cn_domain 之前。
+  # 这些域名由 dns.nameserver-policy 强制走经代理的海外 DoH，避免解析到不可达的
+  # 国内 GGC IP；保留 eBPF bypass-rule-set: [cn_ip] 时也不会被 cn_ip 旁路接管。
+  - DOMAIN-SUFFIX,xn--ngstr-lra8j.com,PROXY
+  - DOMAIN-SUFFIX,googleapis.cn,PROXY
+  - DOMAIN-SUFFIX,gvt0.com,PROXY
+  - DOMAIN-SUFFIX,gvt1.com,PROXY
+  - DOMAIN-SUFFIX,gvt2.com,PROXY
+  - DOMAIN-SUFFIX,gvt3.com,PROXY
+  - DOMAIN-SUFFIX,googleusercontent.com,PROXY
+  - DOMAIN-SUFFIX,googleapis.com,PROXY
   # 国内域名：直连（dns.nameserver-policy 同步走国内 DoH 返回真实 IP）
   - RULE-SET,cn_domain,DIRECT
   # 私网 / 局域网 / IPv6 链路本地与保留段直连

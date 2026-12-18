@@ -1,0 +1,6 @@
+﻿{
+  "enabled": true,
+  "ok": true,
+  "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+  "persisted": true
+}

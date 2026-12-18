@@ -1,0 +1,22 @@
+--- pretest
++++ after-use
+@@ -12,11 +12,9 @@
+     # 首次安装尚无订阅时默认 DIRECT，避免未配置节点就断网；
+     # 添加订阅后可执行 `mihomoctl nodes preselect PROXY SMART` 切到 Smart 自动选择，
+     # 或 `mihomoctl nodes preselect PROXY <节点名>` 手动指定节点（下次启动生效）。
+-    default-selected: TW-台湾 02
++    default-selected: SMART
+     use:
+       - 免流云机场
+-      - 吹雪云
+-      - 水牛云
+   - name: SMART
+     type: smart
+     url: https://www.gstatic.com/generate_204
+@@ -36,6 +34,4 @@
+     proxies: []
+     use:
+       - 免流云机场
+-      - 吹雪云
+-      - 水牛云
+ proxy-providers: {免流云机场: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/免流云机场.yaml}, 吹雪云: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/吹雪云.yaml}, 水牛云: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/水牛云.yaml}}

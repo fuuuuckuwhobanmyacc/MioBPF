@@ -1,0 +1,511 @@
+﻿{
+  "count": 3,
+  "ok": true,
+  "subscriptions": [
+    {
+      "name": "免流云机场",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": false,
+      "added_at": "2026-12-18T00:12:01Z",
+      "updated_at": "2026-12-18T00:12:01Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 7275563016,
+        "download": 1642701248427,
+        "total": 10995116277760,
+        "expire": 1839734418
+      },
+      "sha256": "f4d8ebc3356b0f9c224ce2ca9750d6d8d0c910dda0d7702597329ec59b55c0f5",
+      "node_count": 40
+    },
+    {
+      "name": "吹雪云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": false,
+      "added_at": "2026-12-18T00:15:27Z",
+      "updated_at": "2026-12-18T00:15:27Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 335501758,
+        "download": 26855241421,
+        "total": 549755813888,
+        "expire": 1799910981
+      },
+      "sha256": "c35660bacbb871ef9f69e84ebf57d7096bf4b9cb831099d2b5096e89c77a1861",
+      "node_count": 25
+    },
+    {
+      "name": "水牛云",
+      "source": "https://***",
+      "kind": "remote",
+      "enabled": true,
+      "added_at": "2026-12-18T00:15:59Z",
+      "updated_at": "2026-12-18T00:15:59Z",
+      "last_status": "ok",
+      "userinfo": {
+        "upload": 3246490335,
+        "download": 426204298662,
+        "total": 5368709120000,
+        "expire": 0
+      },
+      "sha256": "067a6e25d924cb654acda2d4c296a1f1c4484105741d909c7c1ea4604188b03f",
+      "node_count": 51
+    }
+  ]
+}
+---
+{
+  "groups": [
+    {
+      "name": "PROXY",
+      "type": "select",
+      "default_selected": "SMART",
+      "members": [
+        "SMART",
+        "DIRECT",
+        "剩余流量：4600.04 GB",
+        "套餐到期：长期有效",
+        "---连不上的时候请更新订阅---",
+        "官网地址：www.水牛云.org",
+        "[Hy2]香港-01|2.0X",
+        "[Hy2]香港-02|2.0X",
+        "[Hy2]台湾-01|2.0X",
+        "[Hy2]美国-02|IPV6-1.0X",
+        "[Hy2]美国-01|ipv6-1.0X",
+        "[Hy2]美国-03|IPV6-1.0X",
+        "[Hy2]美国-06|1.0X",
+        "[Hy2]美国-07|1.0X",
+        "[Hy2]美国-08|1.0X",
+        "[Hy2]美国-09|1.0X",
+        "[Hy2]美国-11|IPV6",
+        "[Hy2]美国-11|IPV4",
+        "[Hy2]迪拜-01|1.0X",
+        "[Hy2]德国-01|1.0X",
+        "[Hy2]新加坡-02|1.0X",
+        "[Hy2]新加坡-03|1.0X",
+        "[Hy2]日本-01|1.0X",
+        "[Hy2]日本-02|1.0X",
+        "[Hy2]香港-03|IPV6",
+        "[Hy2]香港-05|2.0X",
+        "[Hy2]英国-01|IPV6",
+        "[Hy2]英国-01|IPV4",
+        "[Hy2]加拿大-02|1.0X",
+        "[Hy2]巴西-03|1.0X",
+        "[vLess]美国-01|1.0X",
+        "[vLess]美国-02|1.0X",
+        "[vLess]美国-03|1.0X",
+        "[vLess]美国-04|1.0X",
+        "[vLess]美国-05|1.0X",
+        "[vLess]美国-06|1.0X",
+        "[vLess]美国-07|1.0X",
+        "[vLess]美国-08|1.0X",
+        "[vLess]美国-09|1.0X",
+        "[vLess]德国-1|1.0X",
+        "[vLess]英国-01x|1.0X",
+        "[vLess]英国-02|1.0X",
+        "[vLess]越南-02X|1.0X",
+        "[vLess]日本-1|2.0X",
+        "[vLess]日本-2|2.0X",
+        "[vLess]新加坡-2|2.0X",
+        "[vless]香港-01|2.0X",
+        "[vless]香港-02|2.0X",
+        "[vless]香港-03|2.0X",
+        "[vless]香港-04|2.0X",
+        "[vLess]台湾-1|2.0X",
+        "[vLess]巴西-01|1.0X",
+        "[vLess]荷兰-01|1.0X"
+      ]
+    }
+  ],
+  "index": {
+    "core_version": "Mihomo Meta alpha-smart-319c9cd-ebpf android arm64 with go1.26.12 Thu Dec 17 08:05:44 UTC 2026",
+    "generated_at": "2026-12-18T00:54:18Z",
+    "path": "/data/adb/mihomo-ebpf/cache/nodes-index.json",
+    "runtime_sha256": "d54233ad7960b2aa57dbb3a6677225caea73f87c6b971b8abd185e2223060c64",
+    "warnings": null
+  },
+  "nodes": {
+    "---连不上的时候请更新订阅---": {
+      "name": "---连不上的时候请更新订阅---",
+      "type": "ss",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]加拿大-02|1.0X": {
+      "name": "[Hy2]加拿大-02|1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]台湾-01|2.0X": {
+      "name": "[Hy2]台湾-01|2.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]巴西-03|1.0X": {
+      "name": "[Hy2]巴西-03|1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]德国-01|1.0X": {
+      "name": "[Hy2]德国-01|1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]新加坡-02|1.0X": {
+      "name": "[Hy2]新加坡-02|1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]新加坡-03|1.0X": {
+      "name": "[Hy2]新加坡-03|1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]日本-01|1.0X": {
+      "name": "[Hy2]日本-01|1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]日本-02|1.0X": {
+      "name": "[Hy2]日本-02|1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]美国-01|ipv6-1.0X": {
+      "name": "[Hy2]美国-01|ipv6-1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]美国-02|IPV6-1.0X": {
+      "name": "[Hy2]美国-02|IPV6-1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]美国-03|IPV6-1.0X": {
+      "name": "[Hy2]美国-03|IPV6-1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]美国-06|1.0X": {
+      "name": "[Hy2]美国-06|1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]美国-07|1.0X": {
+      "name": "[Hy2]美国-07|1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]美国-08|1.0X": {
+      "name": "[Hy2]美国-08|1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]美国-09|1.0X": {
+      "name": "[Hy2]美国-09|1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]美国-11|IPV4": {
+      "name": "[Hy2]美国-11|IPV4",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]美国-11|IPV6": {
+      "name": "[Hy2]美国-11|IPV6",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]英国-01|IPV4": {
+      "name": "[Hy2]英国-01|IPV4",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]英国-01|IPV6": {
+      "name": "[Hy2]英国-01|IPV6",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]迪拜-01|1.0X": {
+      "name": "[Hy2]迪拜-01|1.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]香港-01|2.0X": {
+      "name": "[Hy2]香港-01|2.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]香港-02|2.0X": {
+      "name": "[Hy2]香港-02|2.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]香港-03|IPV6": {
+      "name": "[Hy2]香港-03|IPV6",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[Hy2]香港-05|2.0X": {
+      "name": "[Hy2]香港-05|2.0X",
+      "type": "hysteria2",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]台湾-1|2.0X": {
+      "name": "[vLess]台湾-1|2.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]巴西-01|1.0X": {
+      "name": "[vLess]巴西-01|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]德国-1|1.0X": {
+      "name": "[vLess]德国-1|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]新加坡-2|2.0X": {
+      "name": "[vLess]新加坡-2|2.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]日本-1|2.0X": {
+      "name": "[vLess]日本-1|2.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]日本-2|2.0X": {
+      "name": "[vLess]日本-2|2.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]美国-01|1.0X": {
+      "name": "[vLess]美国-01|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]美国-02|1.0X": {
+      "name": "[vLess]美国-02|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]美国-03|1.0X": {
+      "name": "[vLess]美国-03|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]美国-04|1.0X": {
+      "name": "[vLess]美国-04|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]美国-05|1.0X": {
+      "name": "[vLess]美国-05|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]美国-06|1.0X": {
+      "name": "[vLess]美国-06|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]美国-07|1.0X": {
+      "name": "[vLess]美国-07|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]美国-08|1.0X": {
+      "name": "[vLess]美国-08|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]美国-09|1.0X": {
+      "name": "[vLess]美国-09|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]英国-01x|1.0X": {
+      "name": "[vLess]英国-01x|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]英国-02|1.0X": {
+      "name": "[vLess]英国-02|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]荷兰-01|1.0X": {
+      "name": "[vLess]荷兰-01|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vLess]越南-02X|1.0X": {
+      "name": "[vLess]越南-02X|1.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vless]香港-01|2.0X": {
+      "name": "[vless]香港-01|2.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vless]香港-02|2.0X": {
+      "name": "[vless]香港-02|2.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vless]香港-03|2.0X": {
+      "name": "[vless]香港-03|2.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "[vless]香港-04|2.0X": {
+      "name": "[vless]香港-04|2.0X",
+      "type": "vless",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "剩余流量：4600.04 GB": {
+      "name": "剩余流量：4600.04 GB",
+      "type": "vmess",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "套餐到期：长期有效": {
+      "name": "套餐到期：长期有效",
+      "type": "vmess",
+      "provider": "水牛云",
+      "enabled": true
+    },
+    "官网地址：www.水牛云.org": {
+      "name": "官网地址：www.水牛云.org",
+      "type": "vmess",
+      "provider": "水牛云",
+      "enabled": true
+    }
+  },
+  "ok": true
+}
+---
+{
+  "configured": {
+    "autostart": {
+      "enabled": false,
+      "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+      "persisted": true
+    },
+    "controller": "127.0.0.1:9090",
+    "ebpf_mode": "local",
+    "fragments_changed_since_merge": false,
+    "runtime_modified_at": "2026-12-18T00:54:18Z",
+    "runtime_present": true,
+    "runtime_sha256": "d54233ad7960b2aa57dbb3a6677225caea73f87c6b971b8abd185e2223060c64",
+    "unmerged_fragments": []
+  },
+  "effective": {
+    "controller_version": "alpha-smart-319c9cd-ebpf",
+    "ebpf": {
+      "inbounds": [
+        {
+          "id": 1,
+          "local_data_plane": "cgroup",
+          "maintenance": [
+            {
+              "capacity": 8192,
+              "complete": true,
+              "entries": 21,
+              "failures": 0,
+              "name": "sb_cg_rec_value",
+              "passes": 29,
+              "removed": 37,
+              "retired": 0,
+              "scanned": 555,
+              "updated_at": "2026-12-18T09:08:52.964965088+08:00",
+              "usage_known": true
+            }
+          ],
+          "mode": "local",
+          "self_bypass": "userspace_socket_cookie",
+          "shared_data_plane": "packet_rewrite"
+        }
+      ]
+    },
+    "effective_state": {
+      "last_error": "",
+      "pid": 22735,
+      "running": true,
+      "started_at": "2026-12-18T00:54:23Z",
+      "stopped_by_user": false
+    },
+    "pid": 22735,
+    "reachable": true,
+    "running": true
+  },
+  "ok": true,
+  "shared": {
+    "enabled": false,
+    "mode": "local",
+    "state": "disabled"
+  }
+}
+---
+id=mihomo-ebpf
+name=MioBPF
+version=v1.0.6
+---
+{
+  "enabled": false,
+  "ok": true,
+  "path": "/data/adb/mihomo-ebpf/config/autostart.conf",
+  "persisted": true
+}

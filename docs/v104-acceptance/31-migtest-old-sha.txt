@@ -1,0 +1,2 @@
+﻿72c45cf4bfd81879795ee126fe2fd541e44803d417ea0e7bed8900dc1b314d15  /data/local/tmp/v104-migtest/config/rules.yaml
+f4800670dd417daa5831daf0a7d01b369b4d2176e473483bb74d3fece947ea5c  /data/local/tmp/v104-migtest/config/dns.yaml

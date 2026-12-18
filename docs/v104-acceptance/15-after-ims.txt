@@ -1,0 +1,14 @@
+﻿ImsResolver:
+ImsResolver:
+EMERGENCY_MMTEL -> org.codeaurora.ims
+MMTEL -> org.codeaurora.ims
+RCS -> vendor.qti.imsrcs
+Cached ImsServices:
+[ImsServiceInfo] name=ComponentInfo{org.codeaurora.ims/org.codeaurora.ims.ImsService}, user=[UserHandle{0}],featureFromMetadata=true, features: [{1,MMTEL}{0,EMERGENCY_MMTEL}{0,MMTEL}{1,EMERGENCY_MMTEL}]
+[ImsServiceInfo] name=ComponentInfo{vendor.qti.imsrcs/vendor.qti.imsrcs.ImsRcsService}, user=[UserHandle{0}],featureFromMetadata=true, features: [{1,RCS}{0,RCS}]
+[ImsServiceController: componentName=ComponentInfo{org.codeaurora.ims/org.codeaurora.ims.ImsService}, boundUser=UserHandle{0}, features=[{s=1, f=MMTEL}, {s=0, f=EMERGENCY_MMTEL}, {s=0, f=MMTEL}, {s=1, f=EMERGENCY_MMTEL}], isBinding=false, isBound=true, serviceController=android.telephony.ims.aidl.IImsServiceController$
+[ImsServiceController: componentName=ComponentInfo{vendor.qti.imsrcs/vendor.qti.imsrcs.ImsRcsService}, boundUser=UserHandle{0}, features=[{s=1, f=RCS}, {s=0, f=RCS}], isBinding=false, isBound=true, serviceController=android.telephony.ims.aidl.IImsServiceController$Stub$Proxy@f20646f, rebindDelay=0, slotToSubIdMap={0=-1
+ImsStateCallbackController:
+Listener={slotId=0, subId=-1, state=UNAVAILABLE, reason=IMS_SERVICE_DISCONNECTED, hasConfig=true}
+Listener={slotId=0, subId=-1, state=UNAVAILABLE, reason=IMS_SERVICE_DISCONNECTED, hasConfig=true, isReady=false, hasFeatures=false}
+2026-12-18T07:55:29.369491 - ImsStateCallbackController created

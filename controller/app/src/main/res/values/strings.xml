@@ -71,9 +71,8 @@
     <string name="subs_update_all">更新全部</string>
     <string name="subs_update">更新</string>
     <string name="subs_enable">启用</string>
-    <string name="subs_disable">停用</string>
     <string name="subs_in_use">使用中</string>
-    <string name="subs_disabled">已停用</string>
+    <string name="subs_disabled">未启用</string>
     <string name="subs_empty">还没有订阅，点击右上角 + 添加</string>
     <string name="subs_name">名称（可选）</string>
     <string name="subs_name_hint">留空则使用机场名称：Profile-Title → 下载文件名 → 域名 → “订阅”</string>
@@ -100,6 +99,8 @@
     <string name="settings_probe_summary">内核、cgroup2、BPF、TC、SELinux、私人 DNS、默认路由</string>
     <string name="settings_core">核心管理</string>
     <string name="settings_core_summary">查看版本与 SHA，支持更新与自动回滚</string>
+    <string name="settings_autostart">开机自启动</string>
+    <string name="settings_autostart_summary">关闭后重启设备不会自动启动服务，可随时手动开启</string>
     <string name="settings_tile">状态栏磁贴</string>
     <string name="settings_tile_summary">一键启停 MioBPF</string>
     <string name="settings_tile_hint">请在系统快捷开关编辑界面中手动添加 MioBPF 磁贴（长按磁贴可打开本应用）</string>

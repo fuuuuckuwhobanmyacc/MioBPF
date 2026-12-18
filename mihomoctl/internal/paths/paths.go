@@ -84,6 +84,9 @@ func (p Paths) TxJournal() string      { return filepath.Join(p.RuntimeDir, "tx.
 func (p Paths) ConfigFragment(name string) string {
 	return filepath.Join(p.ConfigDir(), name)
 }
+func (p Paths) AutostartFile() string {
+	return filepath.Join(p.ConfigDir(), "autostart.conf")
+}
 func (p Paths) ProviderFile(name string) string {
 	return filepath.Join(p.ProvidersDir(), name+".yaml")
 }

@@ -1,0 +1,25 @@
+﻿{
+  "auto_named": false,
+  "hot_reloaded": true,
+  "nodes_index": "/data/adb/mihomo-ebpf/cache/nodes-index.json",
+  "ok": true,
+  "runtime_sha256": "b618a736a41ebbbc64b7f54695802ae70c784b08b2ca6b21623a2f233384c9cb",
+  "subscription": {
+    "name": "import-test",
+    "source": "https://***",
+    "kind": "remote",
+    "enabled": true,
+    "added_at": "2026-12-18T00:13:17Z",
+    "updated_at": "2026-12-18T00:13:17Z",
+    "last_status": "ok",
+    "userinfo": {
+      "upload": 335474510,
+      "download": 26855155015,
+      "total": 549755813888,
+      "expire": 1799910981
+    },
+    "sha256": "c35660bacbb871ef9f69e84ebf57d7096bf4b9cb831099d2b5096e89c77a1861",
+    "node_count": 25
+  },
+  "warnings": []
+}

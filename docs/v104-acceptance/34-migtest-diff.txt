@@ -1,0 +1,210 @@
+--- migtest-src\rules-v1.0.3-模拟.yaml
++++ migtest-out-rules.yaml
+@@ -2,36 +2,44 @@
+ # cn_ip / cn_domain 使用 type: file 指向绝对路径（/data/adb/mihomo-ebpf 在首次安装时替换为实际持久目录），
+ # 避免 service.sh 相对路径错位。规则集由 `mihomoctl rules update` 原子更新。
+ rule-providers:
+-  cn_ip:
+-    type: file
+-    behavior: ipcidr
+-    format: mrs
+-    path: "/data/adb/mihomo-ebpf/rules/cn_ip.mrs"
+-  cn_domain:
+-    type: file
+-    behavior: domain
+-    format: mrs
+-    path: "/data/adb/mihomo-ebpf/rules/cn_domain.mrs"
+-
++    cn_ip:
++        type: file
++        behavior: ipcidr
++        format: mrs
++        path: "/data/adb/mihomo-ebpf/rules/cn_ip.mrs"
++    cn_domain:
++        type: file
++        behavior: domain
++        format: mrs
++        path: "/data/adb/mihomo-ebpf/rules/cn_domain.mrs"
+ rules:
+-  # Google Play CDN / GGC: force proxy before CN domain/IP rules
+-  # 国内域名：直连（dns.nameserver-policy 同步走国内 DoH 返回真实 IP）
+-  - RULE-SET,cn_domain,DIRECT
+-  # 私网 / 局域网 / IPv6 链路本地与保留段直连
+-  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+-  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+-  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+-  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+-  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+-  - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
+-  - IP-CIDR,224.0.0.0/4,DIRECT,no-resolve
+-  - IP-CIDR6,fe80::/10,DIRECT,no-resolve
+-  - IP-CIDR6,fc00::/7,DIRECT,no-resolve
+-  - IP-CIDR6,::1/128,DIRECT,no-resolve
+-  - IP-CIDR6,ff00::/8,DIRECT,no-resolve
+-  # 国内 IP（双栈 cn_ip）：eBPF bypass-rule-set 已在入站旁路，这里作为规则引擎兜底
+-  - RULE-SET,cn_ip,DIRECT,no-resolve
+-  # 系统电话 / IMS / 基带相关的国内 IPv6 VoLTE/VoNR/SIM 注册由 app-policy.conf 默认
+-  # 排除 com.android.phone（UID 1001）直连放行，不进入本规则引擎。
+-  # 最终兜底
+-  - MATCH,PROXY
++    # Google Play 调度/CDN 例外（mihomoctl init 自动补齐）
++    - DOMAIN-SUFFIX,xn--ngstr-lra8j.com,PROXY
++    - DOMAIN-SUFFIX,googleapis.cn,PROXY
++    - DOMAIN-SUFFIX,gvt0.com,PROXY
++    - DOMAIN-SUFFIX,gvt1.com,PROXY
++    - DOMAIN-SUFFIX,gvt2.com,PROXY
++    - DOMAIN-SUFFIX,gvt3.com,PROXY
++    - DOMAIN-SUFFIX,googleusercontent.com,PROXY
++    - DOMAIN-SUFFIX,googleapis.com,PROXY
++    # Google Play CDN / GGC: force proxy before CN domain/IP rules
++    # 国内域名：直连（dns.nameserver-policy 同步走国内 DoH 返回真实 IP）
++    - RULE-SET,cn_domain,DIRECT
++    # 私网 / 局域网 / IPv6 链路本地与保留段直连
++    - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
++    - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
++    - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
++    - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
++    - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
++    - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
++    - IP-CIDR,224.0.0.0/4,DIRECT,no-resolve
++    - IP-CIDR6,fe80::/10,DIRECT,no-resolve
++    - IP-CIDR6,fc00::/7,DIRECT,no-resolve
++    - IP-CIDR6,::1/128,DIRECT,no-resolve
++    - IP-CIDR6,ff00::/8,DIRECT,no-resolve
++    # 国内 IP（双栈 cn_ip）：eBPF bypass-rule-set 已在入站旁路，这里作为规则引擎兜底
++    - RULE-SET,cn_ip,DIRECT,no-resolve
++    # 系统电话 / IMS / 基带相关的国内 IPv6 VoLTE/VoNR/SIM 注册由 app-policy.conf 默认
++    # 排除 com.android.phone（UID 1001）直连放行，不进入本规则引擎。
++    # 最终兜底
++    - MATCH,PROXY
+--- migtest-src\dns-v1.0.3-模拟.yaml
++++ migtest-out-dns.yaml
+@@ -2,56 +2,75 @@
+ # 系统前置提示：Android「私人 DNS / Private DNS」必须设为“关闭”（不要选“自动”），
+ # 否则 DoT 853 会绕过 eBPF 的 53 端口劫持。
+ dns:
+-  enable: true
+-  # 关键：域名交给远端节点解析，规避手机端 AAAA 撞上 IPv4-only 节点导致断网
+-  enhanced-mode: fake-ip
+-  fake-ip-range: 198.18.0.1/16
+-  fake-ip-filter-mode: blacklist
+-  # 关键：不主动返回普通 AAAA 应答；远端 IPv6/双栈节点仍可走自身 IPv6 出口访问目标。
+-  # 第一段（手机->节点入口）由 base.yaml 的 ipv6: true 保持 IPv6 入口可用。
+-  ipv6: false
+-  # 必填：用于引导解析 DoH 域名
+-  default-nameserver:
+-    - 223.5.5.5
+-    - 119.29.29.29
+-  # 经代理组解析的海外 DoH，防止海外域名泄露给运营商 DNS
+-  nameserver:
+-    - https://dns.google/dns-query#PROXY
+-    - https://cloudflare-dns.com/dns-query#PROXY
+-  # 必填：节点域名独立直连解析，防止死循环
+-  proxy-server-nameserver:
+-    - 223.5.5.5
+-    - 119.29.29.29
+-  # 国内域名走国内 DoH 拿真实 IP（配合 rules 中 RULE-SET,cn_domain,DIRECT）
+-  nameserver-policy:
+-    rule-set:cn_domain:
+-      - https://dns.alidns.com/dns-query
+-      - https://doh.pub/dns-query
+-  # 保留本地/局域网/时间同步/网络探测等必须真实解析的域名
+-  fake-ip-filter:
+-    - "*.lan"
+-    - "*.local"
+-    - "*.localdomain"
+-    - "*.home.arpa"
+-    - "*.arpa"
+-    - "localhost.ptlogin2.qq.com"
+-    - "localhost.sec.qq.com"
+-    - "+.msftconnecttest.com"
+-    - "+.msftncsi.com"
+-    - "+.captive.apple.com"
+-    - "captive.apple.com"
+-    - "connectivitycheck.gstatic.com"
+-    - "connectivitycheck.android.com"
+-    - "time.*.com"
+-    - "time.*.apple.com"
+-    - "time-ios.apple.com"
+-    - "ntp.*.com"
+-    - "+.ntp.org"
+-    - "*.pool.ntp.org"
+-    - "*.ntp.org.cn"
+-    - "*.time.edu.cn"
+-    - "+.stun.*.*"
+-    - "+.stun.*.*.*"
+-    - "stun.*.*"
+-    - "stun.*.*.*"
+-    - "+.market.xiaomi.com"
++    enable: true
++    # 关键：域名交给远端节点解析，规避手机端 AAAA 撞上 IPv4-only 节点导致断网
++    enhanced-mode: fake-ip
++    fake-ip-range: 198.18.0.1/16
++    fake-ip-filter-mode: blacklist
++    # 关键：不主动返回普通 AAAA 应答；远端 IPv6/双栈节点仍可走自身 IPv6 出口访问目标。
++    # 第一段（手机->节点入口）由 base.yaml 的 ipv6: true 保持 IPv6 入口可用。
++    ipv6: false
++    # 必填：用于引导解析 DoH 域名
++    default-nameserver:
++        - 223.5.5.5
++        - 119.29.29.29
++    # 经代理组解析的海外 DoH，防止海外域名泄露给运营商 DNS
++    nameserver:
++        - https://dns.google/dns-query#PROXY
++        - https://cloudflare-dns.com/dns-query#PROXY
++    # 必填：节点域名独立直连解析，防止死循环
++    proxy-server-nameserver:
++        - 223.5.5.5
++        - 119.29.29.29
++    # 国内域名走国内 DoH 拿真实 IP（配合 rules 中 RULE-SET,cn_domain,DIRECT）
++    nameserver-policy:
++        # Google Play 调度/CDN 域名：强制经代理 DoH（mihomoctl init 自动补齐）
++        "+.xn--ngstr-lra8j.com":
++            - https://dns.google/dns-query#PROXY
++            - https://cloudflare-dns.com/dns-query#PROXY
++        "+.googleapis.cn":
++            - https://dns.google/dns-query#PROXY
++            - https://cloudflare-dns.com/dns-query#PROXY
++        "+.googleapis.com":
++            - https://dns.google/dns-query#PROXY
++            - https://cloudflare-dns.com/dns-query#PROXY
++        "+.gvt1.com":
++            - https://dns.google/dns-query#PROXY
++            - https://cloudflare-dns.com/dns-query#PROXY
++        "+.gvt2.com":
++            - https://dns.google/dns-query#PROXY
++            - https://cloudflare-dns.com/dns-query#PROXY
++        "+.gvt3.com":
++            - https://dns.google/dns-query#PROXY
++            - https://cloudflare-dns.com/dns-query#PROXY
++        rule-set:cn_domain:
++            - https://dns.alidns.com/dns-query
++            - https://doh.pub/dns-query
++    # 保留本地/局域网/时间同步/网络探测等必须真实解析的域名
++    fake-ip-filter:
++        - "*.lan"
++        - "*.local"
++        - "*.localdomain"
++        - "*.home.arpa"
++        - "*.arpa"
++        - "localhost.ptlogin2.qq.com"
++        - "localhost.sec.qq.com"
++        - "+.msftconnecttest.com"
++        - "+.msftncsi.com"
++        - "+.captive.apple.com"
++        - "captive.apple.com"
++        - "connectivitycheck.gstatic.com"
++        - "connectivitycheck.android.com"
++        - "time.*.com"
++        - "time.*.apple.com"
++        - "time-ios.apple.com"
++        - "ntp.*.com"
++        - "+.ntp.org"
++        - "*.pool.ntp.org"
++        - "*.ntp.org.cn"
++        - "*.time.edu.cn"
++        - "+.stun.*.*"
++        - "+.stun.*.*.*"
++        - "stun.*.*"
++        - "stun.*.*.*"
++        - "+.market.xiaomi.com"
