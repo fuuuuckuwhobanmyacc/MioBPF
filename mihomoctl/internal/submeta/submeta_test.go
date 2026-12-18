@@ -20,7 +20,7 @@ func TestLoadMissingMeta(t *testing.T) {
 	}
 }
 
-func TestLoadEnabledFlagsAndSortedNames(t *testing.T) {
+func TestLoadIgnoresLegacyEnabledAndReadsFilters(t *testing.T) {
 	p := paths.Paths{DataDir: t.TempDir()}
 	if err := os.MkdirAll(filepath.Dir(p.SubMeta()), 0o755); err != nil {
 		t.Fatal(err)
@@ -28,8 +28,8 @@ func TestLoadEnabledFlagsAndSortedNames(t *testing.T) {
 	body := `{
   "schema": 1,
   "subscriptions": {
-    "b": {"name": "b", "enabled": false, "source": "https://example.invalid/b"},
-    "a": {"name": "a", "enabled": true, "source": "https://example.invalid/a"}
+		"b": {"name": "b", "enabled": false, "source": "https://example.invalid/b"},
+		"a": {"name": "a", "enabled": true, "source": "https://example.invalid/a", "filter": "HK", "exclude_filter": "剩余"}
   }
 }`
 	if err := os.WriteFile(p.SubMeta(), []byte(body), 0o600); err != nil {
@@ -39,8 +39,8 @@ func TestLoadEnabledFlagsAndSortedNames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !present || !st.Subscriptions["a"].Enabled || st.Subscriptions["b"].Enabled {
-		t.Fatalf("enabled flags wrong: %+v", st.Subscriptions)
+	if !present || st.Subscriptions["a"].Filter != "HK" || st.Subscriptions["a"].ExcludeFilter != "剩余" || st.Subscriptions["b"].ExcludeFilter != "" {
+		t.Fatalf("subscription read-only view wrong: %+v", st.Subscriptions)
 	}
 	if got, want := st.Names(), []string{"a", "b"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Names = %v, want %v", got, want)

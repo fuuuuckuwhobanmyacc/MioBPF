@@ -68,9 +68,12 @@ object RootShell {
         throw IOException(last?.message ?: "su 不可用", last)
     }
 
-    suspend fun raw(command: String, timeoutSec: Long = 30): RawResult = withContext(Dispatchers.IO) {
+    suspend fun raw(command: String, timeoutSec: Long = 30, stdin: String? = null): RawResult = withContext(Dispatchers.IO) {
         try {
             val process = startSu(command)
+            if (stdin != null) {
+                runCatching { process.outputStream.use { it.write(stdin.toByteArray(Charsets.UTF_8)) } }
+            }
             val errBuffer = StringBuilder()
             val errThread = Thread {
                 runCatching {
@@ -100,12 +103,12 @@ object RootShell {
         return runCatching { JSONObject(text.substring(start, end + 1)) }.getOrNull()
     }
 
-    suspend fun runCli(vararg args: String, timeoutSec: Long = 30): CmdResult {
+    suspend fun runCli(vararg args: String, timeoutSec: Long = 30, stdin: String? = null): CmdResult {
         val cmd = buildString {
             append(quote(binaryPath))
             args.forEach { append(' ').append(quote(it)) }
         }
-        val res = raw(cmd, timeoutSec)
+        val res = raw(cmd, timeoutSec, stdin)
         val obj = parseJson(res.stdout)
         if (obj == null) {
             if (res.exit == -1) {

@@ -1,7 +1,8 @@
 package cmd
 
 import (
-	"mihomoctl/internal/configx"
+	"os"
+
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/fsx"
 	"mihomoctl/internal/nest"
@@ -11,7 +12,6 @@ import (
 	"mihomoctl/internal/store"
 	"mihomoctl/internal/txn"
 	"mihomoctl/internal/yamlutil"
-	"os"
 )
 
 func cmdNodes(args []string) (any, error) {
@@ -116,42 +116,59 @@ func cmdNodes(args []string) (any, error) {
 			if gn == nil {
 				return nil, errs.New(errs.CodeNotFound, "group %q not found in config/proxy-groups.yaml (index may be stale; run merge)", group)
 			}
+			if typ := yamlutil.ScalarValue(yamlutil.MapGet(gn, "type")); typ != "" && typ != "select" {
+				return nil, errs.New(errs.CodeUnsupported, "group %q in config/proxy-groups.yaml is type %q", group, typ)
+			}
 			prev := yamlutil.ScalarValue(yamlutil.MapGet(gn, "default-selected"))
+			if prev == node {
+				return obj(map[string]any{
+					"group": group, "node": node, "previous_default": prev,
+					"changed": false, "fast_patched": true, "runtime_modified": false,
+					"core_started": false, "core_running": coreRunning(p),
+				}), nil
+			}
+			snap := txn.Capture(path, p.NodesIndex(), p.RevisionsFile())
+			restore := func(cause error) (any, error) {
+				_ = snap.Restore()
+				return nil, cause
+			}
 			yamlutil.MapSet(gn, "default-selected", yamlutil.StrNode(node))
-			snap := txn.Capture(path, p.RuntimeConfig(), p.RuntimeConfigBak(), p.NodesIndex(), p.RevisionsFile())
 			out, merr := yamlutil.Marshal(doc)
 			if merr != nil {
-				return nil, errs.Wrap(errs.CodeInternal, merr, "marshal proxy-groups.yaml")
+				return restore(errs.Wrap(errs.CodeInternal, merr, "marshal proxy-groups.yaml"))
 			}
 			if werr := fsx.AtomicWriteFile(path, out, 0o600); werr != nil {
-				return nil, errs.Wrap(errs.CodeInternal, werr, "write proxy-groups.yaml")
+				return restore(errs.Wrap(errs.CodeInternal, werr, "write proxy-groups.yaml"))
 			}
-			// Only one verified member name changes; skip the slow `mihomo -t`
-			// subprocess (about 1.2s on device) for instant switching.
-			b, berr := configx.BuildFast(p)
-			if berr != nil {
-				snap.Restore()
-				return nil, berr
+			// Lightweight UI/index sync only. runtime/config.yaml is deliberately
+			// untouched; proc.Start performs the one full Build+validate step.
+			for i := range idx.Groups {
+				if idx.Groups[i].Name == group {
+					idx.Groups[i].DefaultSelected = node
+					break
+				}
 			}
-			if cerr := configx.Commit(p, b); cerr != nil {
-				snap.Restore()
-				return nil, cerr
+			if serr := nodesx.Save(p, idx); serr != nil {
+				return restore(errs.Wrap(errs.CodeInternal, serr, "write cache/nodes-index.json"))
 			}
-			running, _ := proc.IsRunning(p)
+			revs.Set("proxy-groups.yaml", fsx.SHA256Bytes(out))
+			if serr := revs.Save(p.RevisionsFile()); serr != nil {
+				return restore(errs.Wrap(errs.CodeInternal, serr, "save revisions"))
+			}
 			return obj(map[string]any{
-				"group":            group,
-				"node":             node,
-				"previous_default": prev,
-				"runtime_sha256":   b.SHA256,
-				"validated":        false,
-				"fast_patched":     true,
-				"core_started":     false,
-				"core_running":     running,
-				"note":             "default-selected patched and merged config committed; running core switches via API, next start/reload uses persisted choice",
+				"group": group, "node": node, "previous_default": prev,
+				"changed": true, "fast_patched": true, "runtime_modified": false,
+				"core_started": false, "core_running": coreRunning(p),
+				"note": "default-selected patched in proxy-groups.yaml and index only; runtime/config.yaml is rebuilt once on next start",
 			}), nil
 		})
 		return res, err
 	default:
 		return fail(errs.New(errs.CodeUsage, "unknown nodes subcommand %q", args[0]))
 	}
+}
+
+func coreRunning(p paths.Paths) bool {
+	running, _ := proc.IsRunning(p)
+	return running
 }

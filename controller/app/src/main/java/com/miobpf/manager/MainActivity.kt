@@ -47,6 +47,7 @@ import com.miobpf.manager.feature.settings.ProbeScreen
 import com.miobpf.manager.feature.settings.RulesScreen
 import com.miobpf.manager.feature.settings.SettingsScreen
 import com.miobpf.manager.feature.subscriptions.SubscriptionsScreen
+import com.miobpf.manager.feature.subscriptions.SubscriptionEditorScreen
 import com.miobpf.manager.navigation.MainBottomBar
 import com.miobpf.manager.navigation.MainTab
 import com.miobpf.manager.service.MioBpfTileService
@@ -66,6 +67,7 @@ sealed interface Route {
     data object Probe : Route
     data object Core : Route
     data object Logs : Route
+    data class SubscriptionEdit(val name: String) : Route
 }
 
 class MainActivity : ComponentActivity() {
@@ -164,6 +166,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenProbe = { push(Route.Probe) },
                                 onOpenCore = { push(Route.Core) },
                                 onOpenLogs = { push(Route.Logs) },
+                                onOpenSubscriptionEditor = { name -> push(Route.SubscriptionEdit(name.orEmpty())) },
                                 onBottomBarHeight = { bottomBarHeight = it },
                             )
                             Route.Apps -> AppsScreen(state = state, viewModel = viewModel, onBack = pop)
@@ -171,6 +174,15 @@ class MainActivity : ComponentActivity() {
                             Route.Probe -> ProbeScreen(state = state, viewModel = viewModel, onBack = pop)
                             Route.Core -> CoreScreen(state = state, viewModel = viewModel, onBack = pop)
                             Route.Logs -> LogsScreen(state = state, viewModel = viewModel, onBack = pop)
+                            is Route.SubscriptionEdit -> {
+                                val editName = (stack.last() as Route.SubscriptionEdit).name
+                                SubscriptionEditorScreen(
+                                    editName = editName,
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onBack = pop,
+                                )
+                            }
                         }
                     }
                 }
@@ -220,6 +232,7 @@ private fun MainPager(
     onOpenProbe: () -> Unit,
     onOpenCore: () -> Unit,
     onOpenLogs: () -> Unit,
+    onOpenSubscriptionEditor: (String?) -> Unit,
     onBottomBarHeight: (androidx.compose.ui.unit.Dp) -> Unit = {},
 ) {
     val pagerState = rememberPagerState(
@@ -232,7 +245,10 @@ private fun MainPager(
         onTabChanged(pagerState.currentPage)
         when (MainTab.entries[pagerState.currentPage]) {
             MainTab.Dashboard -> viewModel.refresh(true)
-            MainTab.Proxies -> viewModel.loadNodes()
+            MainTab.Proxies -> {
+                viewModel.loadSubscriptions(true)
+                viewModel.loadNodes()
+            }
             MainTab.Subscriptions -> viewModel.loadSubscriptions()
             MainTab.Settings -> {}
         }
@@ -274,6 +290,7 @@ private fun MainPager(
                     state = state,
                     viewModel = viewModel,
                     blurBackdrop = backdrop,
+                    onOpenSubscriptionEditor = onOpenSubscriptionEditor,
                 )
                 MainTab.Settings -> SettingsScreen(
                     state = state,

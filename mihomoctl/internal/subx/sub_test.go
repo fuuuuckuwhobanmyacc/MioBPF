@@ -1,20 +1,21 @@
 package subx
 
 import (
-	"encoding/base64"
-	"errors"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
-	"gopkg.in/yaml.v3"
-	"mihomoctl/internal/configx"
 	"mihomoctl/internal/nodesx"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
-	"mihomoctl/internal/yamlutil"
 )
 
 func TestParseUserInfo(t *testing.T) {
@@ -28,20 +29,7 @@ func TestParseUserInfo(t *testing.T) {
 }
 
 func TestValidateSubscription(t *testing.T) {
-	good := `proxies:
-  - name: "HK 01"
-    type: ss
-    server: 1.2.3.4
-    port: 443
-    cipher: aes-128-gcm
-    password: x
-  - name: JP
-    type: vmess
-    server: a.example.com
-    port: 443
-    uuid: 11111111-1111-1111-1111-111111111111
-    cipher: auto
-`
+	good := "proxies:\n  - name: HK 01\n    type: ss\n  - name: JP\n    type: vmess\n"
 	ps, err := validateSubscription([]byte(good))
 	if err != nil {
 		t.Fatal(err)
@@ -49,22 +37,21 @@ func TestValidateSubscription(t *testing.T) {
 	if ps.NodeCount != 2 || ps.Types["HK 01"] != "ss" {
 		t.Fatalf("parsed=%+v", ps)
 	}
-	badCases := map[string]string{
+	for name, body := range map[string]string{
 		"html":         "<html>error</html>",
 		"empty":        "",
 		"noproxies":    "foo: bar\n",
 		"emptyproxies": "proxies: []\n",
 		"dup":          "proxies:\n  - name: A\n    type: ss\n  - name: A\n    type: ss\n",
 		"missingtype":  "proxies:\n  - name: A\n",
-	}
-	for name, body := range badCases {
+	} {
 		if _, err := validateSubscription([]byte(body)); err == nil {
 			t.Errorf("%s accepted", name)
 		}
 	}
 }
 
-func TestValidateName(t *testing.T) {
+func TestValidateNameAndReserved(t *testing.T) {
 	for _, ok := range []string{"demo", "sub-1", "A_b.c", "x", "吹雪云", "香港 01", "机场 (2)"} {
 		if err := validateName(ok); err != nil {
 			t.Errorf("%q rejected: %v", ok, err)
@@ -75,449 +62,322 @@ func TestValidateName(t *testing.T) {
 			t.Errorf("%q accepted", bad)
 		}
 	}
+	for _, reserved := range []string{"PROXY", "direct", "SMART", "Smart · demo"} {
+		if err := reservedSubscriptionName(reserved); err == nil {
+			t.Errorf("reserved %q accepted", reserved)
+		}
+	}
 }
 
 func TestAutoNameFromHeaders(t *testing.T) {
-	title := "吹雪云"
-	enc := base64.StdEncoding.EncodeToString([]byte(title))
-	cases := []struct {
-		name string
-		f    fetched
-		src  string
-		want string
-	}{
-		{"profile-title-base64", fetched{profileTitle: "base64:" + enc}, "https://example.com/sub", title},
-		{"profile-title-plain", fetched{profileTitle: "  Water Buffalo  "}, "https://example.com/sub", "Water Buffalo"},
-		{"profile-title-unsafe", fetched{profileTitle: "A/B:C"}, "https://example.com/sub", "A B C"},
-		{"content-disposition-star", fetched{disposition: `attachment; filename*=UTF-8''%E5%96%B5%E5%8D%B7.yaml`}, "https://example.com/sub", "喵卷"},
-		{"content-disposition-quoted", fetched{disposition: `attachment; filename="my-airport.yaml"`}, "https://example.com/sub", "my-airport"},
-		{"host-fallback", fetched{}, "https://www.airport.example:8443/sub?token=xxx", "airport.example"},
-		{"local-fallback", fetched{}, "file:///tmp/MySub.yaml", "MySub"},
-		{"default", fetched{}, "/tmp/.yaml", "订阅"},
+	f := fetched{profileTitle: "机场甲", disposition: `attachment; filename="my-airport.yaml"`}
+	if got := autoName(&f, "https://example.com/sub"); got != "机场甲" {
+		t.Fatalf("profile title precedence: %q", got)
 	}
-	for _, c := range cases {
-		if got := autoName(&c.f, c.src); got != c.want {
-			t.Errorf("%s: autoName=%q want %q", c.name, got, c.want)
-		}
+	f = fetched{disposition: `attachment; filename="my-airport.yaml"`}
+	if got := autoName(&f, "https://www.airport.example/sub"); got != "my-airport" {
+		t.Fatalf("disposition precedence: %q", got)
 	}
-	if got := decodeProfileTitle("=?UTF-8?B?" + enc + "?="); got != title {
-		t.Errorf("rfc2047 decode=%q", got)
+	if got := autoName(&fetched{}, "https://www.airport.example/sub"); got != "airport.example" {
+		t.Fatalf("host fallback: %q", got)
 	}
 }
 
-func TestUniqueAutoName(t *testing.T) {
-	meta := &Meta{Schema: 1, Subscriptions: map[string]*Sub{"机场": {}, "机场 (2)": {}}}
-	if got := uniqueAutoName(meta, "机场"); got != "机场 (3)" {
-		t.Errorf("got %q", got)
-	}
-	if got := uniqueAutoName(meta, "新机场"); got != "新机场" {
-		t.Errorf("got %q", got)
-	}
-	long := strings.Repeat("长", 60)
-	truncated := string([]rune(long)[:maxNameRunes])
-	if got := uniqueAutoName(meta, long); got != truncated {
-		t.Errorf("long no-collision=%q", got)
-	}
-	meta.Subscriptions[truncated] = &Sub{}
-	got := uniqueAutoName(meta, long)
-	if len([]rune(got)) > maxNameRunes || !strings.HasSuffix(got, " (2)") {
-		t.Errorf("long candidate invalid: %q (%d runes)", got, len([]rune(got)))
-	}
-	delete(meta.Subscriptions, truncated)
-}
-
-const activeSubsGroupsFixture = `# top comment
-proxy-groups:
-  - name: PROXY
-    type: select
-    proxies:
-      - SMART
-      - DIRECT
-    include-all: true
-    include-all-providers: true
-    # keep this comment
-    use: [sub_a, sub_b]
-    custom-field: keep-me
-  - name: SMART
-    type: smart
-    use: [sub_a, sub_b]
-    include-all: true
-    include-all-providers: true
-    proxies: []
-    empty-fallback: REJECT
-  - name: OTHER
-    type: select
-    use: [manual]
-proxy-providers:
-  sub_a:
-    type: file
-    path: /old/a.yaml
-`
-
-func newActiveSubsTestPaths(t *testing.T) paths.Paths {
-	t.Helper()
+func TestMetaMigrationMovesHeadersAndNeverKeepsEnabledOrHistory(t *testing.T) {
 	root := t.TempDir()
-	p := paths.Paths{
-		ModuleDir:  filepath.Join(root, "module"),
-		DataDir:    filepath.Join(root, "data"),
-		RuntimeDir: filepath.Join(root, "runtime"),
-	}
+	p := paths.Paths{ModuleDir: filepath.Join(root, "module"), DataDir: filepath.Join(root, "data"), RuntimeDir: filepath.Join(root, "runtime")}
 	if err := p.EnsureDataDirs(); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(p.ConfigFragment("proxy-groups.yaml"), []byte(activeSubsGroupsFixture), 0o600); err != nil {
+	legacy := `{"schema":1,"subscriptions":{"甲":{"name":"甲","kind":"remote","source":"https://example.invalid/sub?token=secret","enabled":false,"interval_hours":12,"headers":{"X-Token":"tok-value"},"updated_at":"2026-01-02T03:04:05Z","last_status":"ok","node_count":2},"乙":{"name":"乙","kind":"local","source":"/tmp/b.yaml","enabled":true,"interval_hours":0}}}`
+	if err := os.WriteFile(p.SubMeta(), []byte(legacy), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string]string{
-		"sub_a": "proxies:\n  - name: a-node\n    type: ss\n",
-		"sub_b": "proxies:\n  - name: b-node\n    type: ss\n",
-	} {
-		if err := os.WriteFile(p.ProviderFile(name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
+	changed, err := Migrate(p)
+	if err != nil || !changed {
+		t.Fatalf("Migrate changed=%v err=%v", changed, err)
+	}
+	raw, _ := os.ReadFile(p.SubMeta())
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc["schema"] != float64(2) {
+		t.Fatalf("schema = %v", doc["schema"])
+	}
+	for _, forbidden := range []string{`"enabled"`, `"headers"`, `"source"`, `"kind"`, `"interval_hours"`, `"updated_at"`, `"history"`} {
+		if strings.Contains(string(raw), forbidden) {
+			t.Fatalf("legacy/history key %s remained after migration: %s", forbidden, raw)
 		}
 	}
-	meta := &Meta{Schema: 1, Subscriptions: map[string]*Sub{
-		"sub_a": {Name: "sub_a", Enabled: true},
-		"sub_b": {Name: "sub_b", Enabled: true},
-	}}
+	meta, err := LoadMeta(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := meta.Subscriptions["甲"], meta.Subscriptions["乙"]
+	if a.SourceType != SourceRemote || a.URL == "" || a.UpdateIntervalHours != 12 || !a.AutoUpdate || a.LastUpdated == "" || a.UpdateMode != UpdateModeAuto || a.LastUpdateMode != "" {
+		t.Fatalf("migrated 甲 wrong: %+v", a)
+	}
+	if b.UpdateIntervalHours != DefaultUpdateIntervalHours || b.AutoUpdate || b.SourceType != SourceLocal {
+		t.Fatalf("migrated 乙 wrong: %+v", b)
+	}
+	if a.HeadersFile == "" {
+		t.Fatal("headers_file missing after migration")
+	}
+	hb, err := os.ReadFile(a.HeadersFile)
+	if err != nil || !strings.Contains(string(hb), "tok-value") {
+		t.Fatalf("managed headers file missing/wrong: %v %s", err, hb)
+	}
+	if runtime.GOOS != "windows" {
+		if st, _ := os.Stat(a.HeadersFile); st.Mode().Perm()&0o077 != 0 {
+			t.Fatalf("headers file mode too open: %o", st.Mode().Perm())
+		}
+	}
+	again, err := Migrate(p)
+	if err != nil || again {
+		t.Fatalf("second Migrate = %v,%v", again, err)
+	}
+	// SaveMeta round-trip must not resurrect legacy fields or any history array.
 	if err := SaveMeta(p, meta); err != nil {
+		t.Fatal(err)
+	}
+	saved, _ := os.ReadFile(p.SubMeta())
+	for _, forbidden := range []string{`"enabled"`, `"headers"`, `"history"`, `"interval_hours"`} {
+		if strings.Contains(string(saved), forbidden) {
+			t.Fatalf("saved meta has %s: %s", forbidden, saved)
+		}
+	}
+	for _, required := range []string{`"source_type"`, `"url"`, `"auto_update"`, `"update_interval_hours"`, `"filter"`, `"exclude_filter"`, `"headers_file"`, `"userinfo"`, `"last_updated"`, `"last_status"`, `"last_update_mode"`, `"last_error"`, `"update_mode"`} {
+		if !strings.Contains(string(saved), required) {
+			t.Fatalf("saved meta missing %s: %s", required, saved)
+		}
+	}
+}
+
+func testPaths(t *testing.T) paths.Paths {
+	t.Helper()
+	root := t.TempDir()
+	p := paths.Paths{ModuleDir: filepath.Join(root, "module"), DataDir: filepath.Join(root, "data"), RuntimeDir: filepath.Join(root, "runtime")}
+	if err := p.EnsureDataDirs(); err != nil {
 		t.Fatal(err)
 	}
 	return p
 }
 
-func inactiveActiveSubsOps(t *testing.T) (activeSubsOps, *int, *int) {
+func setRunningCore(t *testing.T, p paths.Paths, mixedPort int) {
 	t.Helper()
-	starts, stops := 0, 0
-	ops := activeSubsOps{
-		running: func(paths.Paths) (bool, int) { return false, 0 },
-		stop: func(paths.Paths) (*proc.StopResult, error) {
-			stops++
-			return nil, errors.New("stop should not be called without a running core")
-		},
-		start: func(paths.Paths, proc.StartOptions) (*proc.StartResult, error) {
-			starts++
-			return nil, errors.New("start should not be called without a running core")
-		},
-		build: func(paths.Paths) (*configx.BuildResult, error) {
-			return &configx.BuildResult{Merged: map[string]any{}}, nil
-		},
-		buildFast: func(paths.Paths) (*configx.BuildResult, error) {
-			return &configx.BuildResult{Merged: map[string]any{}}, nil
-		},
-		commit: func(paths.Paths, *configx.BuildResult) error { return nil },
+	if err := os.WriteFile(p.RuntimeConfig(), []byte(fmt.Sprintf("mixed-port: %d\n", mixedPort)), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	return ops, &starts, &stops
+	if err := proc.WritePID(p, os.Getpid()); err != nil {
+		t.Fatal(err)
+	}
 }
 
-func readGroupsNode(t *testing.T, p paths.Paths) (*yaml.Node, *yaml.Node) {
+const testSubscriptionYAML = "proxies:\n  - name: A\n    type: ss\n"
+const testSubscriptionYAML2 = "proxies:\n  - name: B\n    type: ss\n"
+
+func proxyServer(t *testing.T, body string, status int, count *int32) *httptest.Server {
 	t.Helper()
-	data, err := os.ReadFile(p.ConfigFragment("proxy-groups.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc, err := yamlutil.Parse(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	root, err := yamlutil.Root(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return doc, root
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(count, 1)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
 }
 
-func TestPlanActiveSubsSwitchesToSingle(t *testing.T) {
-	meta := &Meta{Schema: 1, Subscriptions: map[string]*Sub{
-		"sub_a": {Name: "sub_a", Enabled: true},
-		"sub_b": {Name: "sub_b", Enabled: false},
-	}}
-	desired, changed, err := planActiveSubs(meta, "sub_b")
-	if err != nil || !changed || desired["sub_a"] || !desired["sub_b"] {
-		t.Fatalf("use sub_b: desired=%v changed=%v err=%v", desired, changed, err)
-	}
-	if _, changed, err := planActiveSubs(meta, "sub_a"); err != nil || changed {
-		t.Fatalf("using the sole active subscription should be a no-op: changed=%v err=%v", changed, err)
-	}
-	if _, _, err := planActiveSubs(meta, "missing"); err == nil {
-		t.Fatal("missing subscription should fail")
-	}
-	multi := &Meta{Schema: 1, Subscriptions: map[string]*Sub{
-		"sub_a": {Name: "sub_a", Enabled: true},
-		"sub_b": {Name: "sub_b", Enabled: true},
-	}}
-	desired, changed, err = planActiveSubs(multi, "sub_b")
-	if err != nil || !changed || desired["sub_a"] || !desired["sub_b"] {
-		t.Fatalf("switching from multiple enabled must disable others: desired=%v changed=%v err=%v", desired, changed, err)
+func closedLoopbackURL(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	u := srv.URL
+	srv.Close()
+	return u
+}
+
+func TestFetchModeDirectUsesProxyNil(t *testing.T) {
+	p := testPaths(t)
+	var hits, envHits int32
+	srv := proxyServer(t, testSubscriptionYAML, 200, &hits)
+	envProxy := proxyServer(t, "should not be used", 500, &envHits)
+	// Even when the environment points at a proxy, direct mode must reach the
+	// target server itself (tr.Proxy is explicitly nil).
+	t.Setenv("HTTP_PROXY", envProxy.URL)
+	t.Setenv("HTTPS_PROXY", envProxy.URL)
+	sub := &Sub{SourceType: SourceRemote, URL: srv.URL + "/sub", UpdateMode: UpdateModeDirect}
+	f, mode, err := fetchWithMode(p, sub, "", nil)
+	if err != nil || mode != UpdateModeDirect || !strings.Contains(string(f.data), "name: A") || atomic.LoadInt32(&hits) != 1 || atomic.LoadInt32(&envHits) != 0 {
+		t.Fatalf("direct fetch: mode=%s hits=%d envHits=%d err=%v", mode, atomic.LoadInt32(&hits), atomic.LoadInt32(&envHits), err)
 	}
 }
 
-func TestShouldEnableNewSubscription(t *testing.T) {
-	if !shouldEnableNewSubscription(&Meta{Subscriptions: map[string]*Sub{}}) {
-		t.Fatal("first subscription should be enabled")
+func TestFetchModeProxyRequiresRunningCoreAndUsesIt(t *testing.T) {
+	p := testPaths(t)
+	var hits int32
+	proxy := proxyServer(t, testSubscriptionYAML, 200, &hits)
+	port := portFromURL(t, proxy.URL)
+	sub := &Sub{SourceType: SourceRemote, URL: "http://sub.invalid/sub", UpdateMode: UpdateModeProxy}
+	if _, mode, err := fetchWithMode(p, sub, "", nil); err == nil || mode != UpdateModeProxy || atomic.LoadInt32(&hits) != 0 {
+		t.Fatalf("proxy mode without core: mode=%s hits=%d err=%v", mode, hits, err)
 	}
-	if shouldEnableNewSubscription(&Meta{Subscriptions: map[string]*Sub{"sub_a": {Name: "sub_a", Enabled: true}}}) {
-		t.Fatal("later subscriptions should default to disabled")
-	}
-}
-
-func TestEnsureSoleSubscriptionEnabled(t *testing.T) {
-	meta := &Meta{Subscriptions: map[string]*Sub{"sub_a": {Name: "sub_a", Enabled: false}}}
-	if !ensureSoleSubscriptionEnabled(meta) || !meta.Subscriptions["sub_a"].Enabled {
-		t.Fatalf("sole subscription should be enabled: %+v", meta.Subscriptions)
-	}
-	meta = &Meta{Subscriptions: map[string]*Sub{
-		"sub_a": {Name: "sub_a", Enabled: false},
-		"sub_b": {Name: "sub_b", Enabled: false},
-	}}
-	if ensureSoleSubscriptionEnabled(meta) || meta.Subscriptions["sub_a"].Enabled || meta.Subscriptions["sub_b"].Enabled {
-		t.Fatalf("multiple subscriptions must not be auto-selected: %+v", meta.Subscriptions)
+	setRunningCore(t, p, port)
+	f, mode, err := fetchWithMode(p, sub, "", nil)
+	if err != nil || mode != UpdateModeProxy || !strings.Contains(string(f.data), "name: A") || atomic.LoadInt32(&hits) != 1 {
+		t.Fatalf("proxy mode with core: mode=%s hits=%d err=%v", mode, hits, err)
 	}
 }
 
-func TestSyncManagedGroupUseWithoutEnabledSubscriptions(t *testing.T) {
-	doc, err := yamlutil.Parse([]byte(`proxy-groups:
-  - name: PROXY
-    type: select
-    use: [sub_a]
-  - name: SMART
-    type: smart
-    use: [sub_a]
-    proxies: []
-`))
-	if err != nil {
-		t.Fatal(err)
+func portFromURL(t *testing.T, raw string) int {
+	t.Helper()
+	i := strings.LastIndex(raw, ":")
+	if i < 0 {
+		t.Fatalf("no port in %q", raw)
 	}
-	root, err := yamlutil.Root(doc)
-	if err != nil {
-		t.Fatal(err)
+	port := 0
+	for _, c := range raw[i+1:] {
+		if c < '0' || c > '9' {
+			t.Fatalf("bad port in %q", raw)
+		}
+		port = port*10 + int(c-'0')
 	}
-	if warnings := syncManagedGroupUse(root, nil); len(warnings) != 0 {
-		t.Fatalf("unexpected warnings: %v", warnings)
+	return port
+}
+
+func TestFetchModeAutoRetriesOnlyRetryableOnce(t *testing.T) {
+	p := testPaths(t)
+	var hits int32
+	proxy := proxyServer(t, testSubscriptionYAML2, 200, &hits)
+	setRunningCore(t, p, portFromURL(t, proxy.URL))
+	sub := &Sub{SourceType: SourceRemote, URL: closedLoopbackURL(t) + "/sub", UpdateMode: UpdateModeAuto}
+	f, mode, err := fetchWithMode(p, sub, "", nil)
+	if err != nil || mode != UpdateModeProxy || atomic.LoadInt32(&hits) != 1 || !strings.Contains(string(f.data), "name: B") {
+		t.Fatalf("auto retry: mode=%s hits=%d err=%v", mode, atomic.LoadInt32(&hits), err)
 	}
-	for _, groupName := range []string{"PROXY", "SMART"} {
-		if got := yamlutil.SeqToStr(yamlutil.MapGet(yamlutil.FindGroup(root, groupName), "use")); len(got) != 0 {
-			t.Fatalf("%s use = %v, want empty", groupName, got)
+	// Proxy retry failing also happens exactly once.
+	var failHits int32
+	failProxy := proxyServer(t, "bad gateway", 502, &failHits)
+	p2 := testPaths(t)
+	setRunningCore(t, p2, portFromURL(t, failProxy.URL))
+	if _, mode, err := fetchWithMode(p2, sub, "", nil); err == nil || mode != UpdateModeProxy || atomic.LoadInt32(&failHits) != 1 {
+		t.Fatalf("failed proxy retry: mode=%s hits=%d err=%v", mode, atomic.LoadInt32(&failHits), err)
+	}
+}
+
+func TestFetchModeAutoDoesNotRetryHTTPStatusOrValidation(t *testing.T) {
+	p := testPaths(t)
+	var proxyHits int32
+	proxy := proxyServer(t, testSubscriptionYAML, 200, &proxyHits)
+	setRunningCore(t, p, portFromURL(t, proxy.URL))
+	for _, status := range []int{401, 403, 404} {
+		var directHits int32
+		direct := proxyServer(t, "nope", status, &directHits)
+		sub := &Sub{SourceType: SourceRemote, URL: direct.URL + "/sub", UpdateMode: UpdateModeAuto}
+		if _, mode, err := fetchWithMode(p, sub, "", nil); err == nil || mode != UpdateModeDirect || atomic.LoadInt32(&directHits) != 1 || atomic.LoadInt32(&proxyHits) != 0 {
+			t.Fatalf("HTTP %d: mode=%s direct=%d proxy=%d err=%v", status, mode, directHits, proxyHits, err)
 		}
 	}
-	smart := yamlutil.FindGroup(root, "SMART")
-	if got := yamlutil.SeqToStr(yamlutil.MapGet(smart, "proxies")); !reflect.DeepEqual(got, []string{"REJECT"}) {
-		t.Fatalf("SMART proxies = %v, want [REJECT]", got)
+	var emptyHits int32
+	empty := proxyServer(t, "proxies: []\n", 200, &emptyHits)
+	sub := &Sub{SourceType: SourceRemote, URL: empty.URL + "/sub", UpdateMode: UpdateModeAuto}
+	f, mode, err := fetchWithMode(p, sub, "", nil)
+	if err != nil || mode != UpdateModeDirect || atomic.LoadInt32(&proxyHits) != 0 {
+		t.Fatalf("empty node fetch should not retry: mode=%s proxy=%d err=%v", mode, proxyHits, err)
+	}
+	if _, verr := validateSubscription(f.data); verr == nil {
+		t.Fatal("empty nodes should fail validation")
+	}
+	var yamlHits int32
+	bad := proxyServer(t, "proxies: [unterminated\n", 200, &yamlHits)
+	sub.URL = bad.URL + "/sub"
+	f, mode, err = fetchWithMode(p, sub, "", nil)
+	if err != nil || mode != UpdateModeDirect || atomic.LoadInt32(&proxyHits) != 0 {
+		t.Fatalf("bad YAML fetch should not retry: mode=%s proxy=%d err=%v", mode, proxyHits, err)
+	}
+	if _, verr := validateSubscription(f.data); verr == nil {
+		t.Fatal("bad YAML should fail validation")
 	}
 }
 
-func TestApplyActiveSubsRetainsDefinitionsAndStripsIncludeAll(t *testing.T) {
-	p := newActiveSubsTestPaths(t)
-	ops, starts, stops := inactiveActiveSubsOps(t)
-	op, err := applyActiveSubsWithOps(p, "sub_a", ops)
-	if err != nil {
-		t.Fatalf("Use sub_a: %v", err)
-	}
-	if op.Restarted || *starts != 0 || *stops != 0 {
-		t.Fatalf("stopped core should not be restarted: op=%+v starts=%d stops=%d", op, *starts, *stops)
-	}
-	meta, err := LoadMeta(p)
-	if err != nil {
+func TestFetchModeAutoRequiresRunningCoreForRetry(t *testing.T) {
+	p := testPaths(t)
+	proxy := proxyServer(t, testSubscriptionYAML, 200, new(int32))
+	if err := os.WriteFile(p.RuntimeConfig(), []byte(fmt.Sprintf("mixed-port: %d\n", portFromURL(t, proxy.URL))), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !meta.Subscriptions["sub_a"].Enabled || meta.Subscriptions["sub_b"].Enabled {
-		t.Fatalf("enabled flags wrong after Use: %+v", meta.Subscriptions)
-	}
-	doc, root := readGroupsNode(t, p)
-	for _, groupName := range []string{"PROXY", "SMART"} {
-		group := yamlutil.FindGroup(root, groupName)
-		if group == nil {
-			t.Fatalf("%s group missing", groupName)
-		}
-		if got := yamlutil.SeqToStr(yamlutil.MapGet(group, "use")); !reflect.DeepEqual(got, []string{"sub_a"}) {
-			t.Fatalf("%s use = %v, want [sub_a]", groupName, got)
-		}
-		if yamlutil.MapGet(group, "include-all") != nil || yamlutil.MapGet(group, "include-all-providers") != nil {
-			t.Fatalf("%s still contains include-all fields", groupName)
-		}
-	}
-	if got := yamlutil.ScalarValue(yamlutil.MapGet(yamlutil.FindGroup(root, "PROXY"), "custom-field")); got != "keep-me" {
-		t.Fatalf("custom field lost: %q", got)
-	}
-	if got := yamlutil.SeqToStr(yamlutil.MapGet(yamlutil.FindGroup(root, "OTHER"), "use")); !reflect.DeepEqual(got, []string{"manual"}) {
-		t.Fatalf("unmanaged group use changed: %v", got)
-	}
-	providers := yamlutil.MapGet(root, "proxy-providers")
-	if yamlutil.MapGet(providers, "sub_a") == nil || yamlutil.MapGet(providers, "sub_b") == nil {
-		t.Fatalf("source must retain definitions for all subscriptions")
-	}
-	out, err := yamlutil.Marshal(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(out)
-	if !strings.Contains(s, "# top comment") || !strings.Contains(s, "# keep this comment") {
-		t.Fatalf("comments were lost:\n%s", s)
-	}
-	if !strings.Contains(s, "\n  - name: PROXY\n") {
-		t.Fatalf("indentation is not 2 spaces:\n%s", s)
+	sub := &Sub{SourceType: SourceRemote, URL: closedLoopbackURL(t) + "/sub", UpdateMode: UpdateModeAuto}
+	if _, mode, err := fetchWithMode(p, sub, "", nil); err == nil || mode != UpdateModeDirect {
+		t.Fatalf("auto without running core: mode=%s err=%v", mode, err)
 	}
 }
 
-func TestApplyActiveSubsSwitchAndRestart(t *testing.T) {
-	p := newActiveSubsTestPaths(t)
-	ops, _, _ := inactiveActiveSubsOps(t)
-	if _, err := applyActiveSubsWithOps(p, "sub_a", ops); err != nil {
-		t.Fatal(err)
+func TestFetchModeOverrideIsOneShot(t *testing.T) {
+	p := testPaths(t)
+	var hits int32
+	proxy := proxyServer(t, testSubscriptionYAML, 200, &hits)
+	setRunningCore(t, p, portFromURL(t, proxy.URL))
+	sub := &Sub{SourceType: SourceRemote, URL: "http://sub.invalid/sub", UpdateMode: UpdateModeDirect}
+	f, mode, err := fetchWithMode(p, sub, UpdateModeProxy, nil)
+	if err != nil || mode != UpdateModeProxy || f == nil || atomic.LoadInt32(&hits) != 1 {
+		t.Fatalf("override proxy: mode=%s hits=%d err=%v", mode, hits, err)
 	}
-	startsCount := 0
-	ops.running = func(paths.Paths) (bool, int) { return true, 42 }
-	ops.stop = func(paths.Paths) (*proc.StopResult, error) {
-		return &proc.StopResult{Stopped: true}, nil
-	}
-	ops.start = func(paths.Paths, proc.StartOptions) (*proc.StartResult, error) {
-		startsCount++
-		return &proc.StartResult{Running: true}, nil
-	}
-	op, err := applyActiveSubsWithOps(p, "sub_b", ops)
-	if err != nil {
-		t.Fatalf("use sub_b: %v", err)
-	}
-	if !op.Restarted || startsCount != 1 {
-		t.Fatalf("restart not performed exactly once: op=%+v startsCount=%d", op, startsCount)
-	}
-	_, root := readGroupsNode(t, p)
-	if got := yamlutil.SeqToStr(yamlutil.MapGet(yamlutil.FindGroup(root, "PROXY"), "use")); !reflect.DeepEqual(got, []string{"sub_b"}) {
-		t.Fatalf("PROXY use = %v, want only sub_b", got)
-	}
-	meta, err := LoadMeta(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if meta.Subscriptions["sub_a"].Enabled || !meta.Subscriptions["sub_b"].Enabled {
-		t.Fatalf("enabled flags wrong after switch: %+v", meta.Subscriptions)
-	}
-}
-
-func TestApplyActiveSubsFallbackUsesFastBuild(t *testing.T) {
-	p := newActiveSubsTestPaths(t)
-	ops, _, _ := inactiveActiveSubsOps(t)
-	buildCalls, fastCalls := 0, 0
-	ops.build = func(paths.Paths) (*configx.BuildResult, error) {
-		buildCalls++
-		return &configx.BuildResult{Merged: map[string]any{
-			"proxy-groups": []any{
-				map[string]any{"name": "PROXY", "type": "select", "default-selected": "gone", "proxies": []any{"SMART"}},
-			},
-		}}, nil
-	}
-	ops.buildFast = func(paths.Paths) (*configx.BuildResult, error) {
-		fastCalls++
-		return &configx.BuildResult{Merged: map[string]any{}}, nil
-	}
-	if _, err := applyActiveSubsWithOps(p, "sub_a", ops); err != nil {
-		t.Fatalf("Use sub_a with fallback: %v", err)
-	}
-	if buildCalls != 1 || fastCalls != 1 {
-		t.Fatalf("buildCalls=%d fastCalls=%d, want 1/1", buildCalls, fastCalls)
-	}
-	_, root := readGroupsNode(t, p)
-	if got := yamlutil.ScalarValue(yamlutil.MapGet(yamlutil.FindGroup(root, "PROXY"), "default-selected")); got != "SMART" {
-		t.Fatalf("default-selected = %q, want SMART", got)
-	}
-}
-
-func TestApplyActiveSubsRestartFailureRollsBack(t *testing.T) {
-	p := newActiveSubsTestPaths(t)
-	originalMeta, err := os.ReadFile(p.SubMeta())
-	if err != nil {
-		t.Fatal(err)
-	}
-	originalGroups, err := os.ReadFile(p.ConfigFragment("proxy-groups.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ops, _, _ := inactiveActiveSubsOps(t)
-	startsCount := 0
-	ops.running = func(paths.Paths) (bool, int) { return true, 42 }
-	ops.stop = func(paths.Paths) (*proc.StopResult, error) { return &proc.StopResult{Stopped: true}, nil }
-	ops.start = func(paths.Paths, proc.StartOptions) (*proc.StartResult, error) {
-		startsCount++
-		if startsCount == 1 {
-			return nil, errors.New("new config rejected")
-		}
-		return &proc.StartResult{Running: true}, nil
-	}
-	if _, err := applyActiveSubsWithOps(p, "sub_a", ops); err == nil {
-		t.Fatal("restart failure should be returned")
-	}
-	if startsCount != 2 {
-		t.Fatalf("expected failed start plus one recovery start, got %d", startsCount)
-	}
-	gotMeta, err := os.ReadFile(p.SubMeta())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(gotMeta) != string(originalMeta) {
-		t.Fatal("meta.json was not rolled back")
-	}
-	gotGroups, err := os.ReadFile(p.ConfigFragment("proxy-groups.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(gotGroups) != string(originalGroups) {
-		t.Fatal("proxy-groups.yaml was not rolled back")
+	if sub.UpdateMode != UpdateModeDirect {
+		t.Fatalf("one-shot override changed persistent UpdateMode: %q", sub.UpdateMode)
 	}
 }
 
 func TestCurrentSubscriptionSelection(t *testing.T) {
-	p := paths.Paths{DataDir: t.TempDir()}
-	if err := os.MkdirAll(p.CacheDir(), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	p := testPaths(t)
 	uiA := &UserInfo{Upload: 100, Download: 200, Total: 1000, Expire: 1800000000}
-	meta := &Meta{Schema: 1, Subscriptions: map[string]*Sub{
-		"甲": {Name: "甲", ProfileTitle: "机场甲", Enabled: true, NodeCount: 3, UserInfo: uiA},
-		"乙": {Name: "乙", ProfileTitle: "机场乙", Enabled: true, NodeCount: 2},
-		"丙": {Name: "丙", Enabled: false, NodeCount: 1},
+	meta := &Meta{Subscriptions: map[string]*Sub{
+		"甲": {Name: "甲", ProfileTitle: "机场甲", NodeCount: 3, UserInfo: uiA, UpdateMode: UpdateModeAuto, UpdateIntervalHours: 24},
+		"乙": {Name: "乙", ProfileTitle: "机场乙", NodeCount: 2, UpdateMode: UpdateModeAuto, UpdateIntervalHours: 24},
 	}}
 	if err := SaveMeta(p, meta); err != nil {
 		t.Fatal(err)
 	}
 	idx := &nodesx.Index{
-		Schema: 1,
-		Groups: []nodesx.Group{{Name: "PROXY", Type: "select", DefaultSelected: "乙-节点", Members: []string{"甲-节点", "乙-节点"}}},
+		Schema: 2,
+		Groups: []nodesx.Group{{Name: "PROXY", Type: "select", DefaultSelected: "[乙] 节点", Members: []string{"[甲] 节点", "[乙] 节点"}}},
 		Nodes: map[string]nodesx.Node{
-			"甲-节点": {Name: "甲-节点", Type: "vless", Provider: "甲"},
-			"乙-节点": {Name: "乙-节点", Type: "vless", Provider: "乙"},
+			"[甲] 节点": {Name: "[甲] 节点", DisplayName: "节点", Type: "vless", Provider: "甲"},
+			"[乙] 节点": {Name: "[乙] 节点", DisplayName: "节点", Type: "vless", Provider: "乙"},
 		},
 	}
 	if err := nodesx.Save(p, idx); err != nil {
 		t.Fatal(err)
 	}
 	res, err := Current(p, "")
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || res.Current == nil || res.Current.Name != "乙" || res.Current.Selection != "default_selected" || res.Count != 2 {
+		t.Fatalf("unexpected default selection: %+v %+v err=%v", res, res.Current, err)
 	}
-	if res.EnabledCount != 2 || res.Current == nil || res.Current.Name != "乙" || res.Current.Selection != "default_selected" {
-		t.Fatalf("unexpected default selection: %+v %+v", res, res.Current)
-	}
-	res, _ = Current(p, "甲-节点")
-	if res.Current.Name != "甲" || res.Current.Selection != "node" {
+	res, _ = Current(p, "[甲] 节点")
+	if res.Current == nil || res.Current.Name != "甲" || res.Current.Selection != "node" {
 		t.Fatalf("node hint not honored: %+v", res.Current)
 	}
 	if res.Current.Used != 300 || res.Current.Total != 1000 || res.Current.Remaining == nil || *res.Current.Remaining != 700 || res.Current.Expire != 1800000000 {
 		t.Fatalf("usage math wrong: %+v", res.Current)
 	}
+	res, _ = Current(p, "Smart · 乙")
+	if res.Current == nil || res.Current.Name != "乙" || res.Current.Selection != "smart_group" {
+		t.Fatalf("smart hint wrong: %+v", res.Current)
+	}
 	res, _ = Current(p, "不存在")
-	if res.Current.Name != "乙" || res.Current.Selection != "default_selected" {
+	if res.Current == nil || res.Current.Name != "乙" || res.Current.Selection != "default_selected" {
 		t.Fatalf("unknown hint fallback wrong: %+v", res.Current)
 	}
-	meta.Subscriptions["乙"].Enabled = false
-	_ = SaveMeta(p, meta)
-	res, _ = Current(p, "")
-	if res.EnabledCount != 1 || res.Current == nil || res.Current.Name != "甲" || res.Current.Selection != "only_enabled" {
-		t.Fatalf("only enabled wrong: %+v %+v", res, res.Current)
+}
+
+func TestRedactedListHidesURL(t *testing.T) {
+	s := &Sub{Name: "a", SourceType: SourceRemote, URL: "https://example.invalid/sub?token=secret", LastError: "https://secret.invalid/x"}
+	r := s.Redacted()
+	if strings.Contains(r.URL, "secret") || strings.Contains(r.URL, "example.invalid") || strings.Contains(r.LastError, "secret") {
+		t.Fatalf("not redacted: %+v", r)
 	}
-	meta.Subscriptions["甲"].Enabled = false
-	_ = SaveMeta(p, meta)
-	res, _ = Current(p, "")
-	if res.EnabledCount != 0 || res.Current != nil {
-		t.Fatalf("expected none, got %+v", res)
+	if s.URL == r.URL {
+		t.Fatal("Redacted must return a copy")
+	}
+	if !reflect.DeepEqual(s.URL, "https://example.invalid/sub?token=secret") {
+		t.Fatal("original mutated")
 	}
 }

@@ -1,10 +1,16 @@
 # MioBPF 控制器（Android App）
 
+> **v1.0.14 更新（控制器 v1.0.9，2026-12-18）**：编辑页压缩纵向布局：自定义请求头框 `minLines=1, maxLines=6`（空/单行只占一行，按内容展开、最多 6 行），标签缩短为「自定义请求头（每行 Name: Value）」，并收紧区块间距与底部留白；1080×2400 设备首屏完整显示「高级请求设置」输入框，无需滚动。订阅页把「更新全部」从单独一行文字按钮改为顶栏 `+` 左侧的刷新图标按钮；列表为空时仅显示 `+`，操作中禁用。
+>
+> **v1.0.13 更新（控制器 v1.0.8，2026-12-18）**：节点页移除 Smart 说明文字；选中 DIRECT 不再把订阅 Tab 重置为第一个，浏览 Tab 与 `PROXY` 当前选中解耦。订阅新增/编辑改为 NetProxy 风格全屏二级页：顶栏返回 + 唯一 ✓「保存并更新」，无底部保存/取消按钮与弹窗；表单按「基本信息 / 筛选与连接 / 高级请求设置」分组，更新间隔/更新方式为下拉，headers 多行回填（仅 `sub get` 私有编辑读取，`sub list` 仍脱敏）。编辑保存后总是更新，新增由 `sub add` 完成首次下载校验。
+>
+> **v1.0.12 更新（控制器 v1.0.7，2026-12-18）**：当前版本已改为订阅/节点解耦——订阅页只管源（无启用/停用开关、“使用中”徽章、无 sub use/enable/disable）；节点页顶部为订阅切换栏，展示每个订阅专属的 `Smart · <sub_name>` 及节点列表；运行时一次本机 `PUT /proxies/PROXY` 乐观切换（真机约 7–16ms、PID 不变），停服选择防抖预切换、启动时统一生效。订阅新增/编辑复用表单，含自动更新、更新间隔 1–720h、三档更新方式（自动/直连/代理）、正/反向过滤、headers；底部「保存」「保存并更新」，停服保存绝不启动核心。卡片展示流量/到期/更新方式/状态；无更新历史。R8 Release APK 约 1.50MB（旧版 12.75MB）。**下文仍保留旧版 1.0.6 界面/操作描述作为历史资料，与 v1.0.7 冲突处以本节及 [handover.md](handover.md) 第 14 节为准。**
+
 面向 MioBPF（mihomo eBPF 模块）的图形化控制器，界面与布局参照 NetProxy（`Fanju6/NetProxy-Magisk`，用户设备上的 v8.6.2）的仪表盘 / 节点 / 订阅 / 设置四页结构，并支持状态栏快捷磁贴。
 
-- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.0.6`（versionCode 7）
-- 产物：`dist/MioBPF-Controller-v1.0.6.apk`（debug 签名，可直接 `adb install` 或手机上安装；SHA-256 `1b3d5f8ea49f4ceed72eee38c24ed34b347912bec2ed53db36ba700b6cf334c2`）
-- 已内置于模块：`dist/MioBPF-v1.0.11.zip` 内含 `controller/MioBPF-Controller.apk` 与 `controller/version.txt`；刷入/升级模块时自动安装或升级控制器，已安装同版本或更高版本则跳过。
+- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.0.9`（versionCode 10）
+- 产物：`dist/MioBPF-Controller-v1.0.9.apk`（debug 签名，可直接 `adb install` 或手机上安装；SHA-256 `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`）
+- 已内置于模块：`dist/MioBPF-v1.0.14.zip` 内含 `controller/MioBPF-Controller.apk` 与 `controller/version.txt`；刷入/升级模块时自动安装或升级控制器，已安装同版本或更高版本则跳过。
 - 源码：`controller/`（Kotlin + Jetpack Compose + Miuix 0.9.4，与 NetProxy 同款组件库）
 - 最低系统：Android 8.0（API 26）；targetSdk 37；arm64 设备通用（纯 Kotlin，无 native 库）
 
@@ -13,11 +19,11 @@
 ```sh
 # 常规方式：直接刷入模块，控制器会随模块自动安装/升级
 # 手动安装方式：
-adb install -r dist/MioBPF-Controller-v1.0.6.apk
+adb install -r dist/MioBPF-Controller-v1.0.9.apk
 # 或把 APK 拷到手机点击安装
 ```
 
-1. 先刷入 `dist/MioBPF-v1.0.11.zip`（Magisk / KernelSU / APatch）并重启；安装日志会显示控制器安装/跳过状态。
+1. 先刷入 `dist/MioBPF-v1.0.14.zip`（Magisk / KernelSU / APatch）并重启；安装日志会显示控制器安装/跳过状态。
 2. 打开 **MioBPF**，首次会通过 KernelSU / Magisk 申请一次 Root 授权，点允许即可（所有管理动作都是 `su -c /data/adb/modules/mihomo-ebpf/bin/mihomoctl ...`）。
 3. **Android 设置 → 网络 → 私人 DNS 设为“关闭”**；若此前是“自动”，修改后建议开关一次 Wi-Fi 让解析器立即切回 53 端口劫持（否则可能出现 DoT 泄露或解析到 IPv6 后首包失败）。App「设置 → 运行环境探测」里 `私人 DNS` 显示 `off` 即为正确。
 4. 在「订阅」页点右上角 `+` 添加订阅，或在「节点」页直接选择已有节点。

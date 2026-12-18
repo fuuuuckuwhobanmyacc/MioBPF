@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,11 +51,9 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -66,10 +66,10 @@ fun SubscriptionsScreen(
     viewModel: AppViewModel,
     blurBackdrop: LayerBackdrop?,
     bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    onOpenSubscriptionEditor: (String?) -> Unit = {},
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val barColor = if (blurBackdrop != null) Color.Transparent else colorScheme.surface
-    var showAdd by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<SubInfo?>(null) }
 
     LaunchedEffect(Unit) {
@@ -84,7 +84,19 @@ fun SubscriptionsScreen(
                     color = barColor,
                     scrollBehavior = scrollBehavior,
                     actions = {
-                        IconButton(onClick = { showAdd = true }) {
+                        if (state.subs.isNotEmpty()) {
+                            IconButton(
+                                onClick = { viewModel.updateSubscription("all") },
+                                enabled = !state.busy,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = stringResource(R.string.subs_update_all),
+                                    tint = if (state.busy) colorScheme.onSurfaceVariantSummary else colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        IconButton(onClick = { onOpenSubscriptionEditor(null) }) {
                             Icon(
                                 imageVector = MiuixIcons.Add,
                                 contentDescription = stringResource(R.string.subs_add),
@@ -115,42 +127,17 @@ fun SubscriptionsScreen(
                     HintCard(text = stringResource(R.string.subs_empty), modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            if (state.subs.size > 1) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(
-                            text = stringResource(R.string.subs_update_all),
-                            enabled = !state.busy,
-                            onClick = { viewModel.updateSubscription("all") },
-                        )
-                    }
-                }
-            }
             items(state.subs, key = { it.name }) { sub ->
                 SubscriptionCard(
                     sub = sub,
                     busy = state.busy,
+                    onEdit = { onOpenSubscriptionEditor(sub.name) },
                     onUpdate = { viewModel.updateSubscription(sub.name) },
-                    onUse = { viewModel.useSubscription(sub.name) },
                     onDelete = { pendingDelete = sub },
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
         }
-    }
-
-    if (showAdd) {
-        AddSubscriptionDialog(
-            busy = state.busy,
-            onDismiss = { showAdd = false },
-            onConfirm = { name, url, ua, interval ->
-                viewModel.addSubscription(name, url, interval, ua) { showAdd = false }
-            },
-        )
     }
 
     val target = pendingDelete
@@ -188,11 +175,20 @@ fun SubscriptionsScreen(
 }
 
 @Composable
+private fun modeLabel(mode: String): String = stringResource(
+    when (mode) {
+        "direct" -> R.string.subs_mode_direct
+        "proxy" -> R.string.subs_mode_proxy
+        else -> R.string.subs_mode_auto
+    }
+)
+
+@Composable
 private fun SubscriptionCard(
     sub: SubInfo,
     busy: Boolean,
+    onEdit: () -> Unit,
     onUpdate: () -> Unit,
-    onUse: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -219,11 +215,26 @@ private fun SubscriptionCard(
                         )
                     }
                 }
+                val ok = sub.lastStatus.equals("ok", ignoreCase = true)
+                val failed = sub.lastStatus.equals("error", ignoreCase = true)
                 StatusTag(
-                    label = if (sub.enabled) stringResource(R.string.subs_in_use) else stringResource(R.string.subs_disabled),
-                    backgroundColor = if (sub.enabled) colorScheme.primary.copy(alpha = 0.14f)
-                    else colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f),
-                    contentColor = if (sub.enabled) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
+                    label = stringResource(
+                        when {
+                            ok -> R.string.subs_status_ok
+                            failed -> R.string.subs_status_error
+                            else -> R.string.subs_status_unknown
+                        }
+                    ),
+                    backgroundColor = when {
+                        ok -> Color(0xFF32A852).copy(alpha = 0.15f)
+                        failed -> colorScheme.error.copy(alpha = 0.15f)
+                        else -> colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f)
+                    },
+                    contentColor = when {
+                        ok -> Color(0xFF32A852)
+                        failed -> colorScheme.error
+                        else -> colorScheme.onSurfaceVariantSummary
+                    },
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -266,10 +277,26 @@ private fun SubscriptionCard(
                     )
                 }
             }
-            if (sub.updatedAt.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "${stringResource(R.string.subs_update_mode)}: ${modeLabel(sub.updateMode)} · " +
+                    if (sub.autoUpdate) stringResource(R.string.subs_auto_update_on, sub.updateIntervalHours)
+                    else stringResource(R.string.subs_auto_update_off),
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+            if (sub.lastUpdateMode.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "${stringResource(R.string.subs_updated_at)} ${formatIso(sub.updatedAt)} · ${stringResource(R.string.node_count, sub.nodeCount)}",
+                    text = stringResource(R.string.subs_last_update_mode, modeLabel(sub.lastUpdateMode)),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            if (sub.lastUpdated.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${stringResource(R.string.subs_updated_at)} ${formatIso(sub.lastUpdated)} · ${stringResource(R.string.node_count, sub.nodeCount)}",
                     style = MiuixTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
@@ -285,94 +312,22 @@ private fun SubscriptionCard(
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(
+                    text = stringResource(R.string.common_edit),
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy,
+                    onClick = onEdit,
+                )
+                TextButton(
                     text = stringResource(R.string.subs_update),
                     modifier = Modifier.weight(1f),
                     enabled = !busy,
                     onClick = onUpdate,
                 )
                 TextButton(
-                    text = stringResource(if (sub.enabled) R.string.subs_in_use else R.string.subs_enable),
-                    modifier = Modifier.weight(1f),
-                    enabled = !busy && !sub.enabled,
-                    onClick = onUse,
-                )
-                TextButton(
                     text = stringResource(R.string.common_delete),
                     modifier = Modifier.weight(1f),
                     enabled = !busy,
                     onClick = onDelete,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AddSubscriptionDialog(
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: (name: String, url: String, ua: String, interval: Int) -> Unit,
-) {
-    var url by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var ua by remember { mutableStateOf("") }
-    var interval by remember { mutableStateOf("") }
-
-    OverlayDialog(
-        show = true,
-        title = stringResource(R.string.subs_add),
-        onDismissRequest = onDismiss,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextField(
-                value = url,
-                onValueChange = { url = it },
-                label = stringResource(R.string.subs_url),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            TextField(
-                value = name,
-                onValueChange = { name = it },
-                label = stringResource(R.string.subs_name),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                text = stringResource(R.string.subs_name_hint),
-                style = MiuixTheme.textStyles.footnote2,
-                color = colorScheme.onSurfaceVariantSummary,
-            )
-            TextField(
-                value = ua,
-                onValueChange = { ua = it },
-                label = stringResource(R.string.subs_ua),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            TextField(
-                value = interval,
-                onValueChange = { interval = it.filter { c -> c.isDigit() } },
-                label = stringResource(R.string.subs_interval),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(
-                    text = stringResource(R.string.common_cancel),
-                    modifier = Modifier.weight(1f),
-                    onClick = onDismiss,
-                )
-                TextButton(
-                    text = stringResource(R.string.common_confirm),
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    enabled = !busy && url.isNotBlank(),
-                    onClick = {
-                        if (url.isNotBlank() && !busy) {
-                            onConfirm(name.trim(), url.trim(), ua.trim(), interval.toIntOrNull() ?: 0)
-                        }
-                    },
                 )
             }
         }

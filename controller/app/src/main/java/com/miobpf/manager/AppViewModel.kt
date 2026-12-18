@@ -18,22 +18,28 @@ import com.miobpf.manager.core.RootShell
 import com.miobpf.manager.core.RuleFileInfo
 import com.miobpf.manager.core.ServiceStatus
 import com.miobpf.manager.core.SubInfo
+import com.miobpf.manager.core.SubscriptionDraft
 import com.miobpf.manager.core.UserInfo
 import com.miobpf.manager.service.MioBpfTileService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.Locale
+
+private const val PERSIST_DEBOUNCE_MS = 400L
 
 data class UiState(
     val loading: Boolean = true,
@@ -42,7 +48,7 @@ data class UiState(
     val status: ServiceStatus = ServiceStatus(),
     val mode: String = "rule",
     val sharedMode: String = "local",
-    val nodeHint: String? = null,
+    val proxyNow: String = "",
     val traffic: MihomoApi.Traffic? = null,
     val uploadSpeed: Long = 0,
     val downloadSpeed: Long = 0,
@@ -86,7 +92,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var lastTrafficAt: Long = 0
     private var lastModeAt: Long = 0
     private var lastLanAt: Long = 0
-    private var soleSubscriptionFixRunning = false
+    private var confirmedProxyNow: String = ""
+    private var pendingSwitchTarget: String? = null
+    private var switchLoopJob: Job? = null
+    private var pendingPersistTarget: String? = null
+    private var persistLoopJob: Job? = null
+    private val persistMutex = Mutex()
+    private var selectionDirty: Boolean = false
+    private var selectionRevision: Long = 0
 
     private fun update(block: (UiState) -> UiState) {
         _state.value = block(_state.value)
@@ -162,7 +175,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             syncTileCache(status)
             val now = System.currentTimeMillis()
             val running = status.running && status.reachable
-            val nodeHint = if (running) MihomoApi.selectedNode() else null
+            val polledProxyNow = if (running) MihomoApi.proxyNow("PROXY") else null
             val traffic = if (running) MihomoApi.traffic() else null
             val metrics = if (status.pid > 0) procMetrics(status.pid) else null
             val mode = if (now - lastModeAt > 10_000 || !silent) {
@@ -227,6 +240,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 emptyList()
             }
+            val switchingNow = switchLoopJob?.isActive == true
+            val resolvedProxyNow = if (running && !switchingNow) {
+                val polled = polledProxyNow ?: _state.value.proxyNow
+                if (polled.isNotBlank()) confirmedProxyNow = polled
+                polled
+            } else {
+                _state.value.proxyNow
+            }
             update {
                 it.copy(
                     loading = false,
@@ -235,7 +256,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     status = status,
                     mode = mode,
                     sharedMode = status.sharedMode.ifBlank { "local" },
-                    nodeHint = nodeHint,
+                    proxyNow = resolvedProxyNow,
                     traffic = traffic,
                     uploadSpeed = upSpeed,
                     downloadSpeed = downSpeed,
@@ -262,7 +283,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             update { it.copy(busy = true, transition = true) }
             try {
-                if (running) repo.stop() else repo.start()
+                if (running) {
+                    repo.stop()
+                } else {
+                    flushPendingSelection()
+                    repo.start()
+                }
                 update { it.copy(busy = false, transition = false) }
                 requestTileRefresh()
                 doRefresh(true)
@@ -334,7 +360,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val nodes = repo.nodes()
-                update { it.copy(nodes = nodes) }
+                val s = _state.value
+                val running = s.status.running && s.status.reachable
+                val persisted = nodes.group("PROXY")?.defaultSelected.orEmpty()
+                val resolved = when {
+                    running && switchLoopJob?.isActive == true -> s.proxyNow
+                    running -> s.proxyNow.ifBlank { persisted }
+                    else -> persisted.ifBlank { s.proxyNow }
+                }
+                if (!running) confirmedProxyNow = resolved
+                update { it.copy(nodes = nodes, proxyNow = resolved) }
                 onDone?.invoke()
             } catch (e: Exception) {
                 notify(e.message ?: "读取节点失败")
@@ -342,21 +377,129 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun selectNode(group: String, node: String) {
-        if (_state.value.busy) return
-        viewModelScope.launch {
-            update { it.copy(busy = true) }
+    private fun currentProxyTarget(): String =
+        _state.value.proxyNow.ifBlank { _state.value.nodes.group("PROXY")?.defaultSelected.orEmpty() }
+
+    private fun markPersistedSelected(target: String) {
+        update { st ->
+            val groups = st.nodes.groups.map { if (it.name == "PROXY") it.copy(defaultSelected = target) else it }
+            st.copy(nodes = st.nodes.copy(groups = groups))
+        }
+    }
+
+    private fun ensureSwitchLoop() {
+        if (switchLoopJob?.isActive == true) return
+        switchLoopJob = viewModelScope.launch {
             try {
-                val switched = if (group == "PROXY") repo.selectProxy(node) else repo.selectInGroup(group, node)
-                val freshNodes = runCatching { repo.nodes() }.getOrNull()
-                update { it.copy(busy = false, nodes = freshNodes ?: it.nodes) }
-                val suffix = if (switched) "" else "（核心未运行或未即时切换，将在下次启动生效）"
-                notify("已选择 $node$suffix")
-                doRefresh(true)
-            } catch (e: Exception) {
-                update { it.copy(busy = false) }
-                notify(e.message ?: "选择节点失败")
+                while (true) {
+                    val target = pendingSwitchTarget ?: break
+                    pendingSwitchTarget = null
+                    val ok = try {
+                        MihomoApi.switchProxy("PROXY", target)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        false
+                    }
+                    val newer = pendingSwitchTarget
+                    if (ok) {
+                        confirmedProxyNow = target
+                        if (newer == null) {
+                            update { it.copy(proxyNow = target) }
+                            schedulePersistSelection(target)
+                        }
+                    } else if (newer == null) {
+                        val rollback = confirmedProxyNow.ifBlank {
+                            _state.value.nodes.group("PROXY")?.defaultSelected.orEmpty()
+                        }
+                        update { it.copy(proxyNow = rollback) }
+                        notify("切换失败，已恢复上一节点")
+                    }
+                }
+            } finally {
+                switchLoopJob = null
+                if (pendingSwitchTarget != null) ensureSwitchLoop()
             }
+        }
+    }
+
+    /** Optimistically select a PROXY member (Smart · sub or effective node name). */
+    fun selectProxy(target: String) {
+        if (_state.value.busy) return
+        val wanted = target.trim()
+        if (wanted.isBlank()) return
+        val running = _state.value.status.running && _state.value.status.reachable
+        update { it.copy(proxyNow = wanted) }
+        if (running) {
+            pendingSwitchTarget = wanted
+            ensureSwitchLoop()
+        } else {
+            pendingSwitchTarget = null
+            schedulePersistSelection(wanted)
+        }
+    }
+
+    private fun schedulePersistSelection(target: String) {
+        pendingPersistTarget = target
+        selectionRevision += 1
+        selectionDirty = true
+        if (persistLoopJob?.isActive == true) return
+        persistLoopJob = viewModelScope.launch {
+            try {
+                while (true) {
+                    val first = pendingPersistTarget ?: break
+                    val rev = selectionRevision
+                    delay(PERSIST_DEBOUNCE_MS)
+                    if (pendingPersistTarget != first || selectionRevision != rev) continue
+                    var wrote = false
+                    persistMutex.withLock {
+                        if (pendingPersistTarget == first && selectionRevision == rev) {
+                            pendingPersistTarget = null
+                            wrote = true
+                            try {
+                                repo.preselectProxy(first)
+                                markPersistedSelected(first)
+                                if (selectionRevision == rev) selectionDirty = false
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                notify(e.message ?: "保存选中目标失败")
+                            }
+                        }
+                    }
+                    if (!wrote) continue
+                }
+            } finally {
+                persistLoopJob = null
+                if (pendingPersistTarget != null) schedulePersistSelection(pendingPersistTarget!!)
+            }
+        }
+    }
+
+    /** Make the final optimistic target durable before start or a structural op. */
+    private suspend fun flushPendingSelection() {
+        if (!selectionDirty) return
+        val target = pendingPersistTarget ?: currentProxyTarget()
+        if (target.isBlank()) return
+        pendingPersistTarget = null
+        selectionRevision += 1
+        val rev = selectionRevision
+        persistLoopJob?.cancel()
+        persistLoopJob = null
+        try {
+            persistMutex.withLock {
+                try {
+                    repo.preselectProxy(target)
+                    markPersistedSelected(target)
+                    if (selectionRevision == rev) selectionDirty = false
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    notify(e.message ?: "保存选中目标失败")
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
         }
     }
 
@@ -366,11 +509,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             notify("核心未运行，请先启动服务再测速")
             return
         }
-        val target = if (group == "PROXY") "SMART" else group
         viewModelScope.launch {
             update { it.copy(testingGroup = group) }
             try {
-                val delays = repo.delayGroup(target)
+                val delays = repo.delayGroup(group)
                 update {
                     it.copy(
                         delays = it.delays + delays,
@@ -433,86 +575,97 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val subs = repo.subList()
                 update { it.copy(subs = subs) }
-                if (subs.size == 1 && !subs[0].enabled) {
-                    repairSoleSubscription(subs[0].name, silent)
-                }
             } catch (e: Exception) {
                 if (!silent) notify(e.message ?: "读取订阅失败")
             }
         }
     }
 
-    private suspend fun repairSoleSubscription(name: String, silent: Boolean) {
-        if (soleSubscriptionFixRunning) return
-        soleSubscriptionFixRunning = true
-        try {
-            repo.subUse(name)
-            val fixed = repo.subList()
-            update { it.copy(subs = fixed) }
-            runCatching { doRefresh(true) }
-            loadNodes()
-            if (!silent) notify("已自动启用唯一订阅：$name")
-        } catch (e: Exception) {
-            if (!silent) notify(e.message ?: "自动启用唯一订阅失败")
-        } finally {
-            soleSubscriptionFixRunning = false
-        }
-    }
-
-    fun addSubscription(name: String, url: String, interval: Int, ua: String, onDone: () -> Unit) {
-        if (_state.value.busy) return
+    fun loadSubscriptionForEdit(name: String, onLoaded: (SubInfo?) -> Unit) {
         viewModelScope.launch {
-            update { it.copy(busy = true) }
             try {
-                val res = repo.subAdd(name, url, interval, ua)
-                val added = res.optJSONObject("subscription")
-                val subName = added?.optString("name") ?: name
-                val addedEnabled = added?.optBoolean("enabled", true) ?: true
-                update { it.copy(busy = false) }
-                notify(if (addedEnabled) "已添加订阅：$subName" else "已添加订阅：$subName（未启用，点击启用后切换）")
-                runCatching { doRefresh(true) }
-                loadSubscriptions(true)
-                loadNodes()
-                onDone()
+                onLoaded(repo.subGet(name))
             } catch (e: Exception) {
-                update { it.copy(busy = false) }
-                notify(e.message ?: "添加订阅失败")
+                notify(e.message ?: "读取订阅失败")
+                onLoaded(null)
             }
         }
     }
 
-    fun updateSubscription(nameOrAll: String) {
+    /**
+     * The editor's only action: save and update.
+     * - New subscription: sub add already downloads/validates the first snapshot.
+     * - Existing subscription: sub edit saves settings, then sub update always
+     *   runs even when only the update interval changed.
+     * onResult(savedName, completed): onResult(savedName, false) means settings
+     * were persisted but the follow-up update failed; the editor stays open and
+     * syncs its current name so a retry renames/updates the right record.
+     */
+    fun saveAndUpdateSubscription(
+        originalName: String?,
+        draft: SubscriptionDraft,
+        onResult: (savedName: String?, completed: Boolean) -> Unit,
+    ) {
+        if (_state.value.busy) return
+        viewModelScope.launch {
+            update { it.copy(busy = true) }
+            var savedName: String? = originalName
+            try {
+                flushPendingSelection()
+                val result = if (originalName == null) repo.subAdd(draft) else repo.subEdit(originalName, draft)
+                savedName = result.optJSONObject("subscription")?.optString("name")?.takeIf { it.isNotBlank() }
+                    ?: originalName?.takeIf { it.isNotBlank() }
+                    ?: draft.name.trim().takeIf { it.isNotBlank() }
+            } catch (e: Exception) {
+                update { it.copy(busy = false) }
+                notify(e.message ?: "保存并更新失败")
+                onResult(null, false)
+                return@launch
+            }
+            if (savedName.isNullOrBlank()) {
+                update { it.copy(busy = false) }
+                notify("保存成功但无法确定订阅名称")
+                onResult(null, false)
+                return@launch
+            }
+            var updateError: String? = null
+            if (originalName != null) {
+                try {
+                    repo.subUpdate(savedName)
+                } catch (e: Exception) {
+                    updateError = e.message ?: "更新失败"
+                }
+            }
+            update { it.copy(busy = false) }
+            if (originalName != null && updateError != null) {
+                notify("已保存，但更新失败：$updateError")
+                onResult(savedName, false)
+            } else {
+                notify("已保存并更新：$savedName")
+                onResult(savedName, true)
+            }
+            runCatching { doRefresh(true) }
+            loadSubscriptions(true)
+            loadNodes()
+        }
+    }
+
+    fun updateSubscription(nameOrAll: String, modeOverride: String? = null) {
         if (_state.value.busy) return
         viewModelScope.launch {
             update { it.copy(busy = true) }
             try {
-                repo.subUpdate(nameOrAll)
+                flushPendingSelection()
+                repo.subUpdate(nameOrAll, modeOverride)
                 update { it.copy(busy = false) }
                 notify(if (nameOrAll == "all") "订阅已全部更新" else "订阅 $nameOrAll 已更新")
                 runCatching { doRefresh(true) }
                 loadSubscriptions(true)
+                loadNodes()
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
                 notify(e.message ?: "更新订阅失败")
                 loadSubscriptions(true)
-            }
-        }
-    }
-
-    fun useSubscription(name: String) {
-        if (_state.value.busy) return
-        viewModelScope.launch {
-            update { it.copy(busy = true) }
-            try {
-                repo.subUse(name)
-                update { it.copy(busy = false) }
-                notify("已切换到订阅 $name")
-                runCatching { doRefresh(true) }
-                loadSubscriptions(true)
-                loadNodes()
-            } catch (e: Exception) {
-                update { it.copy(busy = false) }
-                notify(e.message ?: "切换订阅失败")
             }
         }
     }
@@ -522,18 +675,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             update { it.copy(busy = true) }
             try {
+                flushPendingSelection()
                 repo.subRemove(name)
                 update { it.copy(busy = false) }
                 notify("已删除订阅 $name")
                 runCatching { doRefresh(true) }
                 loadSubscriptions(true)
+                loadNodes()
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
                 notify(e.message ?: "删除订阅失败")
             }
         }
     }
-
     // ---- rules ----
 
     fun loadRules() {
@@ -687,7 +841,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val res = repo.diagnose()
             val text = repo.readFile(res.bundlePath, 40)
             val out = withContext(Dispatchers.IO) {
-                File(getApplication<Application>().cacheDir, "MioBPF-diagnose.json").apply {
+                val dir = getApplication<Application>().cacheDir
+                dir.listFiles()?.forEach { old ->
+                    if (old.isFile && old.name.startsWith("MioBPF-diagnose") && old.name != "MioBPF-diagnose.json") {
+                        old.delete()
+                    }
+                }
+                File(dir, "MioBPF-diagnose.json").apply {
                     writeText(text)
                 }
             }

@@ -12,7 +12,45 @@ export MIHOMO_DATA_DIR="$DATA"
 export MIHOMO_RUNTIME_DIR="$RT"
 
 mkdir -p "$DATA/data/logs" "$RT" 2>/dev/null
-log() { echo "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null) $*" >> "$LOG"; }
+LOG_MAX_BYTES=4194304
+LOG_KEEP=3
+
+# Rotate the active service log before/after a write. Active + .1 + .2 are the
+# only generations retained; exceeding the hard cap never leaves an oversized
+# live file for the next append.
+rotate_log() {
+  [ -f "$LOG" ] || return 0
+  size="$(wc -c < "$LOG" 2>/dev/null | tr -d ' ')"
+  case "$size" in ''|*[!0-9]*) return 0;; esac
+  [ "$size" -lt "$LOG_MAX_BYTES" ] && return 0
+  if [ "$LOG_KEEP" -le 1 ]; then
+    : > "$LOG"
+    return 0
+  fi
+  i=$((LOG_KEEP - 1))
+  rm -f "$LOG.$i" 2>/dev/null
+  i=$((LOG_KEEP - 2))
+  while [ "$i" -ge 1 ]; do
+    [ -f "$LOG.$i" ] && mv -f "$LOG.$i" "$LOG.$((i + 1))" 2>/dev/null
+    i=$((i - 1))
+  done
+  mv -f "$LOG" "$LOG.1" 2>/dev/null
+  : > "$LOG"
+  chmod 600 "$LOG" 2>/dev/null
+  return 0
+}
+log() {
+  rotate_log
+  echo "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null) $*" >> "$LOG"
+  rotate_log
+}
+run_logged() {
+  rotate_log
+  "$@" >> "$LOG" 2>&1
+  rc=$?
+  rotate_log
+  return "$rc"
+}
 
 # 0) 开机自启动开关（由 App / `mihomoctl autostart off` 写入；文件缺失时默认开启）
 AUTOSTART_FILE="$DATA/config/autostart.conf"
@@ -59,7 +97,7 @@ fi
 # 3) 初次启动：最多 3 次退避重试，超限熔断避免无限重启耗电或锁死网络
 fail=0
 while true; do
-  if "$CTL" start >> "$LOG" 2>&1; then
+  if run_logged "$CTL" start; then
     break
   fi
   fail=$((fail + 1))
@@ -75,7 +113,7 @@ done
 
 log "core started pid=$(cat "$RT/mihomo.pid" 2>/dev/null)"
 # 可选物理出口 DNS 防漏守卫（默认关闭；仅在 config/dns-guard.conf 存在且 enable=true 时生效）
-[ -x "$MODDIR/dns-guard.sh" ] && "$MODDIR/dns-guard.sh" enable >> "$LOG" 2>&1
+[ -x "$MODDIR/dns-guard.sh" ] && run_logged "$MODDIR/dns-guard.sh" enable
 consecutive=0
 last_pid=$(cat "$RT/mihomo.pid" 2>/dev/null)
 started_at=$(date +%s 2>/dev/null)
@@ -105,12 +143,12 @@ while true; do
     if [ "$consecutive" -eq 1 ]; then delay=5; elif [ "$consecutive" -eq 2 ]; then delay=15; else delay=30; fi
     log "core exited unexpectedly; restart attempt $consecutive/3 in ${delay}s"
     sleep "$delay"
-    if "$CTL" start >> "$LOG" 2>&1; then
+    if run_logged "$CTL" start; then
       last_pid=$(cat "$RT/mihomo.pid" 2>/dev/null)
       started_at=$(date +%s 2>/dev/null)
       [ -z "$started_at" ] && started_at=0
       log "core restarted pid=$last_pid"
-      [ -x "$MODDIR/dns-guard.sh" ] && "$MODDIR/dns-guard.sh" enable >> "$LOG" 2>&1
+      [ -x "$MODDIR/dns-guard.sh" ] && run_logged "$MODDIR/dns-guard.sh" enable
     else
       log "restart attempt $consecutive failed"
     fi
@@ -127,5 +165,5 @@ while true; do
   fi
 
   # 热点 / USB 共享：动态发现新的下联网卡并追加（local 模式下为空操作；不会启动核心）
-  "$CTL" shared sync >> "$LOG" 2>&1
+  run_logged "$CTL" shared sync
 done

@@ -59,9 +59,8 @@
     <!-- Nodes -->
     <string name="nodes_title">节点</string>
     <string name="nodes_test_all">测速</string>
-    <string name="nodes_empty">暂无可用节点，请先在“订阅”页添加订阅</string>
-    <string name="nodes_preselect">点击节点立即切换并持久化</string>
-    <string name="nodes_smart_tip">SMART 自动选择最快节点，如需固定节点请在 PROXY 标签选择</string>
+    <string name="nodes_empty">当前订阅暂无可用节点</string>
+    <string name="nodes_no_subs">暂无订阅，请先在“订阅”页添加，所有已导入订阅默认挂载</string>
     <string name="nodes_delay_testing">测速中…</string>
     <string name="nodes_delay_timeout">超时</string>
     <string name="node_smart_auto">SMART（自动选路）</string>
@@ -78,9 +77,9 @@
     <string name="subs_in_use">使用中</string>
     <string name="subs_disabled">未启用</string>
     <string name="subs_empty">还没有订阅，点击右上角 + 添加</string>
-    <string name="subs_name">名称（可选）</string>
+    <string name="subs_name">订阅名称</string>
     <string name="subs_name_hint">留空则使用机场名称：Profile-Title → 下载文件名 → 域名 → “订阅”</string>
-    <string name="subs_url">订阅链接</string>
+    <string name="subs_url">订阅 URL</string>
     <string name="subs_ua">User-Agent（可选，默认 clash.meta）</string>
     <string name="subs_interval">更新间隔（小时，0 为不自动）</string>
     <string name="subs_delete_title">删除订阅</string>
@@ -88,6 +87,29 @@
     <string name="subs_updated_at">更新于</string>
     <string name="subs_last_error">最近错误</string>
     <string name="subs_no_userinfo">机场未提供用量信息，点击“更新”获取</string>
+    <string name="subs_status_ok">正常</string>
+    <string name="subs_status_error">失败</string>
+    <string name="subs_status_unknown">未更新</string>
+    <string name="subs_update_mode">更新方式</string>
+    <string name="subs_mode_auto">自动</string>
+    <string name="subs_mode_direct">直连</string>
+    <string name="subs_mode_proxy">代理</string>
+    <string name="subs_auto_update_on">每 %1$d 小时自动更新</string>
+    <string name="subs_auto_update_off">自动更新关闭</string>
+    <string name="subs_last_update_mode">最近实际通道：%1$s</string>
+    <string name="subs_edit_title">编辑订阅</string>
+    <string name="subs_save_and_update">保存并更新</string>
+    <string name="subs_section_basic">基本信息</string>
+    <string name="subs_section_filter">筛选与连接</string>
+    <string name="subs_section_advanced">高级请求设置</string>
+    <string name="subs_load_failed">读取订阅失败，请返回重试</string>
+    <string name="subs_interval_short">更新间隔（1–720 小时）</string>
+    <string name="subs_form_auto_update">自动更新</string>
+    <string name="subs_form_filter">只包含（正则，可选）</string>
+    <string name="subs_form_exclude">排除（正则，可选）</string>
+    <string name="subs_form_headers">自定义请求头（每行 Name: Value）</string>
+    <string name="subs_form_url_required">请填写订阅链接或本地路径</string>
+    <string name="subs_form_interval_error">更新间隔需为 1–720 小时</string>
 
     <!-- Settings -->
     <string name="settings_title">设置</string>

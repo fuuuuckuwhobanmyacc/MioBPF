@@ -4,136 +4,124 @@ import (
 	"sort"
 	"strings"
 
+	"mihomoctl/internal/configx"
 	"mihomoctl/internal/nodesx"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/redact"
 )
 
-// CurrentSelection is the subscription shown on the dashboard "当前订阅" card.
+// CurrentSelection is the subscription currently backing traffic, derived from
+// PROXY's runtime/default selection and cache/nodes-index.json. There is no
+// enabled flag anymore; every subscription is mounted all the time.
 type CurrentSelection struct {
-	Name          string    `json:"name"`
-	ProfileTitle  string    `json:"profile_title,omitempty"`
-	Enabled       bool      `json:"enabled"`
-	Selection     string    `json:"selection"` // node | default_selected | only_enabled | first_enabled
-	NodeHint      string    `json:"node_hint,omitempty"`
-	NodeCount     int       `json:"node_count"`
-	IntervalHours int       `json:"interval_hours,omitempty"`
-	UpdatedAt     string    `json:"updated_at,omitempty"`
-	LastStatus    string    `json:"last_status,omitempty"`
-	LastError     string    `json:"last_error,omitempty"`
-	UserInfo      *UserInfo `json:"userinfo,omitempty"`
-	Used          int64     `json:"used"`
-	Total         int64     `json:"total,omitempty"`
-	Remaining     *int64    `json:"remaining,omitempty"`
-	Expire        int64     `json:"expire,omitempty"`
+	Name         string    `json:"name"`
+	ProfileTitle string    `json:"profile_title,omitempty"`
+	Selection    string    `json:"selection"` // node | smart_group | default_selected
+	NodeHint     string    `json:"node_hint,omitempty"`
+	NodeCount    int       `json:"node_count"`
+	UpdatedAt    string    `json:"last_updated,omitempty"`
+	LastStatus   string    `json:"last_status,omitempty"`
+	LastError    string    `json:"last_error,omitempty"`
+	UpdateMode   string    `json:"update_mode,omitempty"`
+	UserInfo     *UserInfo `json:"userinfo,omitempty"`
+	Used         int64     `json:"used"`
+	Total        int64     `json:"total,omitempty"`
+	Remaining    *int64    `json:"remaining,omitempty"`
+	Expire       int64     `json:"expire,omitempty"`
 }
 
-// CurrentResult is the payload of `mihomoctl sub current`.
 type CurrentResult struct {
-	Current      *CurrentSelection `json:"current"`
-	EnabledCount int               `json:"enabled_count"`
-	EnabledNames []string          `json:"enabled_names"`
+	Current *CurrentSelection `json:"current"`
+	Count   int               `json:"count"`
+	Names   []string          `json:"names"`
 }
 
-// Current picks the subscription currently backing traffic. Priority:
-// 1) nodeHint (the live selected node) belongs to an enabled provider;
-// 2) PROXY's default-selected node belongs to an enabled provider;
-// 3) the sole enabled subscription;
-// 4) the first enabled subscription (sorted by name).
+func selectionFor(meta *Meta, name, reason, nodeHint string) *CurrentSelection {
+	sub, ok := meta.Subscriptions[name]
+	if !ok || sub == nil {
+		return nil
+	}
+	sel := &CurrentSelection{
+		Name: name, ProfileTitle: sub.ProfileTitle, Selection: reason, NodeHint: strings.TrimSpace(nodeHint),
+		NodeCount: sub.NodeCount, UpdatedAt: sub.LastUpdated, LastStatus: sub.LastStatus,
+		LastError: redact.String(sub.LastError), UpdateMode: sub.UpdateMode, UserInfo: sub.UserInfo,
+	}
+	if ui := sub.UserInfo; ui != nil {
+		sel.Used = ui.Upload + ui.Download
+		if sel.Used < 0 {
+			sel.Used = 0
+		}
+		sel.Total = ui.Total
+		sel.Expire = ui.Expire
+		if ui.Total > 0 {
+			rem := ui.Total - sel.Used
+			if rem < 0 {
+				rem = 0
+			}
+			sel.Remaining = &rem
+		}
+	}
+	return sel
+}
+
+// Current resolves the active subscription from a live PROXY selection hint
+// (for example "Smart · name" or an effective prefixed node name), then from
+// PROXY.default-selected in cache/nodes-index.json.
 func Current(p paths.Paths, nodeHint string) (*CurrentResult, error) {
 	meta, err := LoadMeta(p)
 	if err != nil {
 		return nil, err
 	}
-	enabled := make([]string, 0, len(meta.Subscriptions))
-	for name, sub := range meta.Subscriptions {
-		if sub.Enabled {
-			enabled = append(enabled, name)
-		}
+	names := make([]string, 0, len(meta.Subscriptions))
+	for name := range meta.Subscriptions {
+		names = append(names, name)
 	}
-	sort.Strings(enabled)
-	out := &CurrentResult{EnabledCount: len(enabled), EnabledNames: enabled}
-	if len(enabled) == 0 {
+	sort.Strings(names)
+	out := &CurrentResult{Count: len(names), Names: names}
+	if len(names) == 0 {
 		return out, nil
 	}
-	enabledSet := map[string]bool{}
-	for _, n := range enabled {
-		enabledSet[n] = true
-	}
-
-	pick := func(reason, hint string) *CurrentSelection {
-		name := ""
-		sub := (*Sub)(nil)
-		if hint != "" {
-			if s, ok := meta.Subscriptions[hint]; ok && s.Enabled {
-				name, sub = hint, s
+	idx, ierr := nodesx.Load(p)
+	resolve := func(target string) (string, string) {
+		target = strings.TrimSpace(target)
+		if target == "" {
+			return "", ""
+		}
+		if strings.HasPrefix(target, configx.SmartGroupPrefix) {
+			name := strings.TrimPrefix(target, configx.SmartGroupPrefix)
+			if _, ok := meta.Subscriptions[name]; ok {
+				return name, "smart_group"
 			}
 		}
-		if sub == nil {
-			return nil
-		}
-		sel := &CurrentSelection{
-			Name:          name,
-			ProfileTitle:  sub.ProfileTitle,
-			Enabled:       sub.Enabled,
-			Selection:     reason,
-			NodeHint:      strings.TrimSpace(nodeHint),
-			NodeCount:     sub.NodeCount,
-			IntervalHours: sub.IntervalHours,
-			UpdatedAt:     sub.UpdatedAt,
-			LastStatus:    sub.LastStatus,
-			LastError:     redact.String(sub.LastError),
-			UserInfo:      sub.UserInfo,
-		}
-		if ui := sub.UserInfo; ui != nil {
-			sel.Used = ui.Upload + ui.Download
-			if sel.Used < 0 {
-				sel.Used = 0
-			}
-			sel.Total = ui.Total
-			sel.Expire = ui.Expire
-			if ui.Total > 0 {
-				rem := ui.Total - sel.Used
-				if rem < 0 {
-					rem = 0
+		if idx != nil {
+			if nd, ok := idx.Nodes[target]; ok && nd.Provider != "" {
+				if _, exists := meta.Subscriptions[nd.Provider]; exists {
+					return nd.Provider, "node"
 				}
-				sel.Remaining = &rem
 			}
 		}
-		return sel
+		return "", ""
 	}
-
-	providerOf := func(node string) string {
-		if node == "" {
-			return ""
-		}
-		idx, ierr := nodesx.Load(p)
-		if ierr != nil {
-			return ""
-		}
-		if nd, ok := idx.Nodes[node]; ok && nd.Provider != "" && enabledSet[nd.Provider] {
-			return nd.Provider
-		}
-		return ""
-	}
-
-	nodeHint = strings.TrimSpace(nodeHint)
-	if prov := providerOf(nodeHint); prov != "" {
-		out.Current = pick("node", prov)
-		return out, nil
-	}
-	if idx, ierr := nodesx.Load(p); ierr == nil {
-		if g := idx.Group("PROXY"); g != nil {
-			if prov := providerOf(g.DefaultSelected); prov != "" {
-				out.Current = pick("default_selected", prov)
+	if ierr == nil {
+		if name, reason := resolve(nodeHint); name != "" {
+			out.Current = selectionFor(meta, name, reason, nodeHint)
+			if out.Current != nil {
 				return out, nil
 			}
 		}
+		if g := idx.Group("PROXY"); g != nil {
+			if name, _ := resolve(g.DefaultSelected); name != "" {
+				out.Current = selectionFor(meta, name, "default_selected", nodeHint)
+				if out.Current != nil {
+					return out, nil
+				}
+			}
+		}
 	}
-	if len(enabled) == 1 {
-		out.Current = pick("only_enabled", enabled[0])
-		return out, nil
+	// Keep a useful answer even if the cache is missing: infer from the name
+	// of a Smart group hint only, otherwise report no active subscription.
+	if name, reason := resolve(nodeHint); name != "" {
+		out.Current = selectionFor(meta, name, reason, nodeHint)
 	}
-	out.Current = pick("first_enabled", enabled[0])
 	return out, nil
 }

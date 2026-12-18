@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import com.miobpf.manager.AppViewModel
 import com.miobpf.manager.R
 import com.miobpf.manager.UiState
+import com.miobpf.manager.core.nodeDisplayName
+import com.miobpf.manager.core.SMART_GROUP_PREFIX
 import com.miobpf.manager.ui.component.AdaptiveTopAppBar
 import com.miobpf.manager.ui.component.AppCard
 import com.miobpf.manager.ui.component.BlurredBar
@@ -334,14 +336,13 @@ private fun SpeedChart(samples: List<Pair<Long, Long>>, modifier: Modifier = Mod
 
 @Composable
 private fun currentNodelabel(state: UiState): String {
-    val hint = state.nodeHint
-    if (!hint.isNullOrBlank()) {
-        return if (hint == "SMART") stringResource(R.string.node_smart_auto) else hint
-    }
-    val def = state.nodes.group("PROXY")?.defaultSelected ?: ""
+    val raw = state.proxyNow.ifBlank { state.nodes.group("PROXY")?.defaultSelected.orEmpty() }
     return when {
-        def.isBlank() -> stringResource(R.string.node_none)
-        def == "SMART" -> stringResource(R.string.node_smart_auto)
-        else -> def
+        raw.isBlank() -> stringResource(R.string.node_none)
+        raw == "DIRECT" -> stringResource(R.string.node_direct)
+        raw == "SMART" -> stringResource(R.string.node_smart_auto)
+        raw.startsWith(SMART_GROUP_PREFIX) -> raw
+        else -> state.nodes.nodes[raw]?.let { nodeDisplayName(it) }
+            ?: raw.replace(Regex("^\\[[^\\]]+\\] "), "")
     }
 }

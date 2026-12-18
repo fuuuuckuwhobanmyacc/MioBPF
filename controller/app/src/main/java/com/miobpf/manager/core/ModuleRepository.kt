@@ -115,25 +115,18 @@ class ModuleRepository {
                     name = n?.optString("name") ?: k,
                     type = n?.optString("type", "") ?: "",
                     provider = n?.optString("provider", "") ?: "",
+                    displayName = n?.optString("display_name", "") ?: "",
+                    excluded = n?.optBoolean("excluded", false) ?: false,
                 )
             }
         }
         return NodesData(groups, nodes)
     }
 
-    /** Persist PROXY's default-selected and switch the running core instantly. */
-    suspend fun selectProxy(node: String): Boolean {
+    /** Lightweight stopped-core persistence: yaml.v3 patch only, never builds. */
+    suspend fun preselectProxy(node: String) {
         val r = RootShell.runCli("nodes", "preselect", "PROXY", node)
         if (!r.ok) cliErr(r)
-        return runCatching { MihomoApi.switchProxy("PROXY", node) }.getOrDefault(false)
-    }
-
-    suspend fun selectInGroup(group: String, node: String): Boolean {
-        val pre = RootShell.runCli("nodes", "preselect", group, node)
-        if (pre.ok) {
-            runCatching { MihomoApi.switchProxy(group, node) }
-        }
-        return pre.ok
     }
 
     suspend fun delayGroup(group: String, timeoutMs: Int = 5000): Map<String, Long> {
@@ -181,15 +174,29 @@ class ModuleRepository {
     private fun parseSub(o: JSONObject): SubInfo = SubInfo(
         name = o.optString("name"),
         profileTitle = o.optString("profile_title", ""),
-        kind = o.optString("kind", ""),
-        enabled = o.optBoolean("enabled", false),
-        intervalHours = o.optInt("interval_hours", 0),
+        sourceType = o.optString("source_type", o.optString("kind", "")),
+        url = o.optString("url", o.optString("source", "")),
+        updateMode = o.optString("update_mode", "auto").ifBlank { "auto" },
+        lastUpdateMode = o.optString("last_update_mode", ""),
+        autoUpdate = o.optBoolean("auto_update", false),
+        updateIntervalHours = o.optInt("update_interval_hours", o.optInt("interval_hours", 24)).let { if (it in 1..720) it else 24 },
+        filter = o.optString("filter", ""),
+        excludeFilter = o.optString("exclude_filter", ""),
+        headersFile = o.optString("headers_file", ""),
         nodeCount = o.optInt("node_count", 0),
-        updatedAt = o.optString("updated_at", ""),
+        lastUpdated = o.optString("last_updated", o.optString("updated_at", "")),
         addedAt = o.optString("added_at", ""),
         lastStatus = o.optString("last_status", ""),
         lastError = o.optString("last_error", ""),
-        sourceMasked = o.optString("source", ""),
+        headers = o.optJSONObject("headers")?.let { h ->
+            buildMap {
+                val keys = h.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    put(k, h.optString(k, ""))
+                }
+            }
+        } ?: emptyMap(),
         userInfo = parseUserInfo(o.optJSONObject("userinfo")),
     )
 
@@ -203,39 +210,75 @@ class ModuleRepository {
         return out
     }
 
-    suspend fun subAdd(name: String, url: String, intervalHours: Int, userAgent: String): JSONObject {
-        val args = mutableListOf("sub", "add", "--url", url)
-        if (name.isNotBlank()) {
-            args.add("--name"); args.add(name.trim())
+    private fun appendSubFields(args: MutableList<String>, draft: SubscriptionDraft) {
+        args.add("--update-mode"); args.add(draft.updateMode)
+        args.add("--auto-update=${draft.autoUpdate}")
+        args.add("--update-interval-hours"); args.add(draft.updateIntervalHours.toString())
+        args.add("--filter=${draft.filter}")
+        args.add("--exclude-filter=${draft.excludeFilter}")
+    }
+
+    suspend fun subGet(name: String): SubInfo {
+        val r = RootShell.runCli("sub", "get", name).requireOk()
+        return parseSub(r.optJSONObject("subscription") ?: JSONObject())
+    }
+
+    suspend fun subAdd(draft: SubscriptionDraft): JSONObject {
+        val args = mutableListOf("sub", "add", "--url", draft.url.trim())
+        if (draft.name.isNotBlank()) {
+            args.add("--name"); args.add(draft.name.trim())
         }
-        if (intervalHours > 0) {
-            args.add("--interval"); args.add(intervalHours.toString())
+        appendSubFields(args, draft)
+        var stdin: String? = null
+        if (!draft.headersText.isNullOrBlank()) {
+            args.add("--headers-stdin")
+            stdin = draft.headersText
         }
-        if (userAgent.isNotBlank()) {
-            args.add("--header"); args.add("User-Agent: ${userAgent.trim()}")
-        }
-        val r = RootShell.runCli(*args.toTypedArray(), timeoutSec = 100)
+        val r = RootShell.runCli(*args.toTypedArray(), timeoutSec = 180, stdin = stdin)
         if (!r.ok) cliErr(r)
         return r.json!!
     }
 
-    suspend fun subUpdate(target: String) {
-        val r = RootShell.runCli("sub", "update", target, timeoutSec = 120)
+    suspend fun subEdit(oldName: String, draft: SubscriptionDraft): JSONObject {
+        val args = mutableListOf("sub", "edit", oldName)
+        val newName = draft.name.trim()
+        if (newName.isNotBlank() && newName != oldName) {
+            args.add("--name"); args.add(newName)
+        }
+        if (draft.url.isNotBlank()) {
+            args.add("--url"); args.add(draft.url.trim())
+        }
+        appendSubFields(args, draft)
+        var stdin: String? = null
+        when {
+            draft.headersText == null -> {}
+            draft.headersText.isBlank() -> args.add("--clear-headers")
+            else -> {
+                args.add("--headers-stdin")
+                stdin = draft.headersText
+            }
+        }
+        val r = RootShell.runCli(*args.toTypedArray(), timeoutSec = 120, stdin = stdin)
         if (!r.ok) cliErr(r)
-        // sub update all returns result list with per-item failures but overall may still be ok
-        val failed = r.json?.optJSONArray("results")?.let { arr ->
-            (0 until arr.length()).mapNotNull { i ->
+        return r.json!!
+    }
+
+    suspend fun subUpdate(target: String, modeOverride: String? = null) {
+        val args = mutableListOf("sub", "update", target)
+        if (!modeOverride.isNullOrBlank()) {
+            args.add("--mode"); args.add(modeOverride)
+        }
+        val r = RootShell.runCli(*args.toTypedArray(), timeoutSec = 210)
+        val arr = r.json?.optJSONArray("updated") ?: r.json?.optJSONArray("results")
+        if (arr != null) {
+            val failed = (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
                 if (!o.optBoolean("ok", true)) o.optString("name", "?") + ": " + o.optString("error", "失败") else null
             }
-        } ?: emptyList()
-        if (failed.isNotEmpty()) {
-            throw RootShell.ModuleCommandException("partial_failure", failed.joinToString("\n"))
+            if (failed.isNotEmpty()) {
+                throw RootShell.ModuleCommandException("partial_failure", failed.joinToString("\n"))
+            }
         }
-    }
-
-    suspend fun subUse(name: String) {
-        val r = RootShell.runCli("sub", "use", name, timeoutSec = 60)
         if (!r.ok) cliErr(r)
     }
 
@@ -257,14 +300,14 @@ class ModuleRepository {
             profileTitle = cur.optString("profile_title", ""),
             selection = cur.optString("selection", ""),
             nodeCount = cur.optInt("node_count", 0),
-            updatedAt = cur.optString("updated_at", ""),
+            updatedAt = cur.optString("last_updated", cur.optString("updated_at", "")),
             userInfo = ui,
             used = cur.optLong("used", 0),
             total = cur.optLong("total", 0),
             remaining = if (cur.has("remaining")) cur.optLong("remaining") else null,
             expire = cur.optLong("expire", 0),
-            enabledCount = j.optInt("enabled_count", 0),
-            enabledNames = strList(j.optJSONArray("enabled_names")),
+            enabledCount = j.optInt("count", 0),
+            enabledNames = strList(j.optJSONArray("names")),
         )
     }
 

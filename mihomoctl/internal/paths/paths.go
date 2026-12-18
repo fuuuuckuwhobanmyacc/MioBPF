@@ -50,11 +50,15 @@ func Load() Paths {
 func (p Paths) CoreBak() string { return filepath.Join(p.ModuleDir, "bin", "mihomo.bak") }
 func (p Paths) CtlBin() string  { return filepath.Join(p.ModuleDir, "bin", "mihomoctl") }
 
-func (p Paths) DefaultsDir() string   { return filepath.Join(p.ModuleDir, "defaults") }
-func (p Paths) ConfigDir() string     { return filepath.Join(p.DataDir, "config") }
-func (p Paths) SubDir() string        { return filepath.Join(p.DataDir, "subscriptions") }
-func (p Paths) ProvidersDir() string  { return filepath.Join(p.DataDir, "subscriptions", "providers") }
-func (p Paths) SubMeta() string       { return filepath.Join(p.DataDir, "subscriptions", "meta.json") }
+func (p Paths) DefaultsDir() string  { return filepath.Join(p.ModuleDir, "defaults") }
+func (p Paths) ConfigDir() string    { return filepath.Join(p.DataDir, "config") }
+func (p Paths) SubDir() string       { return filepath.Join(p.DataDir, "subscriptions") }
+func (p Paths) ProvidersDir() string { return filepath.Join(p.DataDir, "subscriptions", "providers") }
+func (p Paths) SubMeta() string      { return filepath.Join(p.DataDir, "subscriptions", "meta.json") }
+func (p Paths) HeadersDir() string   { return filepath.Join(p.SubDir(), "headers") }
+func (p Paths) HeaderFile(name string) string {
+	return filepath.Join(p.HeadersDir(), name+".json")
+}
 func (p Paths) RulesDir() string      { return filepath.Join(p.DataDir, "rules") }
 func (p Paths) RulesSources() string  { return filepath.Join(p.DataDir, "rules", "sources.json") }
 func (p Paths) CacheDir() string      { return filepath.Join(p.DataDir, "cache") }
@@ -65,9 +69,12 @@ func (p Paths) DataInfoDir() string   { return filepath.Join(p.DataDir, "data") 
 func (p Paths) LogsDir() string       { return filepath.Join(p.DataDir, "data", "logs") }
 func (p Paths) CoreLog() string       { return filepath.Join(p.DataDir, "data", "logs", "mihomo.log") }
 func (p Paths) ServiceLog() string    { return filepath.Join(p.DataDir, "data", "logs", "service.log") }
-func (p Paths) SmartDir() string      { return filepath.Join(p.DataDir, "data", "smart") }
-func (p Paths) GeoDir() string        { return filepath.Join(p.DataDir, "data", "geo") }
-func (p Paths) CoreMeta() string      { return filepath.Join(p.DataDir, "data", "core-meta.json") }
+func (p Paths) OperationLog() string {
+	return filepath.Join(p.DataDir, "data", "logs", "mihomoctl.log")
+}
+func (p Paths) SmartDir() string { return filepath.Join(p.DataDir, "data", "smart") }
+func (p Paths) GeoDir() string   { return filepath.Join(p.DataDir, "data", "geo") }
+func (p Paths) CoreMeta() string { return filepath.Join(p.DataDir, "data", "core-meta.json") }
 
 // RuntimeConfig is the generated merged config (persistent data directory).
 func (p Paths) RuntimeConfig() string { return filepath.Join(p.DataDir, "runtime", "config.yaml") }
@@ -97,7 +104,7 @@ func (p Paths) RuleFile(name string) string {
 // EnsureDataDirs creates the persistent/transient directories owned by the module.
 func (p Paths) EnsureDataDirs() error {
 	dirs := []string{
-		p.ConfigDir(), p.SubDir(), p.ProvidersDir(), p.RulesDir(), p.CacheDir(),
+		p.ConfigDir(), p.SubDir(), p.ProvidersDir(), p.HeadersDir(), p.RulesDir(), p.CacheDir(),
 		p.DataInfoDir(), p.LogsDir(), p.SmartDir(), p.GeoDir(),
 		filepath.Join(p.DataDir, "runtime"), p.RuntimeDir,
 	}

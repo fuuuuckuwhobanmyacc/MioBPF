@@ -54,8 +54,28 @@ func TestParseAndResolveMultiUser(t *testing.T) {
 	local := merged["listeners"].([]any)[0].(map[string]any)["local"].(map[string]any)
 	inc, _ := local["include-uid"].([]any)
 	exc, _ := local["exclude-uid"].([]any)
-	if len(inc) != 1 || inc[0] != 10456 || len(exc) != 2 {
+	if len(inc) != 1 || inc[0] != 10456 || len(exc) != 3 || exc[0] != 0 || exc[1] != 1001 || exc[2] != 1010456 {
 		t.Fatalf("injected local=%v", local)
+	}
+}
+
+func TestApplyAlwaysExcludesRootUIDForDirectCLI(t *testing.T) {
+	merged := map[string]any{
+		"listeners": []any{
+			map[string]any{"type": "ebpf", "name": "ebpf-inbound", "local": map[string]any{"data-plane": "cgroup"}},
+		},
+	}
+	applied, err := Apply(merged, &Policy{})
+	if err != nil || !applied.Applied {
+		t.Fatalf("apply err=%v applied=%+v", err, applied)
+	}
+	local := merged["listeners"].([]any)[0].(map[string]any)["local"].(map[string]any)
+	exc, _ := local["exclude-uid"].([]any)
+	if len(exc) != 1 || exc[0] != 0 {
+		t.Fatalf("root UID 0 must be excluded even for an empty policy: %v", local)
+	}
+	if len(applied.ExcludeUID) != 1 || applied.ExcludeUID[0] != 0 {
+		t.Fatalf("resolution does not report UID0 exclusion: %+v", applied.ExcludeUID)
 	}
 }
 

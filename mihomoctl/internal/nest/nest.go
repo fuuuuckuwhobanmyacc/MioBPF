@@ -71,6 +71,16 @@ func (a *Args) Get(name, def string) string {
 	return vals[len(vals)-1]
 }
 
+// Lookup returns the flag value and whether the flag was present at all. It is
+// used for tri-state options such as --auto-update=false versus not supplied.
+func (a *Args) Lookup(name string) (string, bool) {
+	vals, ok := a.flags[name]
+	if !ok || len(vals) == 0 {
+		return "", false
+	}
+	return vals[len(vals)-1], true
+}
+
 func (a *Args) All(name string) []string {
 	return a.flags[name]
 }

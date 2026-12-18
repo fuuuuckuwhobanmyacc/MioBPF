@@ -37,15 +37,21 @@ data class UserInfo(
 data class SubInfo(
     val name: String,
     val profileTitle: String = "",
-    val kind: String = "",
-    val enabled: Boolean = false,
-    val intervalHours: Int = 0,
+    val sourceType: String = "",
+    val url: String = "",
+    val updateMode: String = "auto",
+    val lastUpdateMode: String = "",
+    val autoUpdate: Boolean = false,
+    val updateIntervalHours: Int = 24,
+    val filter: String = "",
+    val excludeFilter: String = "",
+    val headersFile: String = "",
     val nodeCount: Int = 0,
-    val updatedAt: String = "",
+    val lastUpdated: String = "",
     val addedAt: String = "",
     val lastStatus: String = "",
     val lastError: String = "",
-    val sourceMasked: String = "",
+    val headers: Map<String, String> = emptyMap(),
     val userInfo: UserInfo? = null,
 )
 
@@ -68,6 +74,8 @@ data class NodeInfo(
     val name: String,
     val type: String = "",
     val provider: String = "",
+    val displayName: String = name,
+    val excluded: Boolean = false,
 )
 
 data class GroupInfo(
@@ -83,7 +91,49 @@ data class NodesData(
     val nodes: Map<String, NodeInfo> = emptyMap(),
 ) {
     fun group(name: String): GroupInfo? = groups.firstOrNull { it.name == name }
+    fun providerNodes(provider: String): List<NodeInfo> =
+        nodes.values.filter { it.provider == provider && !it.excluded }
+                .sortedBy { it.name }
 }
+
+const val SMART_GROUP_PREFIX = "Smart · "
+
+fun smartGroupName(subName: String): String = SMART_GROUP_PREFIX + subName
+
+/** Subscription that owns a live PROXY selection (Smart group or concrete node). */
+fun activeSubscriptionFor(
+    proxyNow: String,
+    nodes: NodesData,
+    subs: List<SubInfo>,
+): String? {
+    val target = proxyNow.trim()
+    if (target.isEmpty()) return null
+    if (target.startsWith(SMART_GROUP_PREFIX)) {
+        val name = target.removePrefix(SMART_GROUP_PREFIX)
+        return name.takeIf { n -> subs.any { it.name == n } }
+    }
+    val provider = nodes.nodes[target]?.provider.orEmpty()
+    return provider.takeIf { it.isNotBlank() && subs.any { s -> s.name == it } }
+}
+
+fun nodeDisplayName(node: NodeInfo): String =
+    node.displayName.ifBlank {
+        if (node.provider.isNotBlank() && node.name.startsWith("[${node.provider}] ")) {
+            node.name.removePrefix("[${node.provider}] ")
+        } else node.name
+    }
+
+data class SubscriptionDraft(
+    val name: String = "",
+    val url: String = "",
+    val updateMode: String = "auto",
+    val autoUpdate: Boolean = false,
+    val updateIntervalHours: Int = 24,
+    val filter: String = "",
+    val excludeFilter: String = "",
+    /** null = leave existing headers untouched; "" = clear; other = replace. */
+    val headersText: String? = null,
+)
 
 data class RuleFileInfo(
     val name: String,

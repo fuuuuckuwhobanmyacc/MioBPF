@@ -2,7 +2,6 @@ package nodesx
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 
 	"mihomoctl/internal/paths"
@@ -18,74 +17,69 @@ func writeProviderFile(t *testing.T, p paths.Paths, name, body string) {
 	}
 }
 
-func writeNodeMeta(t *testing.T, p paths.Paths) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(p.SubMeta()), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body := `{"schema":1,"subscriptions":{
-		"sub_a":{"name":"sub_a","enabled":true},
-		"sub_b":{"name":"sub_b","enabled":false}
-	}}`
-	if err := os.WriteFile(p.SubMeta(), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestFromMergedIndexesDisabledSubscriptionNodes(t *testing.T) {
+func TestFromMergedPrefixedNodesAndSmartFilters(t *testing.T) {
 	p := paths.Paths{DataDir: t.TempDir()}
 	writeProviderFile(t, p, "sub_a", `proxies:
-  - name: A1
+  - name: 节点A
     type: ss
-  - name: A2
+  - name: 剩余流量 50G
+    type: ss
+  - name: 节点B
     type: vmess
 `)
 	writeProviderFile(t, p, "sub_b", `proxies:
-  - name: B1
-    type: ss
-  - name: B2
+  - name: 节点A
+    type: vless
+  - name: HK 01
     type: vless
 `)
-	writeNodeMeta(t, p)
-
 	merged := map[string]any{
 		"proxy-providers": map[string]any{
-			"sub_a": map[string]any{"type": "file", "path": p.ProviderFile("sub_a")},
+			"sub_a": map[string]any{"type": "file", "path": p.ProviderFile("sub_a"), "override": map[string]any{"additional-prefix": "[sub_a] "}},
+			"sub_b": map[string]any{"type": "file", "path": p.ProviderFile("sub_b"), "override": map[string]any{"additional-prefix": "[sub_b] "}},
 		},
 		"proxy-groups": []any{
-			map[string]any{"name": "PROXY", "type": "select", "proxies": []any{"SMART"}, "use": []any{"sub_a"}},
-			map[string]any{"name": "SMART", "type": "smart", "use": []any{"sub_a"}},
+			map[string]any{"name": "PROXY", "type": "select", "proxies": []any{"DIRECT", "Smart · sub_a", "Smart · sub_b"}, "use": []any{"sub_a", "sub_b"}},
+			map[string]any{"name": "Smart · sub_a", "type": "smart", "use": []any{"sub_a"}, "exclude-filter": `(?i)(剩余|流量)`},
+			map[string]any{"name": "Smart · sub_b", "type": "smart", "use": []any{"sub_b"}, "filter": "HK"},
 		},
 	}
 	idx := FromMerged(merged, p)
-
-	for _, name := range []string{"A1", "A2"} {
-		node, ok := idx.Nodes[name]
-		if !ok || node.Provider != "sub_a" || !node.Enabled {
-			t.Fatalf("%s = %+v, want enabled sub_a node", name, node)
-		}
+	a := idx.Nodes["[sub_a] 节点A"]
+	if a.Provider != "sub_a" || a.DisplayName != "节点A" || a.Type != "ss" || a.Excluded {
+		t.Fatalf("prefixed sub_a node wrong: %+v", a)
 	}
-	for _, name := range []string{"B1", "B2"} {
-		node, ok := idx.Nodes[name]
-		if !ok || node.Provider != "sub_b" || node.Enabled {
-			t.Fatalf("%s = %+v, want disabled sub_b node", name, node)
-		}
+	b := idx.Nodes["[sub_b] 节点A"]
+	if b.Provider != "sub_b" || b.DisplayName != "节点A" || b.Type != "vless" {
+		t.Fatalf("same raw name must coexist under different prefixes: %+v", b)
 	}
-
+	if !idx.Nodes["[sub_a] 剩余流量 50G"].Excluded {
+		t.Fatal("fake-info node must be excluded from Smart sub_a")
+	}
+	if !idx.Nodes["[sub_b] 节点A"].Excluded {
+		t.Fatal("positive filter should hide non-matching node from Smart sub_b UI")
+	}
+	if idx.Nodes["[sub_b] HK 01"].Excluded {
+		t.Fatal("HK node should pass filter HK")
+	}
+	if _, raw := idx.Nodes["节点A"]; raw {
+		t.Fatal("index must key nodes by effective prefixed names")
+	}
 	proxy := idx.Group("PROXY")
-	if proxy == nil {
-		t.Fatal("PROXY group missing")
+	if proxy == nil || len(proxy.Members) != 8 {
+		t.Fatalf("PROXY members = %v", proxy.Members)
 	}
-	for _, member := range proxy.Members {
-		if member == "B1" || member == "B2" {
-			t.Fatalf("disabled node %q leaked into PROXY members: %v", member, proxy.Members)
+	for _, want := range []string{"DIRECT", "Smart · sub_a", "Smart · sub_b", "[sub_a] 节点A", "[sub_a] 剩余流量 50G", "[sub_b] 节点A", "[sub_b] HK 01"} {
+		if !idx.GroupHasMember("PROXY", want) {
+			t.Fatalf("PROXY missing %q: %v", want, proxy.Members)
 		}
 	}
-	smart := idx.Group("SMART")
-	if smart == nil {
-		t.Fatal("SMART group missing")
+	sa := idx.Group("Smart · sub_a")
+	if sa == nil || len(sa.Members) != 2 || sa.Members[0] != "[sub_a] 节点A" || sa.Members[1] != "[sub_a] 节点B" {
+		t.Fatalf("Smart · sub_a members = %+v", sa)
 	}
-	if len(smart.Members) != 2 || smart.Members[0] != "A1" || smart.Members[1] != "A2" {
-		t.Fatalf("SMART members = %v, want [A1 A2]", smart.Members)
+	sb := idx.Group("Smart · sub_b")
+	if sb == nil || len(sb.Members) != 1 || sb.Members[0] != "[sub_b] HK 01" {
+		t.Fatalf("Smart · sub_b members = %+v", sb)
 	}
 }

@@ -221,5 +221,25 @@ func Write(p paths.Paths, b *Bundle, outPath string) (string, []byte, error) {
 	if err := fsx.AtomicWriteFile(outPath, data, 0o600); err != nil {
 		return "", nil, errs.Wrap(errs.CodeInternal, err, "write diagnostic bundle")
 	}
+	if strings.TrimSpace(outPath) == "" || filepath.Dir(outPath) == filepath.Clean(p.LogsDir()) {
+		CleanupOldDiagnostics(p, outPath)
+	}
 	return outPath, data, nil
+}
+
+// CleanupOldDiagnostics removes auto-generated diagnostic bundles while keeping
+// the freshly written one. Explicit --out files outside the log directory are
+// never touched.
+func CleanupOldDiagnostics(p paths.Paths, keepPath string) {
+	matches, err := filepath.Glob(filepath.Join(p.LogsDir(), "diagnose-*.json"))
+	if err != nil {
+		return
+	}
+	keep := filepath.Clean(keepPath)
+	for _, m := range matches {
+		if filepath.Clean(m) == keep {
+			continue
+		}
+		_ = os.Remove(m)
+	}
 }

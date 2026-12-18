@@ -18,9 +18,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -29,6 +29,9 @@ import com.miobpf.manager.AppViewModel
 import com.miobpf.manager.R
 import com.miobpf.manager.UiState
 import com.miobpf.manager.core.NodeInfo
+import com.miobpf.manager.core.activeSubscriptionFor
+import com.miobpf.manager.core.nodeDisplayName
+import com.miobpf.manager.core.smartGroupName
 import com.miobpf.manager.ui.component.AdaptiveTopAppBar
 import com.miobpf.manager.ui.component.BlurredBar
 import com.miobpf.manager.ui.component.HintCard
@@ -48,6 +51,8 @@ private data class NodeCardModel(
     val summary: String,
     val key: String,
     val selectable: Boolean,
+    val isSpecial: Boolean = false,
+    val isSmart: Boolean = false,
 )
 
 @Composable
@@ -59,49 +64,54 @@ fun NodesScreen(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val barColor = if (blurBackdrop != null) Color.Transparent else colorScheme.surface
-    var tabIndex by remember { mutableIntStateOf(0) }
-    val tabs = listOf("PROXY", "SMART")
-    val selectedTab = tabs[tabIndex.coerceIn(0, tabs.lastIndex)]
 
     LaunchedEffect(Unit) {
+        viewModel.loadSubscriptions(true)
         viewModel.loadNodes()
     }
-    LaunchedEffect(state.status.reachable) {
-        if (state.status.reachable && state.delays.isEmpty() && state.testingGroup == null) {
-            viewModel.testGroup("SMART")
+
+    val subNames = state.subs.map { it.name }
+    val activeSub = activeSubscriptionFor(state.proxyNow, state.nodes, state.subs)
+    // The visible tab is user-browsing state, not derived solely from the
+    // current PROXY selection. DIRECT is not owned by any subscription, so
+    // deriving it from activeSub would reset the page to the first tab.
+    var viewedSub by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(subNames, activeSub) {
+        if (viewedSub == null || viewedSub !in subNames) {
+            viewedSub = activeSub ?: subNames.firstOrNull()
+        } else if (activeSub != null && activeSub != viewedSub) {
+            viewedSub = activeSub
+        }
+    }
+    val displaySub = viewedSub?.takeIf { it in subNames } ?: activeSub ?: subNames.firstOrNull()
+    val effectiveProxyNow = state.proxyNow.ifBlank {
+        state.nodes.group("PROXY")?.defaultSelected.orEmpty()
+    }
+    val currentSmart = displaySub?.let { smartGroupName(it) }
+    val displayedNodes: List<NodeInfo> = displaySub?.let { state.nodes.providerNodes(it) } ?: emptyList()
+
+    // Only the actively selected subscription's Smart group may run an automatic
+    // latency test. Unselected per-subscription Smart groups stay lazy.
+    LaunchedEffect(state.status.reachable, displaySub, activeSub) {
+        if (!state.status.reachable || displaySub == null || activeSub != displaySub) return@LaunchedEffect
+        if (state.testingGroup != null || state.testingNode != null) return@LaunchedEffect
+        val names = state.nodes.providerNodes(displaySub).map { it.name }
+        if (names.isNotEmpty() && names.none { it in state.delays }) {
+            viewModel.testGroup(smartGroupName(displaySub))
         }
     }
 
-    val idx = state.nodes
-    val proxyGroup = idx.group("PROXY")
-    val smartGroup = idx.group("SMART")
-    val nodeNames: List<String> = if (selectedTab == "SMART") {
-        (smartGroup?.members ?: emptyList()).filter { it != "DIRECT" && it != "REJECT" && it != "SMART" && it != "PROXY" }
-    } else {
-        val fromProxy = (proxyGroup?.members ?: emptyList()).filter { it in idx.nodes || idx.nodes[it] != null }
-        val providerNodes = fromProxy.filter { it != "DIRECT" && it != "REJECT" && it != "SMART" && it != "PROXY" }
-        providerNodes
-    }
-    val runtimeNode = state.nodeHint.orEmpty()
-    val groupSelected = proxyGroup?.defaultSelected.orEmpty()
-    // A select group has exactly one persisted default. SMART stays highlighted
-    // only when it is the persisted choice; the runtime auto-picked member is
-    // never highlighted alongside it, which used to draw two bordered cards.
-    val proxySelectedKey = when {
-        groupSelected.isBlank() -> runtimeNode
-        groupSelected == "SMART" -> "SMART"
-        else -> groupSelected
-    }
-
-    val cards: List<NodeCardModel> = buildList {
-        if (selectedTab == "PROXY") {
+    val cardModels: List<NodeCardModel> = buildList {
+        if (displaySub != null && currentSmart != null) {
             add(
                 NodeCardModel(
-                    title = "SMART",
+                    title = currentSmart,
                     protocol = "smart",
                     summary = stringResource(R.string.node_smart_auto),
-                    key = "SMART",
+                    key = currentSmart,
                     selectable = true,
+                    isSpecial = true,
+                    isSmart = true,
                 )
             )
             add(
@@ -111,29 +121,22 @@ fun NodesScreen(
                     summary = stringResource(R.string.node_direct),
                     key = "DIRECT",
                     selectable = true,
+                    isSpecial = true,
                 )
             )
-        }
-        nodeNames.forEach { name ->
-            val info: NodeInfo? = idx.nodes[name]
-            add(
-                NodeCardModel(
-                    title = name,
-                    protocol = (info?.type ?: "").ifBlank { "node" },
-                    summary = info?.provider?.takeIf { it.isNotBlank() }?.let { "订阅: $it" } ?: "",
-                    key = name,
-                    selectable = selectedTab == "PROXY",
+            displayedNodes.forEach { node ->
+                add(
+                    NodeCardModel(
+                        title = nodeDisplayName(node),
+                        protocol = node.type.ifBlank { "node" },
+                        summary = "",
+                        key = node.name,
+                        selectable = true,
+                    )
                 )
-            )
+            }
         }
     }
-    val displayedCount = if (selectedTab == "PROXY") {
-        cards.count { it.key != "SMART" && it.key != "DIRECT" }
-    } else cards.size
-    val tabLabels = listOf(
-        "PROXY ($displayedCount)",
-        "SMART ($displayedCount)",
-    )
 
     Scaffold(
         topBar = {
@@ -149,8 +152,8 @@ fun NodesScreen(
                             } else {
                                 stringResource(R.string.nodes_test_all)
                             },
-                            enabled = state.testingGroup == null,
-                            onClick = { viewModel.testGroup(selectedTab) },
+                            enabled = state.testingGroup == null && currentSmart != null && state.status.reachable,
+                            onClick = { currentSmart?.let { viewModel.testGroup(it) } },
                         )
                     },
                 )
@@ -163,44 +166,28 @@ fun NodesScreen(
                 .fillMaxSize()
                 .padding(top = innerPadding.calculateTopPadding()),
         ) {
-            TabRow(
-                tabs = tabLabels,
-                selectedTabIndex = tabIndex.coerceIn(0, tabs.lastIndex),
-                onTabSelected = { tabIndex = it },
-                height = 40.dp,
-                colors = TabRowDefaults.tabRowColors(backgroundColor = Color.Transparent),
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
-            Column(modifier = Modifier.padding(horizontal = 12.dp)) {
-                Spacer(Modifier.height(6.dp))
-                when {
-                    state.testingGroup != null -> {
-                        Text(
-                            text = "${stringResource(R.string.nodes_delay_testing)} ($selectedTab)",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = colorScheme.primary,
-                        )
-                    }
-                    selectedTab == "SMART" -> {
-                        val now = runtimeNode.takeIf { it.isNotBlank() && it != "SMART" }
-                        Text(
-                            text = stringResource(R.string.nodes_smart_tip) + (now?.let { " · $it" } ?: ""),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    else -> {}
-                }
-                if (selectedTab == "PROXY") {
-                    Text(
-                        text = stringResource(R.string.nodes_preselect) + (if (proxySelectedKey.isNotBlank()) " · $proxySelectedKey" else ""),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = colorScheme.onSurfaceVariantSummary,
-                    )
-                }
+            if (subNames.isNotEmpty()) {
+                val selectedIndex = subNames.indexOf(displaySub).coerceAtLeast(0)
+                TabRow(
+                    tabs = subNames,
+                    selectedTabIndex = selectedIndex,
+                    onTabSelected = { idx ->
+                        val chosen = subNames.getOrNull(idx) ?: return@TabRow
+                        viewedSub = chosen
+                        if (activeSub != chosen) viewModel.selectProxy(smartGroupName(chosen))
+                    },
+                    height = 40.dp,
+                    colors = TabRowDefaults.tabRowColors(backgroundColor = Color.Transparent),
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
             }
             Spacer(Modifier.height(8.dp))
-            if (cards.isEmpty()) {
+            if (subNames.isEmpty()) {
+                HintCard(
+                    text = stringResource(R.string.nodes_no_subs),
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            } else if (cardModels.isEmpty()) {
                 HintCard(
                     text = stringResource(R.string.nodes_empty),
                     modifier = Modifier.padding(horizontal = 12.dp),
@@ -218,16 +205,11 @@ fun NodesScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(cards, key = { it.key }) { card ->
-                        val selected = if (selectedTab == "PROXY") {
-                            proxySelectedKey.isNotBlank() && card.key == proxySelectedKey
-                        } else {
-                            runtimeNode.isNotBlank() && runtimeNode != "SMART" && card.key == runtimeNode
-                        }
-                        val special = card.key == "SMART" || card.key == "DIRECT"
+                    items(cardModels, key = { it.key }) { card ->
+                        val selected = effectiveProxyNow.isNotBlank() && card.key == effectiveProxyNow
                         val groupTesting = state.testingGroup != null
                         val singleTesting = state.testingNode == card.key
-                        val latency = if (special) {
+                        val latency = if (card.isSpecial) {
                             null
                         } else when {
                             singleTesting -> "testing..."
@@ -238,19 +220,17 @@ fun NodesScreen(
                         }
                         NodeCard(
                             title = card.title,
-                            summary = if (special) {
+                            summary = if (card.isSpecial) {
                                 if (groupTesting) "…" else card.summary
                             } else "",
                             protocol = card.protocol,
                             latency = latency,
                             selected = selected,
-                            enabled = if (selectedTab == "PROXY") card.selectable && !state.busy else false,
+                            enabled = card.selectable && !state.busy,
                             itemSize = 2,
-                            onLatencyClick = if (special) null else ({ viewModel.testSingleNode(card.key) }),
+                            onLatencyClick = if (card.isSpecial) null else ({ viewModel.testSingleNode(card.key) }),
                             onClick = {
-                                if (selectedTab == "PROXY" && card.selectable) {
-                                    viewModel.selectNode("PROXY", card.key)
-                                }
+                                if (card.selectable) viewModel.selectProxy(card.key)
                             },
                         )
                     }

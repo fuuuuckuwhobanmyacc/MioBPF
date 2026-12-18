@@ -1,9 +1,13 @@
 package cmd
 
 import (
-	"fmt"
+	"errors"
+	"io"
+	"os"
+	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/nest"
@@ -12,32 +16,82 @@ import (
 	"mihomoctl/internal/subx"
 )
 
-func parseHeaderFlags(headers []string) (map[string]string, error) {
-	if len(headers) == 0 {
-		return nil, nil
+func parseBoolFlag(v string) (bool, error) {
+	b, err := strconv.ParseBool(strings.TrimSpace(v))
+	if err != nil {
+		return false, errs.New(errs.CodeUsage, "invalid boolean flag value %q", v)
 	}
-	out := map[string]string{}
-	for _, h := range headers {
-		i := strings.Index(h, ":")
-		if i <= 0 {
-			return nil, errs.New(errs.CodeUsage, "invalid --header %q (expected 'Name: Value')", h)
-		}
-		k := strings.TrimSpace(h[:i])
-		v := strings.TrimSpace(h[i+1:])
-		if k == "" {
-			return nil, errs.New(errs.CodeUsage, "invalid --header: empty header name")
-		}
-		if strings.ContainsAny(k, "\r\n") || strings.ContainsAny(v, "\r\n") {
-			return nil, errs.New(errs.CodeUsage, "invalid --header: header contains newline")
-		}
-		out[k] = v
+	return b, nil
+}
+
+// parseHeadersFlags reads optional custom headers from stdin or a 0600 file.
+// Header values never appear as command-line arguments.
+func parseHeadersFlags(a *nest.Args) (map[string]string, bool, error) {
+	clear := a.Has("clear-headers")
+	stdinUsed := a.Has("headers-stdin")
+	filePath, fileUsed := a.Lookup("headers-file")
+	if stdinUsed && fileUsed {
+		return nil, false, errs.New(errs.CodeUsage, "use only one of --headers-stdin and --headers-file")
 	}
-	return out, nil
+	if clear && (stdinUsed || fileUsed) {
+		return nil, false, errs.New(errs.CodeUsage, "--clear-headers cannot be combined with a headers source")
+	}
+	if clear {
+		return nil, true, nil
+	}
+	var content []byte
+	var err error
+	if stdinUsed {
+		content, err = io.ReadAll(io.LimitReader(os.Stdin, 256<<10))
+		if err != nil {
+			return nil, false, errs.Wrap(errs.CodeUsage, err, "read headers from stdin")
+		}
+	} else if fileUsed {
+		if strings.TrimSpace(filePath) == "" {
+			return nil, false, errs.New(errs.CodeUsage, "--headers-file requires a path")
+		}
+		st, serr := os.Stat(filePath)
+		if serr != nil || st.IsDir() {
+			return nil, false, errs.New(errs.CodeUsage, "headers file not readable: %s", filePath)
+		}
+		if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
+			return nil, false, errs.New(errs.CodeUsage, "headers file must have 0600 permissions (got %o)", st.Mode().Perm())
+		}
+		if st.Size() > 256<<10 {
+			return nil, false, errs.New(errs.CodeUsage, "headers file is too large")
+		}
+		content, err = os.ReadFile(filePath)
+		if err != nil {
+			return nil, false, errs.Wrap(errs.CodeUsage, err, "read headers file")
+		}
+	} else {
+		return nil, false, nil
+	}
+	headers, err := subx.ParseHeadersInput(content)
+	if err != nil {
+		return nil, false, err
+	}
+	return headers, true, nil
+}
+
+func cliErrorCode(err error) string {
+	var ee *errs.Error
+	if errors.As(err, &ee) {
+		return ee.Code
+	}
+	return errs.CodeFetch
+}
+
+// subEditorView is the private local-editor view returned only by `sub get`.
+// sub list and add/edit responses stay redacted and never include header values.
+type subEditorView struct {
+	*subx.Sub
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 func cmdSub(args []string) (any, error) {
 	if len(args) == 0 {
-		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub list|add|remove|use|enable|update ..."))
+		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub list|get|add|edit|update|remove|current ..."))
 	}
 	p := paths.Load()
 	switch args[0] {
@@ -50,6 +104,23 @@ func cmdSub(args []string) (any, error) {
 			return nil, err
 		}
 		return obj(map[string]any{"subscriptions": subs, "count": len(subs)}), nil
+	case "get":
+		a, err := nest.Parse(args[1:], "quiet")
+		if err != nil {
+			return fail(errs.Wrap(errs.CodeUsage, err, "sub get"))
+		}
+		if len(a.Pos) != 1 {
+			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub get <name>"))
+		}
+		sub, gerr := subx.Get(p, a.Pos[0])
+		if gerr != nil {
+			return nil, gerr
+		}
+		headers, herr := subx.HeadersForEdit(p, a.Pos[0])
+		if herr != nil {
+			return nil, herr
+		}
+		return obj(map[string]any{"subscription": subEditorView{Sub: sub, Headers: headers}}), nil
 	case "current":
 		a, err := nest.Parse(args[1:], "quiet")
 		if err != nil {
@@ -62,20 +133,19 @@ func cmdSub(args []string) (any, error) {
 		if cerr != nil {
 			return nil, cerr
 		}
-		return obj(map[string]any{
-			"current":       res.Current,
-			"enabled_count": res.EnabledCount,
-			"enabled_names": res.EnabledNames,
-		}), nil
+		return obj(map[string]any{"current": res.Current, "count": res.Count, "names": res.Names}), nil
 	case "add":
-		a, err := nest.Parse(args[1:], "quiet")
+		boolFlags := []string{"auto-update", "headers-stdin", "clear-headers", "quiet"}
+		a, err := nest.Parse(args[1:], boolFlags...)
 		if err != nil {
 			return fail(errs.Wrap(errs.CodeUsage, err, "sub add"))
 		}
-		usage := "usage: mihomoctl sub add [--url <url>] [--name <name>] [--interval hours] [--header 'Name: Value']... | sub add <name> <url|local-path>"
+		usage := "usage: mihomoctl sub add [--url <url>] [--name <name>] [--update-mode auto|direct|proxy] [--auto-update[=false]] [--update-interval-hours 1..720] [--filter RE] [--exclude-filter RE] [--headers-file PATH|--headers-stdin] | sub add <name> <url|local-path>"
+		if _, hdr := a.Lookup("header"); hdr {
+			return fail(errs.New(errs.CodeUsage, "--header is removed because header values must not appear in command-line arguments; use --headers-file (0600) or --headers-stdin"))
+		}
 		var name, src string
-		autoNamed := false
-		if u := a.Get("url", ""); u != "" {
+		if u, ok := a.Lookup("url"); ok {
 			src = u
 			name = a.Get("name", "")
 			if len(a.Pos) == 1 && name == "" {
@@ -92,81 +162,134 @@ func cmdSub(args []string) (any, error) {
 				name = ""
 			}
 		}
-		if strings.TrimSpace(name) == "" {
-			autoNamed = true
-			name = ""
+		mode := a.Get("update-mode", subx.UpdateModeAuto)
+		if _, merr := subx.NormalizeUpdateMode(mode); merr != nil {
+			return nil, merr
 		}
-		interval := 0
-		if v := a.Get("interval", ""); v != "" {
+		autoUpdate := false
+		autoSet := false
+		if v, ok := a.Lookup("auto-update"); ok {
+			autoUpdate, err = parseBoolFlag(v)
+			if err != nil {
+				return nil, err
+			}
+			autoSet = true
+		}
+		interval := subx.DefaultUpdateIntervalHours
+		if v, ok := a.Lookup("update-interval-hours"); ok {
 			n, perr := strconv.Atoi(v)
-			if perr != nil || n < 0 || n > 168*30 {
-				return fail(errs.New(errs.CodeUsage, "--interval must be a non-negative integer number of hours"))
+			if perr != nil {
+				return fail(errs.New(errs.CodeUsage, "--update-interval-hours must be an integer in 1..720"))
 			}
 			interval = n
+		} else if v, ok := a.Lookup("interval"); ok {
+			n, perr := strconv.Atoi(v)
+			if perr != nil || n < 0 || n > subx.MaxUpdateIntervalHours {
+				return fail(errs.New(errs.CodeUsage, "--interval is a legacy alias for 1..720 hours"))
+			}
+			if n == 0 {
+				autoUpdate = false
+			} else {
+				interval = n
+				if !autoSet {
+					autoUpdate = true
+				}
+			}
 		}
-		headers, herr := parseHeaderFlags(a.All("header"))
+		if ierr := subx.ValidateUpdateIntervalHours(interval); ierr != nil {
+			return nil, ierr
+		}
+		headers, headersSet, herr := parseHeadersFlags(a)
 		if herr != nil {
 			return nil, herr
 		}
-		sub, build, op, aerr := subx.Add(p, name, src, subx.AddOptions{IntervalHours: interval, Headers: headers})
+		opts := subx.AddOptions{
+			UpdateMode: mode, AutoUpdate: autoUpdate, UpdateIntervalHours: interval,
+			Filter: a.Get("filter", ""), ExcludeFilter: a.Get("exclude-filter", ""),
+			SourceType: a.Get("source-type", ""), HeadersSet: headersSet, Headers: headers,
+		}
+		sub, build, op, aerr := subx.Add(p, name, src, opts)
 		if aerr != nil {
 			return nil, aerr
 		}
+		autoNamed := strings.TrimSpace(name) == ""
 		return obj(map[string]any{
 			"subscription":   sub,
 			"auto_named":     autoNamed,
 			"hot_reloaded":   op.HotReloaded,
+			"restarted":      op.Restarted,
 			"warnings":       op.Warnings,
 			"runtime_sha256": build.SHA256,
 			"nodes_index":    p.NodesIndex(),
 		}), nil
-	case "remove":
-		a, err := nest.Parse(args[1:], "quiet")
+	case "edit":
+		boolFlags := []string{"auto-update", "headers-stdin", "clear-headers", "quiet"}
+		a, err := nest.Parse(args[1:], boolFlags...)
 		if err != nil {
-			return fail(errs.Wrap(errs.CodeUsage, err, "sub remove"))
+			return fail(errs.Wrap(errs.CodeUsage, err, "sub edit"))
 		}
 		if len(a.Pos) != 1 {
-			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub remove <name>"))
+			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub edit <name> [--name NEW] [--url URL] [--update-mode auto|direct|proxy] ..."))
 		}
-		op, rerr := subx.Remove(p, a.Pos[0])
-		if rerr != nil {
-			return nil, rerr
+		if _, hdr := a.Lookup("header"); hdr {
+			return fail(errs.New(errs.CodeUsage, "--header is removed; use --headers-file (0600) or --headers-stdin"))
 		}
-		return obj(map[string]any{"removed": op.Name, "hot_reloaded": op.HotReloaded, "warnings": op.Warnings}), nil
-	case "enable":
-		a, err := nest.Parse(args[1:], "quiet")
-		if err != nil {
-			return fail(errs.Wrap(errs.CodeUsage, err, "sub enable"))
+		opts := subx.EditOptions{}
+		if v, ok := a.Lookup("name"); ok {
+			opts.NewName = strings.TrimSpace(v)
 		}
-		if len(a.Pos) != 1 {
-			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub enable <name>"))
+		if v, ok := a.Lookup("url"); ok {
+			s := strings.TrimSpace(v)
+			opts.URL = &s
 		}
-		op, eerr := subx.Use(p, a.Pos[0])
+		if v, ok := a.Lookup("source-type"); ok {
+			opts.SourceType = &v
+		}
+		if v, ok := a.Lookup("update-mode"); ok {
+			mode, merr := subx.NormalizeUpdateMode(v)
+			if merr != nil {
+				return nil, merr
+			}
+			opts.UpdateMode = &mode
+		}
+		if v, ok := a.Lookup("auto-update"); ok {
+			b, berr := parseBoolFlag(v)
+			if berr != nil {
+				return nil, berr
+			}
+			opts.AutoUpdate = &b
+		}
+		if v, ok := a.Lookup("update-interval-hours"); ok {
+			n, perr := strconv.Atoi(v)
+			if perr != nil {
+				return nil, errs.New(errs.CodeUsage, "--update-interval-hours must be an integer in 1..720")
+			}
+			opts.UpdateIntervalHours = &n
+		} else if v, ok := a.Lookup("interval"); ok {
+			n, perr := strconv.Atoi(v)
+			if perr != nil || n < 1 || n > subx.MaxUpdateIntervalHours {
+				return nil, errs.New(errs.CodeUsage, "--interval is a legacy alias for 1..720 hours")
+			}
+			opts.UpdateIntervalHours = &n
+		}
+		if v, ok := a.Lookup("filter"); ok {
+			opts.Filter = &v
+		}
+		if v, ok := a.Lookup("exclude-filter"); ok {
+			opts.ExcludeFilter = &v
+		}
+		headers, headersSet, herr := parseHeadersFlags(a)
+		if herr != nil {
+			return nil, herr
+		}
+		opts.HeadersSet, opts.Headers = headersSet, headers
+		sub, op, eerr := subx.Edit(p, a.Pos[0], opts)
 		if eerr != nil {
 			return nil, eerr
 		}
 		return obj(map[string]any{
+			"subscription": sub,
 			"name":         op.Name,
-			"enabled":      true,
-			"hot_reloaded": op.HotReloaded,
-			"restarted":    op.Restarted,
-			"warnings":     op.Warnings,
-		}), nil
-	case "use":
-		a, err := nest.Parse(args[1:], "quiet")
-		if err != nil {
-			return fail(errs.Wrap(errs.CodeUsage, err, "sub use"))
-		}
-		if len(a.Pos) != 1 {
-			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub use <name>"))
-		}
-		op, uerr := subx.Use(p, a.Pos[0])
-		if uerr != nil {
-			return nil, uerr
-		}
-		return obj(map[string]any{
-			"name":         op.Name,
-			"enabled":      true,
 			"hot_reloaded": op.HotReloaded,
 			"restarted":    op.Restarted,
 			"warnings":     op.Warnings,
@@ -177,11 +300,17 @@ func cmdSub(args []string) (any, error) {
 			return fail(errs.Wrap(errs.CodeUsage, err, "sub update"))
 		}
 		if len(a.Pos) != 1 {
-			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub update <name|all>"))
+			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub update <name|all> [--mode auto|direct|proxy]"))
+		}
+		mode := strings.TrimSpace(a.Get("mode", ""))
+		if mode != "" {
+			if _, merr := subx.NormalizeUpdateMode(mode); merr != nil {
+				return nil, merr
+			}
 		}
 		target := a.Pos[0]
 		if target == "all" {
-			results, uerr := subx.UpdateAll(p)
+			results, uerr := subx.UpdateAll(p, mode)
 			if uerr != nil {
 				return nil, uerr
 			}
@@ -197,22 +326,31 @@ func cmdSub(args []string) (any, error) {
 			}
 			return val, nil
 		}
-		res, uerr := subx.UpdateOne(p, target)
+		res, uerr := subx.UpdateOne(p, target, mode)
 		if uerr != nil {
 			msg := redact.String(uerr.Error())
 			if res != nil && res.RolledBack {
 				msg = "update failed and rolled back to previous files: " + msg
 			}
-			code := errs.CodeFetch
-			if e, ok := uerr.(*errs.Error); ok {
-				code = e.Code
-			}
-			return fail(errs.New(code, "%s", msg))
+			return fail(errs.New(cliErrorCode(uerr), "%s", msg))
 		}
 		return obj(map[string]any{"result": res}), nil
+	case "remove":
+		a, err := nest.Parse(args[1:], "quiet")
+		if err != nil {
+			return fail(errs.Wrap(errs.CodeUsage, err, "sub remove"))
+		}
+		if len(a.Pos) != 1 {
+			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub remove <name>"))
+		}
+		op, rerr := subx.Remove(p, a.Pos[0])
+		if rerr != nil {
+			return nil, rerr
+		}
+		return obj(map[string]any{"removed": op.Name, "hot_reloaded": op.HotReloaded, "restarted": op.Restarted, "warnings": op.Warnings}), nil
 	default:
 		return fail(errs.New(errs.CodeUsage, "unknown sub subcommand %q", args[0]))
 	}
 }
 
-var _ = fmt.Sprint
+var _ = time.Second

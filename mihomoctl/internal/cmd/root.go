@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"mihomoctl/internal/configx"
+	"mihomoctl/internal/diagnosex"
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/fsx"
 	"mihomoctl/internal/iface"
@@ -21,6 +22,7 @@ import (
 	"mihomoctl/internal/proc"
 	"mihomoctl/internal/redact"
 	"mihomoctl/internal/store"
+	"mihomoctl/internal/subx"
 )
 
 const Version = "1.0.0"
@@ -73,16 +75,21 @@ Stopped-core node browsing:
   nodes list [--group name]     read cache/nodes-index.json (works while core is stopped)
   nodes preselect <group> <node>  set default-selected on a type:select group, validate, do not start core
 
-Subscriptions (local type:file providers):
+Subscriptions (local type:file providers; every imported subscription is mounted):
   sub list
-  sub add [--url <url>] [--name <name>] [--interval hours] [--header 'Name: Value']...
-                                  add a subscription; omit/blank name (or use '-') to take the airport title
-  sub add <name> <url|local-path> [--interval hours] [--header 'Name: Value']...
-  sub current [--node <name>]   currently used subscription with usage/expiry info (for dashboard)
+  sub get <name>                  editable subscription record
+  sub add [--url <url>] [--name <name>] [--update-mode auto|direct|proxy]
+          [--auto-update[=false]] [--update-interval-hours 1..720] [--filter RE]
+          [--exclude-filter RE] [--headers-file PATH|--headers-stdin]
+                                  add; omit/blank name (or use '-') for airport title
+  sub add <name> <url|local-path> [same options]
+  sub edit <name> [--name NEW] [--url URL] [same options] [--clear-headers]
+                                  url change keeps cached nodes; rename/filter rebuilds layout
+  sub update <name|all> [--mode auto|direct|proxy]
+                                  fetch, validate, atomic replace; --mode is one-shot
+  sub current [--node <name>]   subscription backing the live/default PROXY selection
   sub remove <name>
-  sub use <name> | sub enable <name>
-                                  switch to this as the only enabled subscription
-  sub update <name|all>         fetch, validate, atomic replace; hot reload provider when running
+                                  daily switching uses PUT /proxies/PROXY in the App only
 
 Rules:
   rules update <name|all> [--url URL] [--sha256 HEX]
@@ -121,6 +128,9 @@ func Run(args []string) int {
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, usageText)
 		return 2
+	}
+	if args[0] == "__logpipe" {
+		return runLogPipe(args[1:])
 	}
 	cmd := args[0]
 	rest := args[1:]
@@ -307,14 +317,58 @@ func cmdInit(args []string) (any, error) {
 	}
 	sort.Strings(initialized)
 	sort.Strings(preserved)
+	migratedSubs, subErr := subx.Migrate(p)
+	if subErr != nil {
+		return fail(errs.Wrap(errs.CodeInternal, subErr, "migrate subscriptions/meta.json"))
+	}
+	portAdded, portErr := configx.EnsureMixedPortFragment(p)
+	if portErr != nil {
+		return fail(errs.Wrap(errs.CodeInternal, portErr, "ensure mixed-port in config/base.yaml"))
+	}
+	// Rebuild on every install/init when a runtime already exists. This is how
+	// config-generation changes without a meta schema bump (for example the
+	// UID 0 eBPF exclusion needed by direct subscription fetches) reach
+	// upgraded installations.
+	if fsx.Exists(p.RuntimeConfig()) || fsx.Exists(p.NodesIndex()) {
+		b, berr := configx.Build(p)
+		if berr != nil {
+			return fail(errs.Wrap(errs.CodeValidate, berr, "rebuild runtime after migration"))
+		}
+		if _, perr := configx.PersistProxyDefaultSelected(p, b.DefaultSelected); perr != nil {
+			return fail(errs.Wrap(errs.CodeInternal, perr, "persist PROXY default-selected after migration"))
+		}
+		if cerr := configx.Commit(p, b); cerr != nil {
+			return fail(errs.Wrap(errs.CodeInternal, cerr, "commit migrated runtime"))
+		}
+		if running, _ := proc.IsRunning(p); running {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			rerr := proc.Client(p).ReloadConfig(ctx, p.RuntimeConfig(), true)
+			cancel()
+			if rerr != nil {
+				if _, serr := proc.Stop(p); serr != nil {
+					return fail(errs.Wrap("migration_reload_failed", serr, "hot reload failed (%v) and stop for fallback restart failed", rerr))
+				}
+				if _, serr := proc.Start(p, proc.StartOptions{Timeout: 20 * time.Second, SkipMerge: true}); serr != nil {
+					return fail(errs.Wrap("migration_reload_failed", serr, "hot reload failed (%v) and fallback restart failed", rerr))
+				}
+			}
+		}
+	}
+	// Remove leftover diagnostic bundles from older versions (the rotating
+	// logs stay; only temporary diagnostic JSON is cleared during upgrade).
+	if migratedSubs || portAdded {
+		diagnosex.CleanupOldDiagnostics(p, "")
+	}
 	return obj(map[string]any{
-		"data_dir":         p.DataDir,
-		"module_dir":       p.ModuleDir,
-		"runtime_dir":      p.RuntimeDir,
-		"initialized":      initialized,
-		"preserved":        preserved,
-		"secret_generated": secret != "",
-		"play_migration":   playMigration,
+		"data_dir":          p.DataDir,
+		"module_dir":        p.ModuleDir,
+		"runtime_dir":       p.RuntimeDir,
+		"initialized":       initialized,
+		"preserved":         preserved,
+		"secret_generated":  secret != "",
+		"play_migration":    playMigration,
+		"sub_meta_migrated": migratedSubs,
+		"mixed_port_added":  portAdded,
 	}), nil
 }
 
@@ -329,6 +383,9 @@ func cmdMerge(args []string, hotReload bool) (any, error) {
 		b, berr := configx.Build(p)
 		if berr != nil {
 			return nil, berr
+		}
+		if _, perr := configx.PersistProxyDefaultSelected(p, b.DefaultSelected); perr != nil {
+			return nil, errs.Wrap(errs.CodeInternal, perr, "persist PROXY default-selected")
 		}
 		if cerr := configx.Commit(p, b); cerr != nil {
 			return nil, cerr

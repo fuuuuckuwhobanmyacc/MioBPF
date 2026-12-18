@@ -65,20 +65,6 @@ object MihomoApi {
         return obj.optString("now", "").takeIf { it.isNotBlank() }
     }
 
-    private fun isSmartPlaceholder(s: String): Boolean =
-        s.equals("SMART", ignoreCase = true) || s.startsWith("Smart", ignoreCase = true) || s.contains("- Select", ignoreCase = true)
-
-    /**
-     * Live selected node for PROXY. The fork reports SMART as "Smart - Select"
-     * (a pseudo label), in which case SMART (auto) is returned.
-     */
-    suspend fun selectedNode(): String? {
-        val now = proxyNow("PROXY") ?: return null
-        if (!isSmartPlaceholder(now)) return now
-        val smart = proxyNow("SMART")
-        return if (!smart.isNullOrBlank() && !isSmartPlaceholder(smart)) smart else "SMART"
-    }
-
     suspend fun switchProxy(group: String, node: String): Boolean {
         val body = JSONObject().put("name", node).toString()
         val res = request("PUT", "/proxies/" + enc(group), body) ?: return false

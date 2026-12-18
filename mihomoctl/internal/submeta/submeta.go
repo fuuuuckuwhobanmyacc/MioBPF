@@ -1,5 +1,5 @@
 // Package submeta exposes a read-only view of subscriptions/meta.json for
-// packages (configx, nodesx) that cannot import subx without an import cycle.
+// packages (configx) that cannot import subx without an import cycle.
 package submeta
 
 import (
@@ -11,15 +11,18 @@ import (
 )
 
 type Subscription struct {
-	Enabled bool `json:"enabled"`
+	Filter        string `json:"filter"`
+	ExcludeFilter string `json:"exclude_filter"`
 }
 
 type State struct {
 	Subscriptions map[string]Subscription `json:"subscriptions"`
 }
 
-// Load returns the enabled flags of managed subscriptions. The second result is
-// false when meta.json does not exist (no subscriptions have been added yet).
+// Load returns the managed subscription list. The second result is false when
+// meta.json does not exist (no subscriptions have been added yet). Legacy
+// "enabled" flags are intentionally ignored: every imported subscription is
+// mounted.
 func Load(p paths.Paths) (*State, bool, error) {
 	data, err := os.ReadFile(p.SubMeta())
 	if err != nil {

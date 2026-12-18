@@ -293,13 +293,12 @@ func Resolve(p *Policy) *Resolution {
 }
 
 // Apply injects the resolved UID lists into the merged config's ebpf listener.
-// app-policy.conf is the single source of truth for local UID policy whenever
-// it contains at least one entry.
+// app-policy.conf is the single source of truth for app UID policy. UID 0 is
+// always added to exclude-uid: the fixed mihomo fork has no SO_MARK bypass, so
+// this is what lets mihomoctl's direct subscription fetches escape the cgroup
+// hook instead of being routed through the currently selected PROXY node.
 func Apply(merged map[string]any, p *Policy) (*Resolution, error) {
 	res := Resolve(p)
-	if len(p.Entries) == 0 {
-		return res, nil
-	}
 	listeners, _ := merged["listeners"].([]any)
 	var ebpf map[string]any
 	for _, l := range listeners {
@@ -323,10 +322,21 @@ func Apply(merged map[string]any, p *Policy) (*Resolution, error) {
 	} else {
 		delete(local, "include-uid")
 	}
-	if len(res.ExcludeUID) > 0 {
-		local["exclude-uid"] = uintList(res.ExcludeUID)
-	} else {
-		delete(local, "exclude-uid")
+	exclude := append([]uint32{}, res.ExcludeUID...)
+	hasRoot := false
+	for _, uid := range exclude {
+		if uid == 0 {
+			hasRoot = true
+			break
+		}
+	}
+	if !hasRoot {
+		exclude = append(exclude, 0)
+	}
+	sort.Slice(exclude, func(i, j int) bool { return exclude[i] < exclude[j] })
+	res.ExcludeUID = exclude
+	if len(exclude) > 0 {
+		local["exclude-uid"] = uintList(exclude)
 	}
 	res.Applied = true
 	return res, nil

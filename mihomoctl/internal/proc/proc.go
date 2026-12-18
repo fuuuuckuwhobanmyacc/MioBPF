@@ -128,15 +128,31 @@ func startOnce(p paths.Paths, timeout time.Duration) (int, string, error) {
 	if err := os.MkdirAll(p.LogsDir(), 0o755); err != nil {
 		return 0, "", err
 	}
-	logf, err := os.OpenFile(p.CoreLog(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	readEnd, writeEnd, err := os.Pipe()
 	if err != nil {
-		return 0, "", errs.Wrap(errs.CodeInternal, err, "open core log")
+		return 0, "", errs.Wrap(errs.CodeInternal, err, "create core log pipe")
 	}
-	defer logf.Close()
+	self, err := os.Executable()
+	if err != nil {
+		_ = readEnd.Close()
+		_ = writeEnd.Close()
+		return 0, "", errs.Wrap(errs.CodeInternal, err, "resolve mihomoctl executable for logpipe")
+	}
+	logger := exec.Command(self, "__logpipe", p.CoreLog())
+	logger.Stdin = readEnd
+	logger.SysProcAttr = DetachAttr()
+	if err := logger.Start(); err != nil {
+		_ = readEnd.Close()
+		_ = writeEnd.Close()
+		return 0, "", errs.Wrap(errs.CodeInternal, err, "start core logpipe")
+	}
+	_ = logger.Process.Release()
+	_ = readEnd.Close()
+	defer writeEnd.Close()
 	cmd := exec.Command(p.CoreBin, "-d", p.DataDir, "-f", p.RuntimeConfig())
 	cmd.Dir = p.DataDir
-	cmd.Stdout = logf
-	cmd.Stderr = logf
+	cmd.Stdout = writeEnd
+	cmd.Stderr = writeEnd
 	cmd.SysProcAttr = DetachAttr()
 	cmd.Env = append(os.Environ(), "MIHOMO_EBPF_MODULE=1")
 	if err := cmd.Start(); err != nil {
@@ -152,6 +168,7 @@ func startOnce(p paths.Paths, timeout time.Duration) (int, string, error) {
 		return pid, "", errs.New("start_failed", "%v; recent log:\n%s", herr, logTail(p))
 	}
 	_ = cmd.Process.Release()
+	_ = writeEnd.Close()
 	return pid, version, nil
 }
 
@@ -178,10 +195,9 @@ func Start(p paths.Paths, opts StartOptions) (*StartResult, error) {
 	if !fsx.Exists(p.CoreBin) {
 		return nil, errs.New(errs.CodeNotFound, "core binary not found at %s", p.CoreBin)
 	}
-	if !fsx.Exists(p.RuntimeConfig()) {
-		if opts.SkipMerge {
-			return nil, errs.New(errs.CodeNotFound, "runtime/config.yaml missing; run `mihomoctl merge` first")
-		}
+	if !opts.SkipMerge {
+		// Every stopped-core start performs exactly one full merge + validation.
+		// This is where the delayed lightweight preselect change becomes active.
 		b, berr := configx.Build(p)
 		if berr != nil {
 			return nil, berr
@@ -189,6 +205,8 @@ func Start(p paths.Paths, opts StartOptions) (*StartResult, error) {
 		if cerr := configx.Commit(p, b); cerr != nil {
 			return nil, cerr
 		}
+	} else if !fsx.Exists(p.RuntimeConfig()) {
+		return nil, errs.New(errs.CodeNotFound, "runtime/config.yaml missing; run `mihomoctl merge` first")
 	}
 	_ = os.Remove(p.StoppedMarker())
 	_ = os.Remove(p.CircuitMarker())

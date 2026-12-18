@@ -3,6 +3,9 @@
 # 覆盖升级绝不覆盖已有用户配置。
 ipv6: true
 mode: rule
+# 本机 mixed-port：订阅代理更新（update_mode=proxy / auto 重试）使用
+# http://127.0.0.1:<mixed-port>；只监听本机 loopback。旧配置由 init 幂等补缺。
+mixed-port: 7890
 log-level: info
 external-controller: 127.0.0.1:9090
 # 固定持久化密钥（禁止每次启动随机生成），仅监听 loopback

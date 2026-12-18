@@ -127,58 +127,89 @@ for domain in ["xn--ngstr-lra8j.com","googleapis.cn","googleapis.com","gvt1.com"
 assert "- rule-set:cn_domain" not in rt
 '
 
-echo "== 3. subscription add / redaction / nodes / preselect =="
-run subadd sub add demo "http://127.0.0.1:$PORT/sub.yaml?v=flip" --interval 12 --header "X-Test: tok-value"
-assert_ok "sub add (remote, custom header) succeeds"
-assert_py "sub add redacts url and header values in output" '
-import sys,json
+echo "== 3. subscription add / decoupled nodes / preselect =="
+printf 'X-Test: tok-value\n' > "$IT/headers.txt"
+chmod 600 "$IT/headers.txt"
+run subadd sub add --url "http://127.0.0.1:$PORT/sub.yaml?v=flip" --name demo --update-mode auto --update-interval-hours 12 --headers-file "$IT/headers.txt"
+assert_ok "sub add (remote, 0600 headers file) succeeds"
+assert_py "sub add redacts URL and never prints header values; new schema fields present" '
+import sys,json,os
 raw=open(sys.argv[1],encoding="utf-8").read()+open(sys.argv[3]+"/err.log",encoding="utf-8").read()
 d=json.loads(open(sys.argv[1],encoding="utf-8").read())
-assert d["ok"] and d["subscription"]["node_count"]==3
-assert d["subscription"]["userinfo"]["total"]==1073741824
-assert ("127.0.0.1:"+sys.argv[4]) not in raw, raw
-assert "tok-value" not in raw, raw
+s=d["subscription"]
+assert d["ok"] and s["node_count"]==3 and s["userinfo"]["total"]==1073741824
+assert s["source_type"]=="remote" and s["url"]=="http://***"
+assert s["update_mode"]=="auto" and s["last_update_mode"]=="direct" and s["update_interval_hours"]==12
+assert s["last_status"]=="ok" and s["last_error"]=="" and s["headers_file"].endswith("demo.json")
+assert ("127.0.0.1:"+sys.argv[4]) not in raw and "tok-value" not in raw
+meta=json.load(open(os.path.join(sys.argv[2],"subscriptions","meta.json"),encoding="utf-8"))
+assert meta["schema"]==2 and "enabled" not in meta["subscriptions"]["demo"] and "history" not in json.dumps(meta)
 '
 [ -f "$DATA/subscriptions/providers/demo.yaml" ] && ok "provider file written" || bad "provider file missing"
+HD_MODE="$(stat -c %a "$DATA/subscriptions/headers/demo.json" 2>/dev/null || true)"
+[ "$HD_MODE" = "600" ] && ok "managed headers file is 0600" || bad "managed headers file mode is $HD_MODE"
 run sublist sub list; assert_ok "sub list succeeds"
-assert_py "sub list redacts source & headers and never prints token" '
+assert_py "sub list redacts url and has no legacy enabled" '
 import sys,json
 raw=open(sys.argv[1],encoding="utf-8").read(); d=json.loads(raw)
 s=d["subscriptions"][0]
-assert s["source"]=="http://***" and s["headers"]["X-Test"]=="***"
+assert s["url"]=="http://***" and "enabled" not in s
 assert ("127.0.0.1:"+sys.argv[4]) not in raw and "tok-value" not in raw
 '
+run subget sub get demo; assert_ok "sub get succeeds"
+assert_py "sub get exposes editable URL and private headers for editor prefill; list stays redacted" '
+import sys,json
+d=json.load(open(sys.argv[1])); s=d["subscription"]
+assert s["url"].startswith("http://127.0.0.1:") and s["update_mode"]=="auto"
+assert s["headers"]=={"X-Test":"tok-value"}
+'
 run nodes1 nodes list; assert_ok "nodes list (stopped core)"
-assert_py "nodes-index has provider nodes in PROXY and SMART" '
+assert_py "nodes-index uses prefixed effective names and per-subscription Smart groups" '
 import sys,json
 d=json.load(open(sys.argv[1])); groups={g["name"]:g for g in d["groups"]}
-assert "节点A" in groups["PROXY"]["members"] and "SMART" in groups["PROXY"]["members"]
-assert set(groups["SMART"]["members"])>={"节点A","节点B","节点C"}
-assert d["nodes"]["节点A"]["provider"]=="demo"
+assert "PROXY" in groups and "Smart · demo" in groups and "SMART" not in groups
+for name in ["DIRECT","Smart · demo","[demo] 节点A","[demo] 节点B","[demo] 节点C"]:
+    assert name in groups["PROXY"]["members"], (name,groups["PROXY"]["members"])
+assert d["nodes"]["[demo] 节点A"]["provider"]=="demo"
+assert d["nodes"]["[demo] 节点A"]["display_name"]=="节点A"
+assert "demo" in groups["PROXY"]["use"]
+g=groups["Smart · demo"]
+assert g["type"]=="smart" and any("[demo] 节点A"==m for m in g["members"])
 '
-run presel nodes preselect PROXY "节点A"; assert_ok "nodes preselect PROXY 节点A"
-assert_py "default-selected patched and comments preserved" '
-import sys,os,re
-s=open(os.path.join(sys.argv[2],"config/proxy-groups.yaml"),encoding="utf-8").read()
-assert re.search(r"default-selected:\s*节点A", s), s
+cp "$DATA/runtime/config.yaml" "$IT/runtime-before-presel.yaml"
+run presel nodes preselect PROXY "[demo] 节点A"; assert_ok "nodes preselect PROXY prefixed node"
+assert_py "preselect only patches proxy-groups yaml + index, not runtime" '
+import sys,os,re,json,hashlib
+data=sys.argv[2]; it=sys.argv[3]
+a=open(it+"/runtime-before-presel.yaml","rb").read(); b=open(data+"/runtime/config.yaml","rb").read()
+assert a==b, "runtime changed during preselect"
+s=open(os.path.join(data,"config/proxy-groups.yaml"),encoding="utf-8").read()
+assert re.search(r"default-selected:\s*[\x27\"]?\[demo\] 节点A", s), s
 assert "# 代理组" in s
+idx=json.load(open(os.path.join(data,"cache/nodes-index.json"),encoding="utf-8"))
+pg=[g for g in idx["groups"] if g["name"]=="PROXY"][0]
+assert pg["default_selected"]=="[demo] 节点A"
 '
 run presel_bad nodes preselect PROXY "不存在节点"; assert_fail "preselect rejects unknown node"
-run presel_smart nodes preselect SMART "节点A"; assert_fail "preselect rejects non-select group"
+run presel_smart nodes preselect "Smart · demo" "[demo] 节点A"; assert_fail "preselect rejects non-select group"
 
 echo "== 4. subscription update fallback & failure isolation =="
-run subupd sub update demo; assert_ok "sub update (v2) succeeds"
-assert_py "missing default-selected falls back to first member with warning" '
+run subupd sub update demo --mode direct; assert_ok "sub update v2 with one-shot --mode direct succeeds"
+assert_py "missing selected node falls back to first Smart; one-shot mode not persisted" '
 import sys,json,os
 d=json.load(open(sys.argv[1])); r=d["result"]
-assert d["ok"] and r["ok"] and r["node_count"]==2
-assert any("节点A" in w and "fell back" in w for w in r["warnings"]), r
+assert d["ok"] and r["ok"] and r["node_count"]==2 and r["last_update_mode"]=="direct", r
+meta=json.load(open(os.path.join(sys.argv[2],"subscriptions/meta.json"),encoding="utf-8"))
+st=meta["subscriptions"]["demo"]
+assert st["update_mode"]=="auto" and st["last_update_mode"]=="direct"
+assert st["last_status"]=="ok" and st["last_error"]=="" and st["node_count"]==2
+assert "history" not in json.dumps(meta)
 s=open(os.path.join(sys.argv[2],"config/proxy-groups.yaml"),encoding="utf-8").read()
-assert "default-selected: SMART" in s, s
+assert "default-selected: Smart · demo" in s, s
 prov=open(os.path.join(sys.argv[2],"subscriptions/providers/demo.yaml"),encoding="utf-8").read()
 assert "节点A" not in prov
 '
-run addflaky sub add flaky "http://127.0.0.1:$PORT/flaky.yaml"; assert_ok "sub add flaky fixture"
+run addflaky sub add --url "http://127.0.0.1:$PORT/flaky.yaml" --name flaky --update-mode direct; assert_ok "sub add flaky fixture"
 FLAKY_SHA="$(sha256sum "$DATA/subscriptions/providers/flaky.yaml" | cut -d' ' -f1)"
 run updflaky sub update flaky; assert_fail "sub update rejects HTML error page"
 assert_py "failed update records last_error and keeps old provider" '
@@ -188,30 +219,42 @@ prov=open(os.path.join(data,"subscriptions/providers/flaky.yaml"),encoding="utf-
 assert "节点A" in prov
 meta=json.load(open(os.path.join(data,"subscriptions/meta.json"),encoding="utf-8"))
 st=meta["subscriptions"]["flaky"]
-assert st["last_status"]=="error" and "HTML" in st["last_error"]
+assert st["last_status"]=="error" and "HTML" in st["last_error"] and st["update_mode"]=="direct"
 '
 [ "$FLAKY_SHA" = "$(sha256sum "$DATA/subscriptions/providers/flaky.yaml" | cut -d' ' -f1)" ] && ok "provider file bytes unchanged after failed update" || bad "provider file changed after failed update"
-
-run dis sub disable flaky; assert_ok "sub disable flaky"
-assert_py "disable removes provider refs but keeps provider file" '
-import sys,os
-txt=open(os.path.join(sys.argv[2],"config/proxy-groups.yaml"),encoding="utf-8").read()
-assert "flaky" not in txt, txt
-prov=open(os.path.join(sys.argv[2],"subscriptions/providers/flaky.yaml"),encoding="utf-8").read()
-assert "节点A" in prov
-rt=open(os.path.join(sys.argv[2],"runtime/config.yaml"),encoding="utf-8").read()
-assert "flaky" not in rt
+run dis sub disable flaky; assert_fail "legacy sub disable is rejected"
+run use sub use flaky; assert_fail "legacy sub use is rejected"
+run editurl sub edit flaky --url "http://127.0.0.1:$PORT/empty.yaml"; assert_ok "sub edit url succeeds"
+assert_py "changing url keeps provider cache and nodes index until update" '
+import sys,json,os
+data=sys.argv[2]
+idx=json.load(open(os.path.join(data,"cache/nodes-index.json"),encoding="utf-8"))
+assert "[flaky] 节点A" in idx["nodes"]
 '
-run en sub enable flaky; assert_ok "sub enable flaky"
+# pass expected hash through env-free argv by comparing in shell instead
+[ "$FLAKY_SHA" = "$(sha256sum "$DATA/subscriptions/providers/flaky.yaml" | cut -d' ' -f1)" ] && ok "edit url did not rewrite provider bytes" || bad "edit url changed provider bytes"
+run rename sub edit demo --name demo2; assert_ok "renaming selected subscription succeeds"
+assert_py "rename atomically updates provider files, Smart group refs, index and default-selected" '
+import sys,json,os
+data=sys.argv[2]
+assert not os.path.exists(os.path.join(data,"subscriptions/providers/demo.yaml"))
+assert os.path.exists(os.path.join(data,"subscriptions/providers/demo2.yaml"))
+assert os.path.exists(os.path.join(data,"subscriptions/headers/demo2.json"))
+rt=open(os.path.join(data,"runtime/config.yaml"),encoding="utf-8").read()
+assert "Smart · demo2" in rt and "additional-prefix: \x27[demo2] \x27" in rt
+idx=json.load(open(os.path.join(data,"cache/nodes-index.json"),encoding="utf-8"))
+assert "[demo2] 节点B" in idx["nodes"] and "[demo] 节点B" not in idx["nodes"]
+assert [g for g in idx["groups"] if g["name"]=="PROXY"][0]["default_selected"]=="Smart · demo2"
+'
+run rename_back sub edit demo2 --name demo; assert_ok "rename back to demo for later tests"
 run rem sub remove flaky; assert_ok "sub remove flaky"
 assert_py "remove deletes provider file and meta entry" '
 import sys,os,json
 data=sys.argv[2]
 assert not os.path.exists(os.path.join(data,"subscriptions/providers/flaky.yaml"))
 meta=json.load(open(os.path.join(data,"subscriptions/meta.json"),encoding="utf-8"))
-assert "flaky" not in meta["subscriptions"]
+assert "flaky" not in meta["subscriptions"] and "history" not in json.dumps(meta)
 '
-
 echo "== 5. rules update =="
 OLD_RULE_SHA="$(sha256sum "$DATA/rules/cn_ip.mrs" | cut -d' ' -f1)"
 run rulebad rules update cn_ip --url "http://127.0.0.1:$PORT/rules/bad.mrs"; assert_fail "rules update rejects HTML/bad mrs"

@@ -5,7 +5,7 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.0.11**（内置控制器 v1.0.6）
+- 当前版本：**模块 v1.0.14**（内置控制器 v1.0.9）
 - 适用：arm64-v8a · Magisk / KernelSU / APatch · Android（已 Root）
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
@@ -18,8 +18,10 @@
 | **eBPF 透明代理** | 内核层接管 TCP/UDP 与 DNS，不依赖 VPN 图标与 TUN 设备；国内 IP 自动旁路 |
 | **智能分流** | 内置 `cn_ip` / `cn_domain` 离线规则集；可选 Smart 自动选路或手动指定节点 |
 | **代理范围三档** | 仅本机网络 / 仅热点与共享网络 / 本机网络与共享网络（热点、USB 共享可代理） |
-| **订阅管理** | 一键添加订阅；名称留空自动识别机场名；显示用量、到期时间；全局单选启用 |
-| **节点切换** | 双列节点卡片、单节点/整组延迟测速、点击即切换；Smart 自动选路可一键切回 |
+| **订阅管理** | 所有已导入订阅默认挂载；名称留空自动识别机场名；用量/到期/状态/更新模式；新增/编辑共用全屏页；更新方式 自动 / 直连 / 代理；顶栏刷新图标一键更新全部；不保留更新历史 |
+| **节点切换** | 节点页顶部按订阅切换；每订阅专属 `Smart · <sub_name>` + 节点列表；运行时一次本机 `PUT /proxies/PROXY`（真机实测约 7–16ms，核心 PID 不变） |
+| **Smart 过滤** | 每个 Smart 组使用原生 `exclude-filter` 过滤流量/到期/官网/TG群/占位分隔标题等假信息节点，订阅级补充过滤支持 |
+| **日志与体积** | `mihomo.log` 4MiB 硬上限、最多 3 份，`service.log` 同样轮转；自动清理旧诊断包；Release 已启用 R8/资源收缩，APK 从 12.75MB 降至 1.50MB |
 | **分应用代理** | 按应用（含多用户/分身）选择走代理或直连 |
 | **出站模式** | 规则 / 全局 / 直连，下拉切换并即时生效 |
 | **控制器 App** | NetProxy 同款 Miuix 界面：仪表盘、节点、订阅、设置四页 |
@@ -35,8 +37,8 @@
 | 页面 | 你能做什么 |
 |---|---|
 | **仪表盘** | 启停核心、实时速率与流量、CPU/内存、内网 IP、出站模式、当前节点 |
-| **节点** | 浏览当前订阅节点、点选切换、单节点测速、切到 Smart 自动选路 |
-| **订阅** | 添加/更新/删除订阅，查看已用/总量/到期，切换当前使用中的订阅 |
+| **节点** | 顶部订阅切换栏；浏览该订阅的 `Smart · <sub_name>` 与节点；点选切换、单节点/整组测速 |
+| **订阅** | 添加/编辑/更新/删除订阅，查看已用/总量/到期/更新模式/状态；不再有启用/停用开关或“使用中”徽章 |
 | **设置** | **代理范围**、分应用代理、规则集、开机自启、运行环境、核心管理、日志、主题、诊断 |
 
 状态栏磁贴：点击启停代理，图标随状态变为开启/关闭；长按打开 App。
@@ -48,11 +50,11 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.11.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.14.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
-   模块会自动安装/升级控制器 App（也可手动安装 `MioBPF-Controller-v1.0.6.apk`）。
+   模块会自动安装/升级控制器 App（也可手动安装 `MioBPF-Controller-v1.0.9.apk`）。
 
 3. **打开 App**  
    启动 **MioBPF**，在 Root 管理器中允许一次 Root 权限。
@@ -61,7 +63,8 @@
    系统设置 → 网络 → 私人 DNS → **关闭**（不要选“自动”）。改完建议开关一次 Wi-Fi。
 
 5. **添加订阅**  
-   进入「订阅」→ `+`，粘贴订阅链接；名称可留空（自动使用机场名）→ 启用。
+   进入「订阅」→ `+`，粘贴订阅链接；名称可留空（自动使用机场名）→ 点右上角 ✓「保存并更新」。所有已导入订阅默认挂载，无需启用。
+   到「节点」页顶部选择订阅或具体节点即可切换。
 
 6. **开始使用**  
    仪表盘可查看状态与速率；点磁贴或开关即可启停代理。
@@ -88,13 +91,18 @@
 
 - 名称留空时按 `Profile-Title` / 文件名 / 域名自动取名，支持中文。
 - 卡片显示**已用 / 总量 / 到期**（需订阅源返回 `Subscription-Userinfo`）。
-- 同时只启用一个订阅；点其他订阅的「启用」即切换。
+- 所有已导入订阅默认挂载，订阅页不再有启用/停用开关或 `sub use/enable/disable`。
+- 每个订阅自动生成独立的 `Smart · <sub_name>`；节点页顶部 Tab 切订阅或点节点，运行时只发一次本机 `PUT /proxies/PROXY`，不经过 root 命令、不跑 `mihomo -t`、不重载核心或 eBPF。
+- 切换后 UI 乐观更新；约 400ms 防抖后轻量回写 `default-selected`。停服点击节点只在 `start` 时统一做一次完整校验并生效。
+- 更新方式三档：`auto`（先直连，仅网络/TLS/超时错误且核心运行时经本机 mixed-port 重试一次）、`direct`、`proxy`。`direct` 让 UID 0 的 `mihomoctl` 经 eBPF `exclude-uid` 白名单真正直连，不再被当前 PROXY 节点接管；`proxy` 仍按当前 PROXY 节点联网，失败时明确提示切换节点/DIRECT 或改用自动/直连。`sub update --mode` 单次覆盖不改变持久设置。
+- 新增/编辑共用全屏二级编辑页：右侧只有 ✓「保存并更新」；编辑保存后总是更新（新增由 `sub add` 直接完成首次下载校验）。停服保存只写配置，绝不启动核心。自定义 headers 在编辑页用按内容自动增高的多行框回填（空/单行只占一行，最多 6 行），提交仍走 stdin 与 0600 文件。订阅页右上角刷新图标位于 `+` 左侧，一键更新全部。
 - 更新失败会保留旧节点，不会弄丢配置。
 
 ### 节点与测速
 
 - 点节点卡片切换；延迟区可**单独测速**，也可整组测速。
-- 选 **SMART** 由核心自动选路；失效节点会自动回退。
+- 每个订阅的 `Smart · <sub_name>` 由核心自动选路；失效节点自动回退。
+- Smart 组原生 `exclude-filter` 默认过滤“剩余流量/到期/官网/公告/Telegram/TG群/占位分隔标题/expire”等假信息节点，订阅的 `exclude_filter` 可追加冷门提示词；节点页只展示有效节点。
 
 ### 出站模式
 
@@ -122,8 +130,10 @@ mihomoctl status
 mihomoctl start | stop
 mihomoctl mode [rule|global|direct]
 mihomoctl shared mode [local|shared|both]
-mihomoctl sub add --url "https://example.com/sub"
-mihomoctl nodes preselect PROXY "节点名"
+mihomoctl sub add --url "https://example.com/sub" --update-mode auto --update-interval-hours 24
+mihomoctl sub edit "订阅名" --exclude-filter "广告|试用"
+mihomoctl sub update "订阅名" --mode proxy    # 单次覆盖，不改 update_mode
+mihomoctl nodes preselect PROXY "[订阅名] 节点名"
 ```
 
 完整命令见 [docs/development.md](docs/development.md)。
@@ -134,15 +144,15 @@ mihomoctl nodes preselect PROXY "节点名"
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.0.11.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、控制器 APK） |
-| [MioBPF-Controller-v1.0.6.apk](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 控制器 App（模块已内置，可选手动安装） |
+| [MioBPF-v1.0.14.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、控制器 APK） |
+| [MioBPF-Controller-v1.0.9.apk](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 控制器 App（模块已内置，可选手动安装） |
 
 校验（当前 Release）：
 
-- `MioBPF-v1.0.11.zip`  
-  `b1261b4a3b461c381e31c7f68614e39f93903e75aec107ba9551b372a4bf1b08`
-- `MioBPF-Controller-v1.0.6.apk`  
-  `1b3d5f8ea49f4ceed72eee38c24ed34b347912bec2ed53db36ba700b6cf334c2`
+- `MioBPF-v1.0.14.zip`  
+  `e3a1a742871cdd8a19f1aab52b7f10a8439a612507a676ffd5483c489287948a`
+- `MioBPF-Controller-v1.0.9.apk`  
+  `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`
 
 历史版本见 [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases)。
 
@@ -159,6 +169,7 @@ mihomoctl nodes preselect PROXY "节点名"
 | 核心 | 固定 liuran001/mihomo eBPF 构建，请勿混用官方主线 |
 | WebUI | 已移除（v1.0.8+），请用控制器 App |
 | 磁贴 | 部分 ROM 的 `cmd statusbar click-tile` 不触发点击，需实体点按 |
+| 自动更新 | v1.0.14 支持 `auto_update` / `update_interval_hours` 的保存、校验与展示；尚未内置按间隔的后台自动调度器 |
 
 ---
 
@@ -166,7 +177,7 @@ mihomoctl nodes preselect PROXY "节点名"
 
 ```bash
 bash build-controller.sh            # 产出控制器 APK
-VERSION_CODE=20261223 bash build.sh  # 产出模块 zip（内置控制器）
+VERSION_CODE=20261226 bash build.sh  # 产出模块 zip（内置控制器）
 ```
 
 依赖 Go 1.22+ 与 Android 构建环境。架构、CLI、测试与安全说明见 **[docs/development.md](docs/development.md)**。
