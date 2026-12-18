@@ -1,4 +1,4 @@
 ﻿v1.0.7 switch latency (fallback path): 3948 ms
 v1.0.8 switch latency (same fallback path): 2131 ms
-Measurement: host wall clock around `adb shell su -c mihomoctl sub use <target>`; includes adb/su overhead; PROXY was pinned to [Hy2]美国-11|IPV6 in 水牛云 before both measurements.
+Measurement: host wall clock around `adb shell su -c mihomoctl sub use <target>`; includes adb/su overhead; PROXY was pinned to [Hy2]美国-11|IPV6 in 订阅 C before both measurements.
 Both runs returned restarted=true and the same fallback warning to SMART.

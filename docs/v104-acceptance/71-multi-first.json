@@ -5,7 +5,7 @@
   "ok": true,
   "runtime_sha256": "55fd148d77e582f88f0066e911cbdc949a36c699ee32737b1565748fc187fd54",
   "subscription": {
-    "name": "吹雪云",
+    "name": "订阅 B",
     "source": "https://***",
     "kind": "remote",
     "enabled": true,

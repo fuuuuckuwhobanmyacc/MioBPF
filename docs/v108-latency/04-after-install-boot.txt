@@ -62,7 +62,7 @@ drwxr-xr-x  2 root root 3452 2026-12-18 09:22 defaults
   "ok": true,
   "subscriptions": [
     {
-      "name": "免流云机场",
+      "name": "订阅 A",
       "source": "https://***",
       "kind": "remote",
       "enabled": false,
@@ -79,7 +79,7 @@ drwxr-xr-x  2 root root 3452 2026-12-18 09:22 defaults
       "node_count": 40
     },
     {
-      "name": "吹雪云",
+      "name": "订阅 B",
       "source": "https://***",
       "kind": "remote",
       "enabled": false,
@@ -96,7 +96,7 @@ drwxr-xr-x  2 root root 3452 2026-12-18 09:22 defaults
       "node_count": 25
     },
     {
-      "name": "水牛云",
+      "name": "订阅 C",
       "source": "https://***",
       "kind": "remote",
       "enabled": true,

@@ -150,7 +150,7 @@ dns-guard: disabled        # 清理后 v4/v6 匹配规则数均为 0
 
 ## 6. 设备状态（v1.0.1 首轮测试结束时，最终状态见第 7 节）
 
-- NetProxy v8.6.2：已恢复运行（`service start`，`active_backend=ebpf`，选路 `吹雪云/🇯🇵日本•移联01`，ebpf 状态 `ready`）。其本身未设置开机自启（`module/auto_start` 关闭，属原有配置）。
+- NetProxy v8.6.2：已恢复运行（`service start`，`active_backend=ebpf`，选路 `订阅 B/🇯🇵日本•移联01`，ebpf 状态 `ready`）。其本身未设置开机自启（`module/auto_start` 关闭，属原有配置）。
 - MioBPF v1.0.1：`/data/adb/modules/mihomo-ebpf` 保留，`/data/adb/modules/mihomo-ebpf/disable` 存在（下次重启不自启）；`/data/adb/mihomo-ebpf` 数据保留（含测试导入的 `demo` 订阅元数据，权限 0600）。
 - 注意：`demo` 订阅的 `source` 是测试期临时的 `http://127.0.0.1:18080/…`（通过 `adb reverse` 临时提供的主机 HTTP 服务），其节点快照（25 个）已缓存在 `subscriptions/providers/demo.yaml`，可直接用于选路；后续正式使用建议 `mihomoctl sub remove demo` 后用真实订阅 URL 重新 `sub add`，不要依赖当前的 `sub update demo`。
 - 切换使用 MioBPF：
@@ -177,14 +177,14 @@ rm -f /data/adb/modules/mihomo-ebpf/disable
   - `mode global` → `changed:true, validated:true, hot_reloaded:true, previous:"rule"`；`mode rule` 切回同样成功。热重载后 2–5 秒内 fake-ip 缓存重新映射，首个 `curl` 可能失败一次，随后恢复 204（App 中切换同理）。
 - **订阅留空自动命名**：
   - `sub add --url http://127.0.0.1:18080/sub_disp.yaml`（仅 `Content-Disposition: filename*=UTF-8''…`）→ `auto_named:true`，订阅名自动为 `备用机场`，25 节点，`hot_reloaded:true`，中文 provider 名通过 mihomo `-t` 与热重载；测试后已移除。
-  - App 对话框名称留空添加 `http://127.0.0.1:18080/sub_auto.yaml`（响应头 `Profile-Title: base64:5ZC56Zuq5LqR`（吹雪云）、`Subscription-Userinfo: upload=2000000000; download=20000000000; total=50000000000; expire=1799910981`、`Content-Disposition: backup.yaml`）→ 自动命名 `吹雪云`（Profile-Title 优先于文件名），`profile_title:"吹雪云"`、`node_count:25`，`hot_reloaded:true`；`sub list` 中 URL 仍为 `http://***`、header 不泄露；`meta.json` 0600。
-  - `sub current` → `name:"吹雪云", used:22000000000, total:50000000000, remaining:28000000000, expire:1799910981, selection:"only_enabled"`。
-- 测试结束后 `demo` 旧订阅已移除，当前仅保留 `吹雪云`（25 节点，源为测试期临时 `http://127.0.0.1:18080/sub_auto.yaml`）。
+  - App 对话框名称留空添加 `http://127.0.0.1:18080/sub_auto.yaml`（响应头 `Profile-Title: base64:5ZC56Zuq5LqR`（订阅 B）、`Subscription-Userinfo: upload=2000000000; download=20000000000; total=50000000000; expire=1799910981`、`Content-Disposition: backup.yaml`）→ 自动命名 `订阅 B`（Profile-Title 优先于文件名），`profile_title:"订阅 B"`、`node_count:25`，`hot_reloaded:true`；`sub list` 中 URL 仍为 `http://***`、header 不泄露；`meta.json` 0600。
+  - `sub current` → `name:"订阅 B", used:22000000000, total:50000000000, remaining:28000000000, expire:1799910981, selection:"only_enabled"`。
+- 测试结束后 `demo` 旧订阅已移除，当前仅保留 `订阅 B`（25 节点，源为测试期临时 `http://127.0.0.1:18080/sub_auto.yaml`）。
 
 ### 7.2 控制器 App（`dist/MioBPF-Controller-v1.0.0.apk`，`com.miobpf.manager` v1.0.0）
 
 - 安装：`adb install -r` 成功（uid 10324）；启动后 KernelSU 授权可用，`su -c mihomoctl` 路径全部正常。
-- **仪表盘**（截图 `docs/screenshots/controller-dashboard.png`）：服务开关 + 运行时长/实时速率折线、CPU 占用 0.1%（pid 15903）、内存占用 0.8%（86.68 MB）、内网 IP 192.168.1.8、累计流量、当前订阅卡（吹雪云/使用中/已用 20.49 GB / 46.57 GB / 44.0% 进度条/到期 2027-01-14（剩 27 天）/更新于 2026-12-18 04:38/更新订阅）、出站模式（规则/全局/直连，App 内切到全局与直连并切回规则均写入成功）、当前节点 `SMART（自动选路）`。
+- **仪表盘**（截图 `docs/screenshots/controller-dashboard.png`）：服务开关 + 运行时长/实时速率折线、CPU 占用 0.1%（pid 15903）、内存占用 0.8%（86.68 MB）、内网 IP 192.168.1.8、累计流量、当前订阅卡（订阅 B/使用中/已用 20.49 GB / 46.57 GB / 44.0% 进度条/到期 2027-01-14（剩 27 天）/更新于 2026-12-18 04:38/更新订阅）、出站模式（规则/全局/直连，App 内切到全局与直连并切回规则均写入成功）、当前节点 `SMART（自动选路）`。
 - **节点**（截图 `controller-nodes.png`）：`PROXY (25)` / `SMART (25)` 标签；SMART、DIRECT 特殊卡；25 个节点双列卡片，延迟 390–1120 ms 绿/橙分级；顶部测速刷新(`delay group SMART`)自动执行；当前选中卡青色描边，点击节点执行持久化 + 运行态切换。
 - **订阅**（截图 `controller-subscriptions.png`）：卡片显示使用中、已用/总量、到期、更新时间与节点数；新增对话框名称留空 + 提示文本工作正常（自动取名见 7.1）。
 - **设置**：分应用代理（黑名单模式提示、默认策略条目、添加策略 → 应用选择器列出 200+ 已安装应用，搜索框正常；已通过 CLI/真机验证 `apps set 0:com.tencent.mm proxy` 热重载）；规则集（cn_domain 520.39 KB / cn_ip 24.13 KB 有效、更新按钮）；运行环境探测（内核/Root/cgroup2 WARN/BPF/TC/SELinux/私人 DNS off/wlan1 路由/arm64）；核心管理（运行状态、版本、SHA `d4057220d977`、固定版本 ✓、备份核心、URL 更新、回滚按钮）；日志（核心/服务切换，等宽字体实时日志）；主题（浅色/深色/跟随系统）；关于（控制器 1.0.0、模块 v1.0.2、核心版本、GitHub 按钮）。
@@ -201,10 +201,10 @@ rm -f /data/adb/modules/mihomo-ebpf/disable
 
 ### 7.3 设备最终状态（覆盖第 6 节）
 
-- MioBPF v1.0.2：**启用运行中**（pid 15903，`reachable:true`），无 disable 标记；离线规则与 `吹雪云` 订阅保留。
+- MioBPF v1.0.2：**启用运行中**（pid 15903，`reachable:true`），无 disable 标记；离线规则与 `订阅 B` 订阅保留。
 - 私人 DNS：`off`（从自动改为关闭后需开关一次 Wi-Fi 才立即生效，否则出现 DoT 绕过导致 fake-ip 未生效、默认 `curl` 走 IPv6 失败；开关 Wi-Fi 后 `ping www.google.com → 198.18.0.16`、`curl` 204）。
 - NetProxy：服务停止，`/data/adb/modules/netproxy/disable` 存在（其 `netproxyctl` 守护进程仍在后台，不占用 9090；重启后不会自启）。
-- 控制器 App：`com.miobpf.manager` v1.0.0 已安装，主题恢复“跟随系统”，磁贴已添加；数据目录中 `吹雪云` 的源为测试期临时地址（`sub update` 会失败但保留旧数据，正式使用需重新添加可达订阅地址）。
+- 控制器 App：`com.miobpf.manager` v1.0.0 已安装，主题恢复“跟随系统”，磁贴已添加；数据目录中 `订阅 B` 的源为测试期临时地址（`sub update` 会失败但保留旧数据，正式使用需重新添加可达订阅地址）。
 
 
 ---

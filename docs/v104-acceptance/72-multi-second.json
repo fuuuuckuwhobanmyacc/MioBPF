@@ -5,7 +5,7 @@
   "ok": true,
   "runtime_sha256": "efab440d0d9eb0f1b937ff865ffe9a6455715dbf7d075caeea0f70ba608f4481",
   "subscription": {
-    "name": "免流云机场",
+    "name": "订阅 A",
     "source": "https://***",
     "kind": "remote",
     "enabled": true,

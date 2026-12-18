@@ -8,7 +8,7 @@
   "ok": true,
   "subscriptions": [
     {
-      "name": "免流云机场",
+      "name": "订阅 A",
       "source": "https://***",
       "kind": "remote",
       "enabled": false,
@@ -25,7 +25,7 @@
       "node_count": 40
     },
     {
-      "name": "吹雪云",
+      "name": "订阅 B",
       "source": "https://***",
       "kind": "remote",
       "enabled": true,
@@ -42,7 +42,7 @@
       "node_count": 25
     },
     {
-      "name": "水牛云",
+      "name": "订阅 C",
       "source": "https://***",
       "kind": "remote",
       "enabled": false,

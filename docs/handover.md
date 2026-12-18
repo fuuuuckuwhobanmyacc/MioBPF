@@ -79,13 +79,13 @@ MioBPF 是面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 
 | 开机自启动 | 关闭（`autostart.enabled=false`；重启后不会自动拉起核心，当前核心是手动 `start` 启动的） |
 | 出站模式 | `rule` |
 | 代理范围 | `local`（仅本机网络；验证后已恢复） |
-| PROXY 当前选择 | `🇯🇵日本•移联01`（与 `proxy-groups.yaml` 的 `default-selected` 一致，属于当前启用的吹雪云）；订阅状态及选择可被 App 随时更改 |
+| PROXY 当前选择 | `🇯🇵日本•移联01`（与 `proxy-groups.yaml` 的 `default-selected` 一致，属于当前启用的订阅 B）；订阅状态及选择可被 App 随时更改 |
 | 私人 DNS | 此前验证为 `off`（本轮未重新核对） |
 | 数据面 | `cgroup`（TC 实验已结束，未作为默认） |
 | DNS 模式 / 入站旁路 | `hijack`；`bypass-rule-set: [cn_ip]` |
 | Google Play 例外 | 8 条显式 PROXY 规则；6 个 Play 域名的代理 DoH `nameserver-policy`（在 `rule-set:cn_domain` 之前）；`fake-ip-filter` 不含 `cn_domain` |
 | NetProxy | 此前确认已停用/模块 `disable`（本轮未复核） |
-| 当前订阅 | 3 个：吹雪云（25 节点，启用）、免流云机场（40，未启用）、水牛云（51，未启用）；`sub list` 中只有一个 enabled=true |
+| 当前订阅 | 3 个：订阅 B（25 节点，启用）、订阅 A（40，未启用）、订阅 C（51，未启用）；`sub list` 中只有一个 enabled=true |
 | WebUI | 已移除：`/data/adb/modules/mihomo-ebpf/webroot` 不存在；模块包内也无 `webroot`/`webui` 条目 |
 | IMS/SIM | 此前真机验证通过（真实 VoLTE 通话、短信接收；Phone1 `IN_SERVICE`，`mIsImsRegistered='true'`，IMS network connected）；本轮未重测 |
 | Google Play | 此前验证通过（Play 显式规则与海外 DNS 策略；`com.facebook.katana` 完整下载安装）；本轮未重测 |
@@ -391,7 +391,7 @@ mihomoctl start
 
 - 之前每次切换会执行多次完整 `mihomo -t` 配置校验（切换前、节点回退后、核心启动后）；核心重启本身约 0.2 秒，命令和列表读取约几十毫秒。
 - v1.0.8 将 `proc.Start` 后的 shared_state 读取和 `applySelectFallbacks` 后的重建改用 `configx.BuildFast`；仍保留切换前一次完整校验和运行中 stop+start。
-- 同场景（水牛云预选 `[Hy2]美国-11|IPV6`，切换免流云机场并回退 SMART）实测 `3948ms → 2131ms`（主机侧统计 root CLI 端到端耗时，含 adb/su 开销）。
+- 同场景（订阅 C预选 `[Hy2]美国-11|IPV6`，切换订阅 A并回退 SMART）实测 `3948ms → 2131ms`（主机侧统计 root CLI 端到端耗时，含 adb/su 开销）。
 
 ### 11.4 模块 WebUI 移除
 
@@ -538,7 +538,7 @@ mihomoctl start
 - 真机（vivo V2217A，Android 16，KernelSU，arm64）：
   - 先备份：设备 `/data/local/tmp/miobpf-pre-v1012-data.tar` + `miobpf-pre-v1012-mihomoctl`；本地 `build/device-backup-v1011/`（含 `status-before.json`，敏感文件，仅构建缓存，不进仓库）。
   - `ksud module install /data/local/tmp/MioBPF-v1.0.12.zip` → customize 自动安装控制器 v1.0.7 / code 8 → 重启后活动模块二进制 SHA-256 与本地一致，`modules_update` 清空。
-  - 迁移：meta schema 2、3 个旧订阅全部 mounted（`update_mode:auto`、interval 24、status ok，无 enabled）；runtime：`mixed-port: 7890`、3 个 Smart 组、3 个 `lazy: true`、3 个 `empty-fallback:REJECT`、3 个 prefix、3 个 exclude-filter，无旧全局 SMART。旧默认选中节点成功映射为 `[吹雪云] 🇯🇵日本•移联01`（迁移后首启仍为该选择）。
+  - 迁移：meta schema 2、3 个旧订阅全部 mounted（`update_mode:auto`、interval 24、status ok，无 enabled）；runtime：`mixed-port: 7890`、3 个 Smart 组、3 个 `lazy: true`、3 个 `empty-fallback:REJECT`、3 个 prefix、3 个 exclude-filter，无旧全局 SMART。旧默认选中节点成功映射为 `[订阅 B] 🇯🇵日本•移联01`（迁移后首启仍为该选择）。
   - 运行态（adb forward + 本机 HTTP 调 device 127.0.0.1:9090）：切 `Smart · <sub>`、带前缀节点、DIRECT 的 PUT 返回 204，时长 **6.7–16.1ms**（3 次样本）；核心 PID 8325 前后不变，`runtime/config.yaml` SHA-256 前后不变，最后恢复原选择。
   - 节点页实际 UI：三个订阅 Tab、对应 Smart 组与节点列表、节点标题无 `[sub] `；点另一订阅 Tab → PROXY.now=该 Smart 组且后台回写 `default-selected: Smart · <sub>`；点具体节点 → PROXY.now=带前缀节点、PID 8325 不变、runtime 文件哈希不变、约 1 秒后源 proxy-groups 的 default-selected 已回写该节点。停服保存表单（更新方式切回自动）后核心仍 stopped，随后恢复原默认节点并 `start` 成功，最终 PID 19619、运行中可达、PROXY.now 恢复原节点，三个订阅 `update_mode=auto`。
   - 临时本地订阅（adb reverse + tests/http_server.py）：运行中 add → hot_reloaded=true；`sub update __devtest__ --mode proxy` → ok/hot_reloaded=true/last_update_mode=proxy/update_mode=direct 不变；`--mode auto` → direct 成功；remove → hot_reloaded=true、restarted=false；全过程 PID 8325 不变，随后临时订阅/临时 headers 文件清理，真实订阅未被改写。
@@ -565,14 +565,14 @@ mihomoctl start
   - `dist/MioBPF-v1.0.13.zip`：29,343,239 B，SHA-256 `0312bed0c24264b1295af504a6cb1e4135ce5f9be8cede6b74406cb9e47b32d9`
   - `dist/MioBPF-Controller-v1.0.8.apk`：1,519,119 B，SHA-256 `131e0874a27bee92de8c3c2038bf3322ddddf092b3d2efb3b6eb8e6893e0cb43`
   - `build/mihomoctl-arm64`：7,471,264 B，SHA-256 `d720804d9fcfc2cc45bb1f2ad2af4ce9d0e05f539593465a88c9a0d8ff2c57d4`
-- 当前真机（vivo V2217A）：控制器 1.0.8 / code 9、模块 v1.0.13 / code 20261225，设备上的 CLI/APK 哈希与上一行一致；核心运行中 PID 14453、可达；当前 PROXY/default-selected = `Smart · 吹雪云`；三条真实订阅 `update_mode=auto`、`auto_update=true`、间隔 6/12/24h、last_status=ok。临时 UI 订阅、临时 headers 文件、adb reverse/本地 HTTP 服务器均已清理。
+- 当前真机（vivo V2217A）：控制器 1.0.8 / code 9、模块 v1.0.13 / code 20261225，设备上的 CLI/APK 哈希与上一行一致；核心运行中 PID 14453、可达；当前 PROXY/default-selected = `Smart · 订阅 B`；三条真实订阅 `update_mode=auto`、`auto_update=true`、间隔 6/12/24h、last_status=ok。临时 UI 订阅、临时 headers 文件、adb reverse/本地 HTTP 服务器均已清理。
 - 本轮因为 `mihomoctl __logpipe` 运行时占用旧二进制，采用 `mihomoctl stop` → 拷贝新二进制/APK/版本信息 → `adb install -r` → 新 CLI `init`（重建 runtime）→ `start` 的真机覆盖流程，未整包刷入 v1.0.13 ZIP、未重启手机。
 
 ### 15.2 根因与实现
 
 1. **直连更新被 eBPF 再次接管**：`tr.Proxy=nil` 只去掉了 HTTP 代理。固定 mihomo 分叉的 eBPF `base_bypass` 只支持 socket cookie、UID 策略、端口，不实现 SO_MARK；旧 `local_uid_exclude=[1001]` 未排除 `mihomoctl` 的 UID 0，故所谓 direct 读取仍按 Match→PROXY 走当前节点，只有 PROXY 本身选 DIRECT 才“看起来正常”。修复：`apppolicy.Apply`（`internal/apppolicy/apppolicy.go`）无论策略为空或黑白名单，都向 `local.exclude-uid` 注入 UID 0（排序去重，保留 1001 等原有 UID），`Resolution.ExcludeUID` 同步报告；`cmd init` 只要已有 runtime 就无条件完整 Build/Commit，升级无需等 meta schema/端口变化；删除了无效的 `httpc.Options.DirectMark`、`dial_linux.go`、`dial_other.go`、`MIHOMO_DIRECT_SO_MARK`。eBPF 仍是 `local_uid_exclude=[0,1001]`，这会让 **所有 UID 0 的流量**绕过本地接管（主要是 root CLI/daemon；普通 App 与 DNS 劫持逻辑不受影响），这是该分叉下无 SO_MARK 时的取舍。`go test` 新增 `TestApplyAlwaysExcludesRootUIDForDirectCLI`。
 2. **proxy 失败是当前节点可达性，不是 mixed-port 失效**：`subx.fetch` 的 `proxy` 仍严格走本机 mixed-port → 规则 → 当前 PROXY，不静默直连；`UpdateModeProxy` 和 `auto` 二次失败文案现在明确提示当前 PROXY 节点可能不可达，建议切节点/DIRECT 或改用 auto/direct。真机同一命令在某一订阅 Smart 组下 EOF、另一订阅 Smart 组成功；`--mode` 单次覆盖不改 `update_mode`（已查测试）。
-3. **Smart 假节点漏网**：原 `DefaultExcludeFilter` 未覆盖 `tg群` 及 `-----VIP CN-国内免流区-----` / `-----VIP国外免流区-----` 占位分组；`configx/subgroups.go` 追加 `群|tg群|t\.me/|电报|国内免流区|国外免流区|VIP群|[-—━─═]{3,}`。`subgroups_test.go` 回归测试列出真实残留名和合法真实节点，避免误杀。重建 runtime 后真机 API 核验：免流云机场 40→33（排除 7：剩余流量/套餐到期/无网更新订阅/官网/tg群/2 个 VIP 占位标题）、吹雪云 25→22（排除 3：剩余/重置/到期）、水牛云 50→46（排除 4：剩余/到期/连不上时更新订阅/官网）；三组 `all` 内假信息、占位分隔标题匹配数 0，且重启核心后仍为 0。
+3. **Smart 假节点漏网**：原 `DefaultExcludeFilter` 未覆盖 `tg群` 及 `-----VIP CN-国内免流区-----` / `-----VIP国外免流区-----` 占位分组；`configx/subgroups.go` 追加 `群|tg群|t\.me/|电报|国内免流区|国外免流区|VIP群|[-—━─═]{3,}`。`subgroups_test.go` 回归测试列出真实残留名和合法真实节点，避免误杀。重建 runtime 后真机 API 核验：订阅 A 40→33（排除 7：剩余流量/套餐到期/无网更新订阅/官网/tg群/2 个 VIP 占位标题）、订阅 B 25→22（排除 3：剩余/重置/到期）、订阅 C 50→46（排除 4：剩余/到期/连不上时更新订阅/官网）；三组 `all` 内假信息、占位分隔标题匹配数 0，且重启核心后仍为 0。
 4. **节点页 DIRECT 重置 Tab**：旧 `displaySub = activeSub ?: subNames.firstOrNull()` 在 `proxyNow=DIRECT` 时 `activeSubscriptionFor` 返回 null 即跳第一。`NodesScreen.kt` 新增 `rememberSaveable viewedSub` 独立保存当前浏览订阅；`LaunchedEffect(subNames, activeSub)` 仅在 viewedSub 无效/需要跟随非空 activeSub 时同步，activeSub 变 null（DIRECT）不清空；Tab 点击先设 viewedSub 再按需 `selectProxy(Smart · sub)`。同时删除 Tab 下两行 Smart 提示（测速状态行一并移除，只保留右上角测速按钮文字）和 `nodes_smart_tip`/`nodes_preselect` 字符串。
 5. **订阅编辑改为 NetProxy 风格全屏二级页**：删除 `SubscriptionsScreen` 的 `SubscriptionEditorDialog` 与弹窗状态；`MainActivity.Route` 增 `data class SubscriptionEdit(name)`，订阅页 `+` 传空名、卡片“编辑”传名称，`push` 全屏 `SubscriptionEditorScreen`（返回/系统 Back 丢弃未保存）。新文件 `feature/subscriptions/SubscriptionEditorScreen.kt`：`BlurredBar + AdaptiveTopAppBar` 左返回、右唯一 ✓（contentDescription 保存并更新；保存中换加载圈并禁用），无底部保存/取消按钮；`LazyColumn` 按「基本信息（名称/URL/更新间隔下拉/自动更新开关/更新方式下拉）→ 筛选与连接（只包含/排除）→ 高级请求设置（headers 多行）」分组。没有新增 UA/HWID/超时/TLS 忽略等后端未支持字段。
 6. **唯一“保存并更新”流程与 headers 回填**：`AppViewModel.saveAndUpdateSubscription` 取代 `saveSubscription(alsoUpdate)`；新增 `sub add` 本身已下载/校验，直接算保存并更新；编辑 `sub edit` 成功后总是 `sub update`。保存成功但更新失败时保留在编辑页并显示失败信息，`onResult(savedName,false)` 让页面同步改名后的 name；成功则回退列表并提示“已保存并更新：<name>”。`subx.HeadersForEdit` + `sub get` 的私有 `subEditorView.headers` 为编辑页回填 map（`sub list`/add/edit 响应仍脱敏）；`SubInfo.headers` 解析并在 UI 按 `Name: Value` 多行输出/提交，空内容走 `--clear-headers`。集成脚本 `tests/integration.sh` 中旧“get 永不输出 headers”断言已改为 get 私有 headers/list 仍脱敏，并做 `sh -n` 静态检查（整脚本未跑）。
@@ -583,12 +583,12 @@ mihomoctl start
 - Gradle：`:app:testDebugUnitTest :app:assembleRelease` BUILD SUCCESSFUL；R8 APK 1,519,119 B，较 v1.0.7 1,503,435 B 略增（新编辑页）。
 - 真机直连/代理：
   - 新核心启动日志 `local_uid_exclude=[0,1001]`（旧为 [1001]）。
-  - PROXY=Smart·吹雪云（非 DIRECT）时 `sub update 免流云机场 --mode direct` 和 `--mode auto` 均 ok，操作日志记 `mode=direct`；10:43:52–10:44:16 测试段核心日志中没有该源 `129.151.144.69:35119` 的新 `PROXY[...]` 接管记录（旧 18:34 失败时段有）。最新复测同源 direct 也通过。
-  - 同源 `--mode proxy` 在吹雪云 Smart 下失败：`proxy update through local mixed-port failed (the current PROXY node may be unable to reach the subscription source; switch node/DIRECT or use auto/direct): ... EOF`；切水牛云 Smart 后同命令 ok；再 API 恢复 DIRECT 后 ok。说明 proxy 只是默认跟随当前节点，不是死代码。
-- 真机 Smart 实际成员（重启后 + 临时订阅清理后两次）：上述 33/22/46，`dummy_left=[]`；`/providers/proxies` 查询 raw provider 仍含 7/3/4 条假节点，说明是真被 Smart 排除而非源已消失；节点页当前订阅只显示有效节点（水牛云第三 Tab 截图无假信息行）。节点页已无 Tab 下说明文字。
+  - PROXY=Smart·订阅 B（非 DIRECT）时 `sub update 订阅 A --mode direct` 和 `--mode auto` 均 ok，操作日志记 `mode=direct`；10:43:52–10:44:16 测试段核心日志中没有该源 `129.151.144.69:35119` 的新 `PROXY[...]` 接管记录（旧 18:34 失败时段有）。最新复测同源 direct 也通过。
+  - 同源 `--mode proxy` 在订阅 B Smart 下失败：`proxy update through local mixed-port failed (the current PROXY node may be unable to reach the subscription source; switch node/DIRECT or use auto/direct): ... EOF`；切订阅 C Smart 后同命令 ok；再 API 恢复 DIRECT 后 ok。说明 proxy 只是默认跟随当前节点，不是死代码。
+- 真机 Smart 实际成员（重启后 + 临时订阅清理后两次）：上述 33/22/46，`dummy_left=[]`；`/providers/proxies` 查询 raw provider 仍含 7/3/4 条假节点，说明是真被 Smart 排除而非源已消失；节点页当前订阅只显示有效节点（订阅 C第三 Tab 截图无假信息行）。节点页已无 Tab 下说明文字。
 - 真机 UI（截图在 `build/device-test/v1013-*.png`，含真实订阅 URL 的截图仅本地构建缓存，不提交）：
-  - 第三订阅水牛云页点 DIRECT：Tab 仍高亮水牛云，DIRECT 卡高亮、Smart 卡取消；回节点页无 Smart 说明。
-  - 订阅列表点免流云机场“编辑”进入全屏“编辑订阅”二级页，右上 ✓ 可用、无底部按钮、无弹窗；下拉“更新方式”可选自动/代理/直连并回显；将更新方式改直连保存 → 列表提示“已保存并更新：免流云机场”，操作日志 10:48:43Z `mode=direct ok`，`updated` 变为 18:48；随后 CLI 把更新方式恢复为测试前界面值 auto。
+  - 第三订阅订阅 C页点 DIRECT：Tab 仍高亮订阅 C，DIRECT 卡高亮、Smart 卡取消；回节点页无 Smart 说明。
+  - 订阅列表点订阅 A“编辑”进入全屏“编辑订阅”二级页，右上 ✓ 可用、无底部按钮、无弹窗；下拉“更新方式”可选自动/代理/直连并回显；将更新方式改直连保存 → 列表提示“已保存并更新：订阅 A”，操作日志 10:48:43Z `mode=direct ok`，`updated` 变为 18:48；随后 CLI 把更新方式恢复为测试前界面值 auto。
   - `+` 打开同页“添加订阅”：空名称/URL、默认 24h/自动更新关闭/更新方式自动；填 `__ui_add__` + 本地 adb reverse 测试 URL 后 ✓ 直接添加成功（2 节点、last_update_mode=direct、列表回显），说明新增路径复用同页且 `sub add` 内建首拉。
   - headers：通过 CLI add 临时订阅 `__ui_headers__`（`X-Ui-Check: header-value-713`，0600 输入文件）→ `sub get` 返回私有 headers、`sub list` 不含值；打开其编辑页，多行 headers 区回显 `X-Ui-Check: header-value-713`（截图 `v1013-editor-headers.png`）。两条 `__ui_*` 临时订阅随后已删除，真实订阅不受影响。
   - 旧按钮/弹窗确认：`SubscriptionsScreen.kt` 不再引用 `saveSubscription` 或 `SubscriptionEditorDialog`；主源码搜索 `nodes_smart_tip|nodes_preselect` 无引用；编辑页截图为单一顶栏勾选。
@@ -612,7 +612,7 @@ mihomoctl start
 - `dist/MioBPF-v1.0.14.zip`：29,343,132 B，SHA-256 `e3a1a742871cdd8a19f1aab52b7f10a8439a612507a676ffd5483c489287948a`
 - `dist/MioBPF-Controller-v1.0.9.apk`：1,519,111 B，SHA-256 `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`
 - `build/mihomoctl-arm64` 未变：7,471,264 B，SHA-256 `d720804d9fcfc2cc45bb1f2ad2af4ce9d0e05f539593465a88c9a0d8ff2c57d4`；ZIP 内 CLI/控制器 APK 已核对与上述独立产物一致，module.prop/controller version.txt 为 v1.0.14/1.0.9。
-- 真机手工同步活动模块 `controller/MioBPF-Controller.apk`、`controller/version.txt`、`module.prop`（`mihomoctl` 未变，故核心 PID 14453 保持，未重启）；`adb install -r` 成功。当前三条真实订阅：`免流云机场 auto/6h`、`吹雪云 auto/12h`、`水牛云 auto/24h`，`auto_update=true`、last_status=ok；PROXY 仍为 `Smart · 吹雪云`。
+- 真机手工同步活动模块 `controller/MioBPF-Controller.apk`、`controller/version.txt`、`module.prop`（`mihomoctl` 未变，故核心 PID 14453 保持，未重启）；`adb install -r` 成功。当前三条真实订阅：`订阅 A auto/6h`、`订阅 B auto/12h`、`订阅 C auto/24h`，`auto_update=true`、last_status=ok；PROXY 仍为 `Smart · 订阅 B`。
 
 ### 16.2 实现
 
@@ -630,9 +630,9 @@ mihomoctl start
 - Gradle：`:app:testDebugUnitTest :app:assembleRelease` BUILD SUCCESSFUL（R8 产物大小 1,519,111 B）。Go 代码未改，沿用 15 节全通过结果；本轮无 Go 改动。
 - 真机（vivo V2217A 1080×2400）：
   - 冷启动后订阅页顶栏：右起 `+`，其左为圆形刷新箭头图标；原「更新全部」文字行消失，首张订阅卡上移。
-  - 点免流云机场「编辑」→ 全屏编辑页首屏：从「编辑订阅」标题到自定义请求头单行框底边、底部留白全部可见（截图 `build/device-test/v1014-editor-empty.png`）；无需滚动，无底部按钮。
-  - 在编辑页临时键入 4 行 `X-One:one` / `X-Two:two` / `X-Three:three` / `X-Four:four`（不保存）：输入框按 4 行增高（截图 `v1014-editor-multiline.png`），再按系统 Back 返回丢弃；`sub get 免流云机场` 的 headers 仍为空，name/mode 未变。
-  - 返回订阅页点顶栏刷新图标：截图 `v1014-after-refresh.png` 显示按钮/卡片进入 busy（刷新图标 disabled、卡片按钮变灰）；随后 mihomoctl.log 新增 11:00:22Z 免流云机场、11:00:24Z 吹雪云、11:00:27Z 水牛云三条 `mode=direct result=ok`，`sub list` 三条 last_updated 同步、last_update_mode=direct、last_status=ok。说明图标就是原 update all 功能。
+  - 点订阅 A「编辑」→ 全屏编辑页首屏：从「编辑订阅」标题到自定义请求头单行框底边、底部留白全部可见（截图 `build/device-test/v1014-editor-empty.png`）；无需滚动，无底部按钮。
+  - 在编辑页临时键入 4 行 `X-One:one` / `X-Two:two` / `X-Three:three` / `X-Four:four`（不保存）：输入框按 4 行增高（截图 `v1014-editor-multiline.png`），再按系统 Back 返回丢弃；`sub get 订阅 A` 的 headers 仍为空，name/mode 未变。
+  - 返回订阅页点顶栏刷新图标：截图 `v1014-after-refresh.png` 显示按钮/卡片进入 busy（刷新图标 disabled、卡片按钮变灰）；随后 mihomoctl.log 新增 11:00:22Z 订阅 A、11:00:24Z 订阅 B、11:00:27Z 订阅 C三条 `mode=direct result=ok`，`sub list` 三条 last_updated 同步、last_update_mode=direct、last_status=ok。说明图标就是原 update all 功能。
 - 源码查漏：`SubscriptionsScreen.kt` 不再含 `subs_update_all` 的 TextButton 调用（仅剩新 Icon 的 contentDescription 与字符串资源）；`SubscriptionEditorScreen.kt` 头字段为 `minLines=1,maxLines=6`。
 
 ### 16.4 README 与发布提醒（重要）
@@ -641,3 +641,10 @@ mihomoctl start
 - 已在用户新版 README（HEAD）上**增量合并**，不采用此前基于旧结构的本地草稿：保留“功能特性 / 界面速览 / 快速开始 / 功能说明 / 命令行 / 下载 / 兼容性 / 构建 / 文档 / 致谢”原结构，更新 v1.0.12–v1.0.14 的订阅/节点解耦、三档更新模式、UID0 直连修复、Smart 假信息规则、全屏编辑页、顶栏刷新图标与 v1.0.14/v1.0.9 产物哈希；并修复几个 Markdown 列表缩进与 `VERSION_CODE=20261226` 构建示例。`git diff HEAD -- README.md` 应只显示上述增量改动。
 - **已提交、推送并发布**：`84351e9ca7c4ca5f9c9a4a23c9aa54fe0b8af0b8`（`MioBPF v1.0.14: sync latest module, controller and docs`）和 `bb880a4fccbbe60e32cd50f7c7c64185855c8ad2` 已推送到 `origin/main`；GitHub `ls-remote` 与 raw README 复读确认远端为 v1.0.14/1.0.9、哈希一致。GitHub Release `v1.0.14` 已发布（release id `487770439`，tag target `bb880a4`，创建时间 `2026-12-18T11:07:03Z`），附件 `MioBPF-v1.0.14.zip`（29,343,132 B / digest `sha256:e3a1a742871cdd8a19f1aab52b7f10a8439a612507a676ffd5483c489287948a`）与 `MioBPF-Controller-v1.0.9.apk`（1,519,111 B / digest `sha256:a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`）均 `uploaded`，`releases/latest` = v1.0.14。README 增量基于用户 HEAD `fab4b43`；后续提交不要把 `build/` 缓存、截图或真实订阅 URL/headers 加入。
 - 其余边界同 15.4：未整包闪 ZIP/未重启手机、无自动更新调度器、proxy 出口节点不可达无法消除、UID0 exclude 取舍；临时设备截图 `v1014-*.png` 与 `v1013-*.png` 含真实订阅 URL，只留本地 build 缓存、不提交。
+
+### 16.5 发布后脱敏修订（2026-12-18）
+
+- 用户指出公开 Release/文档不应写具体机场名（等同给机场打广告）。已通过 GitHub API PATCH v1.0.14 Release 正文：所有具体机场名改为“订阅 A/B/C”“三个真实订阅”或“按订阅列表顺序 33 / 22 / 46 个有效节点”；正文复查无三个具体名称、无供应商推广链接。
+- 当前 main 文本中的具体机场名和供应商推广链接一并清理：`docs/**`（含历史验收 JSON/TXT/MD）55 个文件与 `mihomoctl/internal/configx/subgroups_test.go`、`subx/sub_test.go` 测试 fixture 改用“订阅 A/B/C / 供应商 A/B/C”和 `example.invalid`；Go 受影响测试重跑通过；41 个原有合法 JSON 快照仍可解析（4 个历史 JSON 本来即非法，与本次无关）。
+- 代码逻辑、模块/APK 附件、发布附件 SHA-256 均未变化；脱敏只影响文档、测试 fixture 和 Release 文字。提交后应把 `v1.0.14` tag 指向包含该脱敏修订的提交，让 GitHub Release 的源码归档也使用脱敏文档。
+- 说明：不重写既有 Git 提交历史（旧提交/旧 tag 的历史对象中仍可能留有旧文本）；当前 main 与发布 tag 的树已脱敏。GitHub Release 附件 ZIP/APK 内不含这些文档。

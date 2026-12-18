@@ -11,14 +11,14 @@ func TestDefaultExcludeFilterCoversInfoAndSectionPlaceholderNodes(t *testing.T) 
 		t.Fatal(err)
 	}
 	excluded := []string{
-		"[免流云机场] 剩余流量：8702.65 GB",
-		"[免流云机场] 套餐到期：2028-04-19",
-		"[免流云机场] 官网:https://mly1.1230658.xyz/mly",
-		"[免流云机场] tg群：https://t.me/mly_cloud",
-		"[免流云机场] -----VIP CN-国内免流区-----",
-		"[免流云机场] -----VIP国外免流区-----",
-		"[水牛云] ---连不上的时候请更新订阅---",
-		"[水牛云] 官网地址：www.水牛云.org",
+		"[供应商 A] 剩余流量：8702.65 GB",
+		"[供应商 A] 套餐到期：2028-04-19",
+		"[供应商 A] 官网:https://example.invalid",
+		"[供应商 A] tg群：https://t.me/example",
+		"[供应商 A] -----VIP CN-国内免流区-----",
+		"[供应商 A] -----VIP国外免流区-----",
+		"[供应商 C] ---连不上的时候请更新订阅---",
+		"[供应商 C] 官网地址：www.example.invalid",
 	}
 	for _, name := range excluded {
 		if !re.MatchString(name) {
@@ -26,11 +26,11 @@ func TestDefaultExcludeFilterCoversInfoAndSectionPlaceholderNodes(t *testing.T) 
 		}
 	}
 	legitimate := []string{
-		"[吹雪云] 🇯🇵日本•移联01",
-		"[吹雪云] 🇸🇬新加坡•移联02",
-		"[水牛云] [Hy2]香港-01|2.0X",
-		"[水牛云] [vLess]美国-01|1.0X",
-		"[免流云机场] CN-云南 01 | ws 80 | 1x",
+		"[供应商 B] 🇯🇵日本•移联01",
+		"[供应商 B] 🇸🇬新加坡•移联02",
+		"[供应商 C] [Hy2]香港-01|2.0X",
+		"[供应商 C] [vLess]美国-01|1.0X",
+		"[供应商 A] CN-云南 01 | ws 80 | 1x",
 	}
 	for _, name := range legitimate {
 		if re.MatchString(name) {

@@ -14,7 +14,7 @@ proxy-groups:
     # 或 `mihomoctl nodes preselect PROXY <节点名>` 手动指定节点（下次启动生效）。
     default-selected: SMART
     use:
-      - 水牛云
+      - 订阅 C
   - name: SMART
     type: smart
     url: https://www.gstatic.com/generate_204
@@ -33,5 +33,5 @@ proxy-groups:
     # REJECT 为离线引导占位项（避免空 provider 静默直连）；首次 `sub add` 注入订阅时自动移除。
     proxies: []
     use:
-      - 水牛云
-proxy-providers: {免流云机场: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/免流云机场.yaml}, 吹雪云: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/吹雪云.yaml}, 水牛云: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/水牛云.yaml}}
+      - 订阅 C
+proxy-providers: {订阅 A: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/订阅 A.yaml}, 订阅 B: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/订阅 B.yaml}, 订阅 C: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/订阅 C.yaml}}

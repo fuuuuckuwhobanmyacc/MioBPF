@@ -1,7 +1,7 @@
 ﻿== runtime providers
-runtime_provider_免流云机场=yes
-runtime_provider_吹雪云=yes
-runtime_provider_水牛云=yes
+runtime_provider_订阅 A=yes
+runtime_provider_订阅 B=yes
+runtime_provider_订阅 C=yes
 == source use/default
 11:    # use: [<订阅名>]   # 由 `mihomoctl sub add` 自动追加，使订阅节点可直接手动预选
 15:    default-selected: TW-台湾 02
@@ -9,15 +9,15 @@ runtime_provider_水牛云=yes
 33:    # use: [<订阅名>]   # 由 `mihomoctl sub add` 自动追加
 37:    use:
 == source provider paths
-/data/adb/mihomo-ebpf/subscriptions/providers/免流云机场.yaml
-/data/adb/mihomo-ebpf/subscriptions/providers/吹雪云.yaml
-/data/adb/mihomo-ebpf/subscriptions/providers/水牛云.yaml
+/data/adb/mihomo-ebpf/subscriptions/providers/订阅 A.yaml
+/data/adb/mihomo-ebpf/subscriptions/providers/订阅 B.yaml
+/data/adb/mihomo-ebpf/subscriptions/providers/订阅 C.yaml
 == meta enabled
-      "name": "免流云机场",
+      "name": "订阅 A",
       "enabled": true,
-      "name": "吹雪云",
+      "name": "订阅 B",
       "enabled": true,
-      "name": "水牛云",
+      "name": "订阅 C",
       "enabled": true,
 ---
 {
@@ -25,7 +25,7 @@ runtime_provider_水牛云=yes
   "ok": true,
   "subscriptions": [
     {
-      "name": "免流云机场",
+      "name": "订阅 A",
       "source": "https://***",
       "kind": "remote",
       "enabled": true,
@@ -42,7 +42,7 @@ runtime_provider_水牛云=yes
       "node_count": 40
     },
     {
-      "name": "吹雪云",
+      "name": "订阅 B",
       "source": "https://***",
       "kind": "remote",
       "enabled": true,
@@ -59,7 +59,7 @@ runtime_provider_水牛云=yes
       "node_count": 25
     },
     {
-      "name": "水牛云",
+      "name": "订阅 C",
       "source": "https://***",
       "kind": "remote",
       "enabled": true,

@@ -14,7 +14,7 @@
 | 验收项 | 结果 | 说明 |
 |---|---|---|
 | A 版本刷入 | **通过** | 重启后 `module.prop` = v1.0.4，`bin/mihomoctl`/`bin/mihomo` 时间戳更新为 12-18 07:54；新 `rules update` 输出字段（`hot_reloaded`/`restarted`）在真机可用 |
-| B 配置/订阅保留 | **通过** | 覆盖升级前后 5 个 `config/*.yaml` SHA-256 完全一致；订阅 `吹雪云` 仍在、25 节点、sha 未变；PROXY 与 `default-selected` 均为 `🇯🇵日本•移联01`；Play 规则 8 条、DNS 例外 6 个域名，无重复 |
+| B 配置/订阅保留 | **通过** | 覆盖升级前后 5 个 `config/*.yaml` SHA-256 完全一致；订阅 `订阅 B` 仍在、25 节点、sha 未变；PROXY 与 `default-selected` 均为 `🇯🇵日本•移联01`；Play 规则 8 条、DNS 例外 6 个域名，无重复 |
 | C 运行状态 | **通过** | 重启后核心自动拉起（`pid 8135`，07:55:34）；`status` 为 running/reachable；日志 `[EBPF] cgroup active ... local_data_plane=cgroup`；`bypass [cn_ip]`、`hijack` 与基线一致 |
 | D 代理连通 | **通过** | 设备内 `curl https://www.google.com/generate_204` 返回 `204`（在 `cn_domain` 更新与 `cn_ip` 重启之后再次验证仍为 `204`） |
 | E IMS/电话 | **部分通过（间接证据）** | `dumpsys telephony.registry`：Phone1 `IN_SERVICE`、LTE、`VOICE,SMS,VIDEO`；IMS APN `IMS`（46001）`state: CONNECTED`；**当前 dumpsys 输出中未出现交接文档所列的 `mIsImsRegistered` 字段**，无法按该字段直接复核 |
@@ -49,7 +49,7 @@ d31dbaeafeae4ec24603eec9d24f7441e6692eff6c2c812a9dbb02b923422c4c  proxy-groups.y
 c770598ec56dfe789acb89a152576215ad1c652db146ed135cc962e3c73f3db5  rules.yaml
 ```
 
-- 订阅：`吹雪云`、25 节点、`sha256=df5158cc145365e6a33b620b303db4f509da5861473fa1fade660dff846842b7`，与基线一致（`last_status=error`，源仍为本地临时地址，属交接文档已知情况）。
+- 订阅：`订阅 B`、25 节点、`sha256=df5158cc145365e6a33b620b303db4f509da5861473fa1fade660dff846842b7`，与基线一致（`last_status=error`，源仍为本地临时地址，属交接文档已知情况）。
 - 节点：API `/proxies/PROXY` → `"now":"🇯🇵日本•移联01"`；`nodes list` 的 `default_selected` 相同。
 - 数据面：`status` 中 `local_data_plane=cgroup`，日志 07:55:35 `cgroup active: mode=local, ... local_uid_exclude=[1001]`。
 - DNS（日本节点下，经本地 API）：`services.googleapis.cn` → `142.251.23.110`；`play-fe.googleapis.com` → `142.251.15x.7`；`xn--ngstr-lra8j.com` A 无应答、Authority 为 Google NS（`ns1.google.com`），与交接文档一致。
@@ -185,7 +185,7 @@ cd /data/adb && tar xzf /data/local/tmp/v104-backup/data-20261218-075427.tar.gz
 | 不设环境变量直接 `rules update cn_ip` | **通过**：`ok:true`、`restarted:true`，pid 7990→11003；重启后 status running/reachable、`local_data_plane=cgroup`、日志 `cgroup active`（08:05:37） | `61-fix-cn_ip-update.json`、`62-fix-after-updates-status.json` |
 | HTTPS 订阅拉取（隔离数据目录，不触碰生产） | **通过**：`sub add https-subtest`（`https://httpbin.org/base64/...` 返回的最小 Clash YAML）→ `ok:true`、`last_status:ok`、`node_count:1`；随后 `sub update https-subtest` → `ok:true`、`node_count:1` | `63-fix-https-sub-add.json`、`64-fix-https-sub-update.json` |
 | 迁移缩进（隔离旧配置 + 新二进制） | **通过**：补写 8 条规则 + 6 个 DNS 例外；diff 仅新增条目，缩进保持 2 空格；二次 init 幂等（`play_migration:{}`，rules/dns sha256 前后均为 `a6e9c6b8…` / `3622f55f…`） | `65-fix-migtest-init1.json`、`66-fix-migtest-diff.txt`、`69-fix-migtest2-init2.json`、`fix-mig-out-*.yaml` |
-| 生产配置未受影响 | **通过**：5 个配置 SHA-256 与基线一致；订阅仍为 `吹雪云`/25 节点；核心 pid 11003 运行中 | `68-fix-final-state.txt` |
+| 生产配置未受影响 | **通过**：5 个配置 SHA-256 与基线一致；订阅仍为 `订阅 B`/25 节点；核心 pid 11003 运行中 | `68-fix-final-state.txt` |
 | 连通性 | **通过（IPv4）**：`curl -4 https://www.google.com/generate_204` → 204；`https://raw.githubusercontent.com/...` → 200 | 见本节备注 |
 
 备注/残留观察：

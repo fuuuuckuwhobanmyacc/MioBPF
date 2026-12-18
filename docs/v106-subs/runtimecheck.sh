@@ -1,7 +1,7 @@
 #!/system/bin/sh
 DATA=/data/adb/mihomo-ebpf
 echo '== runtime providers'
-for n in 免流云机场 吹雪云 水牛云; do
+for n in 订阅 A 订阅 B 订阅 C; do
   if grep -q "subscriptions/providers/$n.yaml" "$DATA/runtime/config.yaml"; then
     echo "runtime_provider_$n=yes"
   else

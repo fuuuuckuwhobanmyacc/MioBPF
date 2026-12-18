@@ -52,7 +52,7 @@ func TestValidateSubscription(t *testing.T) {
 }
 
 func TestValidateNameAndReserved(t *testing.T) {
-	for _, ok := range []string{"demo", "sub-1", "A_b.c", "x", "吹雪云", "香港 01", "机场 (2)"} {
+	for _, ok := range []string{"demo", "sub-1", "A_b.c", "x", "订阅 B", "香港 01", "机场 (2)"} {
 		if err := validateName(ok); err != nil {
 			t.Errorf("%q rejected: %v", ok, err)
 		}

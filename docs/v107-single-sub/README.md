@@ -37,16 +37,16 @@
 
 ### App 订阅页与切换
 
-基线：3 个订阅，仅水牛云启用，`PROXY.default-selected=SMART`，核心运行。
+基线：3 个订阅，仅订阅 C启用，`PROXY.default-selected=SMART`，核心运行。
 
 - 订阅页每个未启用订阅只显示“启用”，已启用订阅显示“使用中”且禁用按钮，没有“停用”按钮：`screen-subs.png`。
-- 点“免流云机场”的“启用”后：
-  - `sub list` 只有免流云机场 enabled=true，吹雪云、水牛云变为 false；
+- 点“订阅 A”的“启用”后：
+  - `sub list` 只有订阅 A enabled=true，订阅 B、订阅 C变为 false；
   - 核心重启（pid 10229 → 14124）；
-  - App 显示“已切换到订阅 免流云机场”，其余订阅显示“启用”；
-  - 节点页显示 `PROXY (40)`、`SMART (40)`，只包含免流云机场节点；
+  - App 显示“已切换到订阅 订阅 A”，其余订阅显示“启用”；
+  - 节点页显示 `PROXY (40)`、`SMART (40)`，只包含订阅 A节点；
   - 证据：`screen-subs-after-click.png`、`03-switch-to-A-state.txt`、`screen-nodes-after-switch.png`。
-- 点“水牛云”的“启用”后，`sub list` 仅水牛云 enabled=true，核心再次重启；节点页显示 `PROXY (51)`、`SMART (51)`，只包含水牛云节点。最终重新检查时设备已回到“水牛云唯一启用、SMART、核心运行”（最终截图见 `screen-final.png`、`screen-final-nodes.png`）。
+- 点“订阅 C”的“启用”后，`sub list` 仅订阅 C enabled=true，核心再次重启；节点页显示 `PROXY (51)`、`SMART (51)`，只包含订阅 C节点。最终重新检查时设备已回到“订阅 C唯一启用、SMART、核心运行”（最终截图见 `screen-final.png`、`screen-final-nodes.png`）。
 - `sub disable` 在 CLI 中已不存在，返回 `unknown sub subcommand "disable"`（`06-final-state.txt`）。
 
 ### 新增 / 删除默认规则（隔离数据根）
@@ -69,7 +69,7 @@
 ## 最终设备状态
 
 - 模块 `v1.0.7`，控制器 `v1.0.4`。
-- 3 个订阅：免流云机场、吹雪云、水牛云；仅水牛云启用。
+- 3 个订阅：订阅 A、订阅 B、订阅 C；仅订阅 C启用。
 - `PROXY.default-selected=SMART`，核心运行中。
 - 源 `proxy-groups.yaml`、`subscriptions/meta.json`、`autostart.conf` 的 SHA-256 与验证前完全一致：
   - `65ad979a56165ce4b6bfe42806362bdfaf0d115e7c388046dde9060818e0f441`
@@ -85,8 +85,8 @@
 01-baseline-hashes.txt              验证前哈希
 01-baseline-groups.yaml             验证前 proxy-groups 片段
 02-after-install-boot.txt           刷入 v1.0.7 + 控制器 v1.0.4 后状态
-03-switch-to-A-state.txt            切换到免流云机场后的后端状态
-04-switch-back-state.txt            切回水牛云后的后端状态
+03-switch-to-A-state.txt            切换到订阅 A后的后端状态
+04-switch-back-state.txt            切回订阅 C后的后端状态
 05-isolated-test.txt                隔离数据根的新增/删除/切换测试
 06-final-state.txt                  最终设备状态（含 disable 已移除验证）
 07-final-hashes.txt                 最终哈希
@@ -95,18 +95,18 @@
 10-controller-test.txt              控制器测试
 11-artifacts-sha256.txt             产物哈希
 screen-subs.png                     基线订阅页（无停用）
-screen-subs-after-click.png         点击启用免流云机场后的订阅页
-screen-nodes-after-switch.png       切换后节点页（只显示免流云机场 40 个节点）
-screen-subs-back.png                切回水牛云后的订阅页
-screen-final.png                    最终订阅页（水牛云使用中，无停用）
-screen-final-nodes.png              最终节点页（只显示水牛云 51 个节点）
-screen-now.png                      验证中设备手动切到免流云机场/固定 TW-台湾 02 时的页面
+screen-subs-after-click.png         点击启用订阅 A后的订阅页
+screen-nodes-after-switch.png       切换后节点页（只显示订阅 A 40 个节点）
+screen-subs-back.png                切回订阅 C后的订阅页
+screen-final.png                    最终订阅页（订阅 C使用中，无停用）
+screen-final-nodes.png              最终节点页（只显示订阅 C 51 个节点）
+screen-now.png                      验证中设备手动切到订阅 A/固定 TW-台湾 02 时的页面
 screen-nodes-back.png               上述手动切换期间的节点页
 ```
 
 ## 说明
 
-- 验证过程中设备上出现过手动切换（免流云机场、`TW-台湾 02`）；最终检查时已回到验证前的“水牛云唯一启用 + SMART”状态，源配置与 meta 哈希一致。
+- 验证过程中设备上出现过手动切换（订阅 A、`TW-台湾 02`）；最终检查时已回到验证前的“订阅 C唯一启用 + SMART”状态，源配置与 meta 哈希一致。
 - 新增/删除的默认规则通过隔离数据根验证；App 的新增对话框本身未单独做 UI 点击测试，但 App 与验证使用同一个 `mihomoctl sub add/remove` 实现。
 - 当前设备在新版本安装前只有 1 个启用订阅；若历史数据已存在多个启用订阅，新代码不再产生多启用，但未自动猜测保留哪一个。
 - 旧版 `sub enable/disable` 多选能力已按本次要求移除；新的启用入口为 `sub use` / `sub enable`（两者都是单选切换）。

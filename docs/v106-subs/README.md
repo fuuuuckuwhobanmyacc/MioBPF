@@ -27,15 +27,15 @@
 
 ## 真机验收结果
 
-> 验证前设备实际状态：3 个订阅（免流云机场 40 节点、吹雪云 25 节点、水牛云 51 节点）全部启用，`PROXY.default-selected = TW-台湾 02`，核心运行中，开机自启动为关闭。验证前已备份整个数据目录；验证后已恢复上述源配置与 `meta.json`，核心重新运行。
+> 验证前设备实际状态：3 个订阅（订阅 A 40 节点、订阅 B 25 节点、订阅 C 51 节点）全部启用，`PROXY.default-selected = TW-台湾 02`，核心运行中，开机自启动为关闭。验证前已备份整个数据目录；验证后已恢复上述源配置与 `meta.json`，核心重新运行。
 
 | 验收点 | 结果 | 证据 |
 |---|---|---|
-| 停服时执行 `sub use` 不启动核心 | 通过：先 `stop` 确认 `running=false/pid=0`，执行 `sub use 免流云机场` 返回 `restarted:false`；等待 5 秒后仍为 `pid=0/running=false`；runtime 已只剩免流云机场 | `23-stop-before-use.json`、`24-stopped-use-A.json`、`25-stopped-after-state.txt` |
-| 单选：`sub use 免流云机场` | 通过（核心运行时）：meta 仅该订阅 enabled=true；源 `use` 仅该订阅；runtime 只注册该 provider；核心重启日志只初始化免流云机场 provider | `10-initial-use-A.json`、`10b-initial-use-A-start.log`、`27-current-groups-A-only.yaml` |
-| 多选：`sub enable 吹雪云` | 通过：A+B 同时启用；runtime provider A+B；nodes-index 116 个节点中 65 个 enabled（A40+B25），PROXY/SMART 成员均只含 A+B；核心重启 | `12-enable-B.json`、`13-enable-B-state.txt`、`14-enable-B-groups.json`、`15-enable-B-nodes.json` |
-| 预选节点回退：`sub use 吹雪云` | 通过：原默认节点 `TW-台湾 02` 属免流云机场，切到仅吹雪云后自动回退为 SMART；命令返回告警 `group PROXY: default-selected "TW-台湾 02" no longer exists; fell back to "SMART"`，`mihomo -t` 校验通过；运行态 PROXY/SMART 只含吹雪云 25 节点；核心重启 | `16-use-B-fallback.json`、`17-use-B-state.txt`、`18-use-B-nodes.json`、`19-use-B-groups.json` |
-| 最后一个启用订阅保护 | 通过：仅吹雪云启用时执行 `sub disable 吹雪云` 返回 `last_enabled` / `至少保留 1 个启用订阅`；meta、proxy-groups、runtime 哈希与核心 pid 均未变化 | `20-last-enabled-pre-hashes.txt`、`21-last-enabled-error.json`、`22-last-enabled-after.txt` |
+| 停服时执行 `sub use` 不启动核心 | 通过：先 `stop` 确认 `running=false/pid=0`，执行 `sub use 订阅 A` 返回 `restarted:false`；等待 5 秒后仍为 `pid=0/running=false`；runtime 已只剩订阅 A | `23-stop-before-use.json`、`24-stopped-use-A.json`、`25-stopped-after-state.txt` |
+| 单选：`sub use 订阅 A` | 通过（核心运行时）：meta 仅该订阅 enabled=true；源 `use` 仅该订阅；runtime 只注册该 provider；核心重启日志只初始化订阅 A provider | `10-initial-use-A.json`、`10b-initial-use-A-start.log`、`27-current-groups-A-only.yaml` |
+| 多选：`sub enable 订阅 B` | 通过：A+B 同时启用；runtime provider A+B；nodes-index 116 个节点中 65 个 enabled（A40+B25），PROXY/SMART 成员均只含 A+B；核心重启 | `12-enable-B.json`、`13-enable-B-state.txt`、`14-enable-B-groups.json`、`15-enable-B-nodes.json` |
+| 预选节点回退：`sub use 订阅 B` | 通过：原默认节点 `TW-台湾 02` 属订阅 A，切到仅订阅 B后自动回退为 SMART；命令返回告警 `group PROXY: default-selected "TW-台湾 02" no longer exists; fell back to "SMART"`，`mihomo -t` 校验通过；运行态 PROXY/SMART 只含订阅 B 25 节点；核心重启 | `16-use-B-fallback.json`、`17-use-B-state.txt`、`18-use-B-nodes.json`、`19-use-B-groups.json` |
+| 最后一个启用订阅保护 | 通过：仅订阅 B启用时执行 `sub disable 订阅 B` 返回 `last_enabled` / `至少保留 1 个启用订阅`；meta、proxy-groups、runtime 哈希与核心 pid 均未变化 | `20-last-enabled-pre-hashes.txt`、`21-last-enabled-error.json`、`22-last-enabled-after.txt` |
 | 节点索引包含停用订阅 | 通过：116 个节点全部在索引中；停用 2 个订阅时 `enabled` 分别为 true/false（40/76），停用订阅节点的 `provider` 保留；PROXY/SMART 成员只含启用订阅节点 | `18-use-B-nodes.json`、`26-stopped-nodes.json` |
 | 源 `proxy-groups.yaml` 格式 | 通过：只改动 `default-selected` 和 `use` 列表；`proxy-providers` 保留全部订阅定义；注释、缩进（2 空格）、其他字段保持不变，diff 仅涉及这些行 | `27-current-groups-A-only.yaml`、`28-pretest-groups.yaml`、`29-groups-diff.txt` |
 | `include-all` 清理 | 当前设备与模块默认配置均无 `include-all` / `include-all-providers`；新流程会删除这两个字段，主机单测覆盖 | `mihomoctl/internal/subx/sub_test.go`、`40-go-test.txt` |
@@ -50,7 +50,7 @@
 ### 恢复后的最终状态
 
 - 模块 `v1.0.6`，控制器 `v1.0.3`（未重装）。
-- 3 个订阅全部启用（免流云机场 40 / 吹雪云 25 / 水牛云 51）。
+- 3 个订阅全部启用（订阅 A 40 / 订阅 B 25 / 订阅 C 51）。
 - `proxy-groups.yaml`、`meta.json` 已恢复为验证前内容，SHA-256 分别为 `2e03c111…`、`3f04704d…`。
 - `PROXY.default-selected` 恢复为 `TW-台湾 02`。
 - 核心运行中（`pid 19149`，running/reachable）；`cgroup active` 日志正常。

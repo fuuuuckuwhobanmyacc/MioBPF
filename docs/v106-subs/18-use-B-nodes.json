@@ -77,697 +77,697 @@
     "-----VIP CN-国内免流区-----": {
       "name": "-----VIP CN-国内免流区-----",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "-----VIP国外免流区-----": {
       "name": "-----VIP国外免流区-----",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "---连不上的时候请更新订阅---": {
       "name": "---连不上的时候请更新订阅---",
       "type": "ss",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "CN-云南 01 | ws 80 | 1x": {
       "name": "CN-云南 01 | ws 80 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "CN-云南 02 | ws 443 | 1x": {
       "name": "CN-云南 02 | ws 443 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "CN-云南 03 | ws 13554 | 1x": {
       "name": "CN-云南 03 | ws 13554 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "CN-云南 04 | ws 10086 | 1x": {
       "name": "CN-云南 04 | ws 10086 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "CN-云南 05 | ws 28416 | 1x": {
       "name": "CN-云南 05 | ws 28416 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "CN-内蒙 01 | ws 80 | 1x": {
       "name": "CN-内蒙 01 | ws 80 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "CN-内蒙 02| ws 443 | 1x": {
       "name": "CN-内蒙 02| ws 443 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "CN-内蒙 03| ws 19331 | 1x": {
       "name": "CN-内蒙 03| ws 19331 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "CN-湖北BGP 01 | ws 19521 | 1x": {
       "name": "CN-湖北BGP 01 | ws 19521 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "CN-湖北BGP 02 | ws 28888 | 1x": {
       "name": "CN-湖北BGP 02 | ws 28888 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "CN-湖北BGP 03 | ws 46666 | 1x": {
       "name": "CN-湖北BGP 03 | ws 46666 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "CN-湖北BGP 04 | ws 52011 | 1x": {
       "name": "CN-湖北BGP 04 | ws 52011 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "CN-湖北BGP 05 | ws 39527 | 1x": {
       "name": "CN-湖北BGP 05 | ws 39527 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "HK-香港 01": {
       "name": "HK-香港 01",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "HK-香港 02": {
       "name": "HK-香港 02",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "HK-香港 03": {
       "name": "HK-香港 03",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "JP-日本 01": {
       "name": "JP-日本 01",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "JP-日本 02": {
       "name": "JP-日本 02",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "JP-日本 03": {
       "name": "JP-日本 03",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "KR-韩国 01": {
       "name": "KR-韩国 01",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "KR-韩国 02": {
       "name": "KR-韩国 02",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "KR-韩国 03": {
       "name": "KR-韩国 03",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "SG - 新加坡 01": {
       "name": "SG - 新加坡 01",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "SG - 新加坡 02": {
       "name": "SG - 新加坡 02",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "SG - 新加坡 03": {
       "name": "SG - 新加坡 03",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "TW-台湾 01": {
       "name": "TW-台湾 01",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "TW-台湾 02": {
       "name": "TW-台湾 02",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "TW-台湾 03": {
       "name": "TW-台湾 03",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "US-美国 01": {
       "name": "US-美国 01",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "US-美国 02": {
       "name": "US-美国 02",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "US-美国 03": {
       "name": "US-美国 03",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "US-美国 04": {
       "name": "US-美国 04",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "US-美国 05": {
       "name": "US-美国 05",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "[Hy2]加拿大-02|1.0X": {
       "name": "[Hy2]加拿大-02|1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]台湾-01|2.0X": {
       "name": "[Hy2]台湾-01|2.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]巴西-03|1.0X": {
       "name": "[Hy2]巴西-03|1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]德国-01|1.0X": {
       "name": "[Hy2]德国-01|1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]新加坡-02|1.0X": {
       "name": "[Hy2]新加坡-02|1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]新加坡-03|1.0X": {
       "name": "[Hy2]新加坡-03|1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]日本-01|1.0X": {
       "name": "[Hy2]日本-01|1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]日本-02|1.0X": {
       "name": "[Hy2]日本-02|1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]美国-01|ipv6-1.0X": {
       "name": "[Hy2]美国-01|ipv6-1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]美国-02|IPV6-1.0X": {
       "name": "[Hy2]美国-02|IPV6-1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]美国-03|IPV6-1.0X": {
       "name": "[Hy2]美国-03|IPV6-1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]美国-06|1.0X": {
       "name": "[Hy2]美国-06|1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]美国-07|1.0X": {
       "name": "[Hy2]美国-07|1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]美国-08|1.0X": {
       "name": "[Hy2]美国-08|1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]美国-09|1.0X": {
       "name": "[Hy2]美国-09|1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]美国-11|IPV4": {
       "name": "[Hy2]美国-11|IPV4",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]美国-11|IPV6": {
       "name": "[Hy2]美国-11|IPV6",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]英国-01|IPV4": {
       "name": "[Hy2]英国-01|IPV4",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]英国-01|IPV6": {
       "name": "[Hy2]英国-01|IPV6",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]迪拜-01|1.0X": {
       "name": "[Hy2]迪拜-01|1.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]香港-01|2.0X": {
       "name": "[Hy2]香港-01|2.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]香港-02|2.0X": {
       "name": "[Hy2]香港-02|2.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]香港-03|IPV6": {
       "name": "[Hy2]香港-03|IPV6",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[Hy2]香港-05|2.0X": {
       "name": "[Hy2]香港-05|2.0X",
       "type": "hysteria2",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]台湾-1|2.0X": {
       "name": "[vLess]台湾-1|2.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]巴西-01|1.0X": {
       "name": "[vLess]巴西-01|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]德国-1|1.0X": {
       "name": "[vLess]德国-1|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]新加坡-2|2.0X": {
       "name": "[vLess]新加坡-2|2.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]日本-1|2.0X": {
       "name": "[vLess]日本-1|2.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]日本-2|2.0X": {
       "name": "[vLess]日本-2|2.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]美国-01|1.0X": {
       "name": "[vLess]美国-01|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]美国-02|1.0X": {
       "name": "[vLess]美国-02|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]美国-03|1.0X": {
       "name": "[vLess]美国-03|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]美国-04|1.0X": {
       "name": "[vLess]美国-04|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]美国-05|1.0X": {
       "name": "[vLess]美国-05|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]美国-06|1.0X": {
       "name": "[vLess]美国-06|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]美国-07|1.0X": {
       "name": "[vLess]美国-07|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]美国-08|1.0X": {
       "name": "[vLess]美国-08|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]美国-09|1.0X": {
       "name": "[vLess]美国-09|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]英国-01x|1.0X": {
       "name": "[vLess]英国-01x|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]英国-02|1.0X": {
       "name": "[vLess]英国-02|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]荷兰-01|1.0X": {
       "name": "[vLess]荷兰-01|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vLess]越南-02X|1.0X": {
       "name": "[vLess]越南-02X|1.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vless]香港-01|2.0X": {
       "name": "[vless]香港-01|2.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vless]香港-02|2.0X": {
       "name": "[vless]香港-02|2.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vless]香港-03|2.0X": {
       "name": "[vless]香港-03|2.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "[vless]香港-04|2.0X": {
       "name": "[vless]香港-04|2.0X",
       "type": "vless",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
-    "tg群：https://t.me/mly_cloud": {
-      "name": "tg群：https://t.me/mly_cloud",
+    "tg群：https://example.invalid/tg": {
+      "name": "tg群：https://example.invalid/tg",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "剩余流量：4600.04 GB": {
       "name": "剩余流量：4600.04 GB",
       "type": "vmess",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "剩余流量：486.68 GB": {
       "name": "剩余流量：486.68 GB",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "剩余流量：8703.34 GB": {
       "name": "剩余流量：8703.34 GB",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "套餐到期：2027-01-14": {
       "name": "套餐到期：2027-01-14",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "套餐到期：2028-04-19": {
       "name": "套餐到期：2028-04-19",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "套餐到期：长期有效": {
       "name": "套餐到期：长期有效",
       "type": "vmess",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
-    "官网:https://mly1.1230658.xyz/mly": {
-      "name": "官网:https://mly1.1230658.xyz/mly",
+    "官网:https://example.invalid": {
+      "name": "官网:https://example.invalid",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
-    "官网地址：www.水牛云.org": {
-      "name": "官网地址：www.水牛云.org",
+    "官网地址：www.example.invalid": {
+      "name": "官网地址：www.example.invalid",
       "type": "vmess",
-      "provider": "水牛云",
+      "provider": "订阅 C",
       "enabled": false
     },
     "无网更新订阅 | 禁止回国": {
       "name": "无网更新订阅 | 禁止回国",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": false
     },
     "距离下次重置剩余：27 天": {
       "name": "距离下次重置剩余：27 天",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇨🇳台湾•电信01": {
       "name": "🇨🇳台湾•电信01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇨🇳台湾•移联01": {
       "name": "🇨🇳台湾•移联01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇩🇪德国•电信01": {
       "name": "🇩🇪德国•电信01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇩🇪德国•移联01": {
       "name": "🇩🇪德国•移联01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇬🇧英国•电信01": {
       "name": "🇬🇧英国•电信01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇬🇧英国•移联01": {
       "name": "🇬🇧英国•移联01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇭🇰香港•电信01": {
       "name": "🇭🇰香港•电信01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇭🇰香港•电信02": {
       "name": "🇭🇰香港•电信02",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇭🇰香港•移联01": {
       "name": "🇭🇰香港•移联01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇭🇰香港•移联02": {
       "name": "🇭🇰香港•移联02",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇯🇵日本•电信01": {
       "name": "🇯🇵日本•电信01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇯🇵日本•电信02": {
       "name": "🇯🇵日本•电信02",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇯🇵日本•移联01": {
       "name": "🇯🇵日本•移联01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇯🇵日本•移联02": {
       "name": "🇯🇵日本•移联02",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇰🇷韩国•电信01": {
       "name": "🇰🇷韩国•电信01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇰🇷韩国•移联01": {
       "name": "🇰🇷韩国•移联01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇸🇬新加坡•电信01": {
       "name": "🇸🇬新加坡•电信01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇸🇬新加坡•电信02": {
       "name": "🇸🇬新加坡•电信02",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇸🇬新加坡•移联01": {
       "name": "🇸🇬新加坡•移联01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇸🇬新加坡•移联02": {
       "name": "🇸🇬新加坡•移联02",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇺🇸美国•电信01": {
       "name": "🇺🇸美国•电信01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     },
     "🇺🇸美国•移联01": {
       "name": "🇺🇸美国•移联01",
       "type": "vless",
-      "provider": "吹雪云",
+      "provider": "订阅 B",
       "enabled": true
     }
   },

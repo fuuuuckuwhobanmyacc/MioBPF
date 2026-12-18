@@ -47,7 +47,7 @@
 | 关闭后重启 | 通过：`service.log` 记录 `autostart disabled by config/autostart.conf; leaving core stopped`；无核心进程/pid；`status` running=false、pid=0；autostart 仍为 false | `02-autostart-off-before-reboot.txt`、`03-after-reboot-off.txt` |
 | 关闭状态下手动启动 | 通过：`mihomoctl start` 成功（pid 11821），status running/reachable，cgroup active；随后可手动 stop | `04-manual-start.json`、`05-manual-start-status.json` |
 | 重新开启后重启 | 通过：`autostart on` 写入，重启后核心自动启动（pid 7837），status running/reachable，autostart=true | `06-autostart-on.json`、`07-final-after-on-boot.txt` |
-| 配置/订阅保留 | 通过：base/dns/inbound/proxy-groups/rules 五个 YAML SHA-256 与升级前一致；安装前存在的 3 个订阅（免流云机场 40、吹雪云 25、水牛云 51）均保持启用 | `00-baseline.txt`、`07-final-after-on-boot.txt`、`08-final-state.txt` |
+| 配置/订阅保留 | 通过：base/dns/inbound/proxy-groups/rules 五个 YAML SHA-256 与升级前一致；安装前存在的 3 个订阅（订阅 A 40、订阅 B 25、订阅 C 51）均保持启用 | `00-baseline.txt`、`07-final-after-on-boot.txt`、`08-final-state.txt` |
 | 版本 | 模块 v1.0.5（versionCode 20261218）；控制器 v1.0.3（versionCode 4） | `08-final-state.txt`、`09-app-version.txt` |
 
 最终设备状态（2026-12-18 08:36）：模块 v1.0.5、控制器 v1.0.3、`autostart on`、核心 pid 7837 运行中、数据面 cgroup。

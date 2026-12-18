@@ -336,14 +336,14 @@ v1.0.12 起 `tests/integration.sh` 已按订阅/节点解耦语义改写，v1.0.
 
 - **直连更新的真实绕过**：固定 eBPF 分叉只支持「self socket cookie / UID include-exclude / bypass port」，没有 SO_MARK。`mihomoctl` 是 UID 0，旧 runtime 的 `local_uid_exclude=[1001]` 会把 `tr.Proxy=nil` 的请求仍按 `Match → PROXY` 接管。修复为 `apppolicy.Apply` 始终把 UID 0 加入 `exclude-uid`（保留已有 UID），`cmd init` 对已有 runtime 无条件重建一次让升级即生效；移除无效的 `MIHOMO_DIRECT_SO_MARK`/`DirectMark`。真机日志确认启动为 `local_uid_exclude=[0,1001]`；PROXY 选中 Smart 组时 `--mode direct`/`auto` 成功，成功时段核心日志中无该订阅源的 `PROXY[...]` 记录。
 - **proxy 语义不变**：`proxy` 仍只经本机 mixed-port 并跟随当前 PROXY 节点；节点访问订阅源失败时返回明确提示（切换节点/DIRECT 或改用 auto/direct），不静默回退直连。真机实测同一订阅通过某订阅 Smart 组失败（EOF/TLS 超时）、切另一个订阅 Smart 组成功；这是节点可达性而非 mixed-port 路径失效。
-- **Smart 默认假信息规则**：原规则漏掉了 `tg群`、`-----VIP CN-国内免流区-----` / `-----VIP国外免流区-----` 等占位标题；`DefaultExcludeFilter` 追加 `群|tg群|t.me/|电报|国内免流区|国外免流区|VIP群|[-—━─═]{3,}`。真机重启后实际 Smart 成员：免流云机场 raw 40→33（排除 7）、吹雪云 25→22（排除 3）、水牛云 50→46（排除 4），全部无假信息/占位节点。
+- **Smart 默认假信息规则**：原规则漏掉了 `tg群`、`-----VIP CN-国内免流区-----` / `-----VIP国外免流区-----` 等占位标题；`DefaultExcludeFilter` 追加 `群|tg群|t.me/|电报|国内免流区|国外免流区|VIP群|[-—━─═]{3,}`。真机重启后实际 Smart 成员：订阅 A raw 40→33（排除 7）、订阅 B 25→22（排除 3）、订阅 C 50→46（排除 4），全部无假信息/占位节点。
 - **UI**：节点页 `displaySub` 不再由 `activeSub ?: first` 推导，新增 `rememberSaveable viewedSub` 独立保存浏览 Tab；选 DIRECT 不再跳回第一个订阅，activeSub 变 null 不清空 viewedSub。切换订阅 Tab 仍会 `selectProxy(Smart · sub)`。Tab 下 Smart 提示文字和 `nodes_smart_tip`/`nodes_preselect` 字符串已移除。
 - **订阅编辑页**：旧的 `SubscriptionEditorDialog` 弹窗删除；`Route.SubscriptionEdit(name)` 推全屏 `SubscriptionEditorScreen`。顶栏左侧返回、右侧唯一 ✓（无底部按钮），分段「基本信息 / 筛选与连接 / 高级请求设置」、更新间隔/更新方式下拉，自定义 headers 多行。`AppViewModel.saveAndUpdateSubscription` 唯一流程：新增 `sub add`（首拉内建）+ 编辑 `sub edit` 成功后总是 `sub update`；保存成功更新失败时留在页面并同步改名后的名称。`sub get` 增私有 `headers`（编辑回填）而 `sub list`/add/edit 仍脱敏；`SubInfo.headers` 解析。
 
 ### 8.8 v1.0.14（2026-12-18）
 
 - `SubscriptionEditorScreen.kt`：自定义请求头 `minLines` 3→1、`maxLines` 8→6，标签缩短为「自定义请求头（每行 Name: Value）」；`LazyColumn` 纵向 spacing 10→6dp、三个区块标题上边距 6/8→2dp、底部 contentPadding 24→8dp。真机 1080×2400 首屏能看到请求头框完整底边与底部留白，无需滚动；临时输入 4 行时框按内容增高，返回不保存，已存 headers 仍为空。
-- `SubscriptionsScreen.kt`：删除单独的「更新全部」文字行，在顶栏 `+` 左侧加 `Icons.Rounded.Refresh` `IconButton`（contentDescription 更新全部，非空且 !busy 可点、空列表不显示）；逻辑仍 `viewModel.updateSubscription("all")`。真机点击后三条订阅更新成功（免流云机场 11:00:22Z、吹雪云 11:00:24Z、水牛云 11:00:27Z，mode=direct）。
+- `SubscriptionsScreen.kt`：删除单独的「更新全部」文字行，在顶栏 `+` 左侧加 `Icons.Rounded.Refresh` `IconButton`（contentDescription 更新全部，非空且 !busy 可点、空列表不显示）；逻辑仍 `viewModel.updateSubscription("all")`。真机点击后三条订阅更新成功（订阅 A 11:00:22Z、订阅 B 11:00:24Z、订阅 C 11:00:27Z，mode=direct）。
 - 版本：模块 v1.0.14 / versionCode 20261226；控制器 v1.0.9 / versionCode 10。设备手工同步模块内 APK/version.txt/module.prop 并 `adb install -r`；未闪整包、未重启核心。
 - **README 基线**：用户新版“产品功能介绍”对应本地 HEAD `fab4b43` 与远端 `main` 的 README（blob `90f94f0`，SHA-256 `da16c376...67828`）；版本号当时还写 v1.0.11，所以曾被误判为旧稿。v1.0.14 的 README 已在该结构上增量合并，并更新到 v1.0.14/v1.0.9 的说明与哈希；不再使用旧版本地草稿覆盖。
 

@@ -3,8 +3,8 @@
   "ok": true,
   "subscriptions": [
     {
-      "name": "吹雪云",
-      "profile_title": "吹雪云",
+      "name": "订阅 B",
+      "profile_title": "订阅 B",
       "source": "http://***",
       "kind": "remote",
       "enabled": true,

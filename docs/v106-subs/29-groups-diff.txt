@@ -7,16 +7,16 @@
 -    default-selected: TW-台湾 02
 +    default-selected: SMART
      use:
-       - 免流云机场
--      - 吹雪云
--      - 水牛云
+       - 订阅 A
+-      - 订阅 B
+-      - 订阅 C
    - name: SMART
      type: smart
      url: https://www.gstatic.com/generate_204
 @@ -36,6 +34,4 @@
      proxies: []
      use:
-       - 免流云机场
--      - 吹雪云
--      - 水牛云
- proxy-providers: {免流云机场: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/免流云机场.yaml}, 吹雪云: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/吹雪云.yaml}, 水牛云: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/水牛云.yaml}}
+       - 订阅 A
+-      - 订阅 B
+-      - 订阅 C
+ proxy-providers: {订阅 A: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/订阅 A.yaml}, 订阅 B: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/订阅 B.yaml}, 订阅 C: {type: file, path: /data/adb/mihomo-ebpf/subscriptions/providers/订阅 C.yaml}}

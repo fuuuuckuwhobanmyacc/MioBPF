@@ -3,7 +3,7 @@
   "ok": true,
   "subscriptions": [
     {
-      "name": "免流云机场",
+      "name": "订阅 A",
       "source": "https://***",
       "kind": "remote",
       "enabled": true,
@@ -20,7 +20,7 @@
       "node_count": 40
     },
     {
-      "name": "吹雪云",
+      "name": "订阅 B",
       "source": "https://***",
       "kind": "remote",
       "enabled": false,
@@ -37,7 +37,7 @@
       "node_count": 25
     },
     {
-      "name": "水牛云",
+      "name": "订阅 C",
       "source": "https://***",
       "kind": "remote",
       "enabled": false,
@@ -68,8 +68,8 @@
         "剩余流量：8703.34 GB",
         "套餐到期：2028-04-19",
         "无网更新订阅 | 禁止回国",
-        "官网:https://mly1.1230658.xyz/mly",
-        "tg群：https://t.me/mly_cloud",
+        "官网:https://example.invalid",
+        "tg群：https://example.invalid/tg",
         "-----VIP CN-国内免流区-----",
         "CN-内蒙 01 | ws 80 | 1x",
         "CN-内蒙 02| ws 443 | 1x",
@@ -119,241 +119,241 @@
     "-----VIP CN-国内免流区-----": {
       "name": "-----VIP CN-国内免流区-----",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "-----VIP国外免流区-----": {
       "name": "-----VIP国外免流区-----",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "CN-云南 01 | ws 80 | 1x": {
       "name": "CN-云南 01 | ws 80 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "CN-云南 02 | ws 443 | 1x": {
       "name": "CN-云南 02 | ws 443 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "CN-云南 03 | ws 13554 | 1x": {
       "name": "CN-云南 03 | ws 13554 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "CN-云南 04 | ws 10086 | 1x": {
       "name": "CN-云南 04 | ws 10086 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "CN-云南 05 | ws 28416 | 1x": {
       "name": "CN-云南 05 | ws 28416 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "CN-内蒙 01 | ws 80 | 1x": {
       "name": "CN-内蒙 01 | ws 80 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "CN-内蒙 02| ws 443 | 1x": {
       "name": "CN-内蒙 02| ws 443 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "CN-内蒙 03| ws 19331 | 1x": {
       "name": "CN-内蒙 03| ws 19331 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "CN-湖北BGP 01 | ws 19521 | 1x": {
       "name": "CN-湖北BGP 01 | ws 19521 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "CN-湖北BGP 02 | ws 28888 | 1x": {
       "name": "CN-湖北BGP 02 | ws 28888 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "CN-湖北BGP 03 | ws 46666 | 1x": {
       "name": "CN-湖北BGP 03 | ws 46666 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "CN-湖北BGP 04 | ws 52011 | 1x": {
       "name": "CN-湖北BGP 04 | ws 52011 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "CN-湖北BGP 05 | ws 39527 | 1x": {
       "name": "CN-湖北BGP 05 | ws 39527 | 1x",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "HK-香港 01": {
       "name": "HK-香港 01",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "HK-香港 02": {
       "name": "HK-香港 02",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "HK-香港 03": {
       "name": "HK-香港 03",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "JP-日本 01": {
       "name": "JP-日本 01",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "JP-日本 02": {
       "name": "JP-日本 02",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "JP-日本 03": {
       "name": "JP-日本 03",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "KR-韩国 01": {
       "name": "KR-韩国 01",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "KR-韩国 02": {
       "name": "KR-韩国 02",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "KR-韩国 03": {
       "name": "KR-韩国 03",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "SG - 新加坡 01": {
       "name": "SG - 新加坡 01",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "SG - 新加坡 02": {
       "name": "SG - 新加坡 02",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "SG - 新加坡 03": {
       "name": "SG - 新加坡 03",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "TW-台湾 01": {
       "name": "TW-台湾 01",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "TW-台湾 02": {
       "name": "TW-台湾 02",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "TW-台湾 03": {
       "name": "TW-台湾 03",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "US-美国 01": {
       "name": "US-美国 01",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "US-美国 02": {
       "name": "US-美国 02",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "US-美国 03": {
       "name": "US-美国 03",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "US-美国 04": {
       "name": "US-美国 04",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "US-美国 05": {
       "name": "US-美国 05",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
-    "tg群：https://t.me/mly_cloud": {
-      "name": "tg群：https://t.me/mly_cloud",
+    "tg群：https://example.invalid/tg": {
+      "name": "tg群：https://example.invalid/tg",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "剩余流量：8703.34 GB": {
       "name": "剩余流量：8703.34 GB",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "套餐到期：2028-04-19": {
       "name": "套餐到期：2028-04-19",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
-    "官网:https://mly1.1230658.xyz/mly": {
-      "name": "官网:https://mly1.1230658.xyz/mly",
+    "官网:https://example.invalid": {
+      "name": "官网:https://example.invalid",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     },
     "无网更新订阅 | 禁止回国": {
       "name": "无网更新订阅 | 禁止回国",
       "type": "vmess",
-      "provider": "免流云机场",
+      "provider": "订阅 A",
       "enabled": true
     }
   },
