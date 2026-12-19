@@ -207,3 +207,34 @@ func TestDirectDialerPreservesTLSNameFromOriginalURL(t *testing.T) {
 	}
 	resp.Body.Close()
 }
+
+func TestDirectDialerUsesConfiguredAttemptTimeout(t *testing.T) {
+	resolver := func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("192.0.2.10")}, nil
+	}
+	var got time.Duration
+	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			t.Fatal("dial context has no deadline")
+		}
+		got = time.Until(deadline)
+		return nil, errors.New("simulated dial failure")
+	}
+	dialer := newDirectDialerWithTimeout(resolver, dial, 10*time.Second)
+	if _, err := dialer(context.Background(), "tcp", "sub.invalid:443"); err == nil {
+		t.Fatal("expected dial to fail")
+	}
+	if got < 8*time.Second {
+		t.Fatalf("attempt deadline = %v, want ~10s (hard-coded 5s cap still applied?)", got)
+	}
+
+	// A non-positive value keeps the historical 5s default per address.
+	dialer = newDirectDialerWithTimeout(resolver, dial, 0)
+	if _, err := dialer(context.Background(), "tcp", "sub.invalid:443"); err == nil {
+		t.Fatal("expected dial to fail")
+	}
+	if got < 4*time.Second || got > 6*time.Second {
+		t.Fatalf("zero attemptTimeout deadline = %v, want ~5s default", got)
+	}
+}

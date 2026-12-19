@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -44,6 +45,7 @@ type BuildResult struct {
 	DefaultSelected string                `json:"default_selected,omitempty"`
 	Controller      string                `json:"-"`
 	Secret          string                `json:"-"`
+	fragmentHashes  map[string]string
 }
 
 // DeepMerge merges src over dst: maps recurse, everything else is replaced.
@@ -71,11 +73,17 @@ func ParseMap(data []byte) (map[string]any, error) {
 }
 
 func LoadFragments(p paths.Paths) (map[string]any, []string, error) {
+	merged, present, _, err := loadFragmentsWithHashes(p)
+	return merged, present, err
+}
+
+func loadFragmentsWithHashes(p paths.Paths) (map[string]any, []string, map[string]string, error) {
 	merged := map[string]any{}
 	present := []string{}
+	hashes := map[string]string{}
 	for _, req := range requiredFragments {
 		if !fsx.Exists(p.ConfigFragment(req)) {
-			return nil, nil, errs.New(errs.CodeNotFound, "config/%s is missing; run module install init or restore defaults", req)
+			return nil, nil, nil, errs.New(errs.CodeNotFound, "config/%s is missing; run module install init or restore defaults", req)
 		}
 	}
 	for _, name := range FragmentOrder {
@@ -85,11 +93,12 @@ func LoadFragments(p paths.Paths) (map[string]any, []string, error) {
 			if os.IsNotExist(err) {
 				continue
 			}
-			return nil, nil, errs.Wrap(errs.CodeInternal, err, "read config/%s", name)
+			return nil, nil, nil, errs.Wrap(errs.CodeInternal, err, "read config/%s", name)
 		}
+		hashes[name] = fsx.SHA256Bytes(data)
 		m, err := ParseMap(data)
 		if err != nil {
-			return nil, nil, errs.Wrap(errs.CodeValidate, err, "config/%s is not a valid YAML mapping", name)
+			return nil, nil, nil, errs.Wrap(errs.CodeValidate, err, "config/%s is not a valid YAML mapping", name)
 		}
 		if len(m) == 0 {
 			continue
@@ -97,7 +106,7 @@ func LoadFragments(p paths.Paths) (map[string]any, []string, error) {
 		DeepMerge(merged, m)
 		present = append(present, name)
 	}
-	return merged, present, nil
+	return merged, present, hashes, nil
 }
 
 // ControllerInfo extracts external-controller/secret from a merged config.
@@ -116,22 +125,63 @@ func ControllerInfo(merged map[string]any) (addr, secret string) {
 
 var versionLineRe = regexp.MustCompile(`(?m)^Mihomo\b.*$`)
 
-// CoreVersion runs `mihomo -v` and returns the first Mihomo version line.
+type coreVersionCacheEntry struct {
+	size    int64
+	modTime int64
+	version string
+}
+
+var (
+	coreVersionMu    sync.RWMutex
+	coreVersionCache = map[string]coreVersionCacheEntry{}
+)
+
+func lookupCoreVersionCache(coreBin string, size, modTime int64) (string, bool) {
+	coreVersionMu.RLock()
+	cached, ok := coreVersionCache[coreBin]
+	coreVersionMu.RUnlock()
+	if ok && cached.size == size && cached.modTime == modTime {
+		return cached.version, true
+	}
+	return "", false
+}
+
+func storeCoreVersionCache(coreBin string, size, modTime int64, version string) {
+	coreVersionMu.Lock()
+	coreVersionCache[coreBin] = coreVersionCacheEntry{size: size, modTime: modTime, version: version}
+	coreVersionMu.Unlock()
+}
+
+// CoreVersion runs `mihomo -v` and returns the first Mihomo version line. A
+// successful result is cached per path+size+mtime so repeated calls in one
+// mihomoctl invocation do not keep starting the ~70 MB binary.
 func CoreVersion(coreBin string) string {
+	var stSize, stMod int64
+	haveStat := false
+	if st, err := os.Stat(coreBin); err == nil {
+		stSize = st.Size()
+		stMod = st.ModTime().UnixNano()
+		haveStat = true
+		if cached, ok := lookupCoreVersionCache(coreBin, stSize, stMod); ok {
+			return cached
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, coreBin, "-v").CombinedOutput()
 	if err != nil {
 		return "unknown"
 	}
+	ver := "unknown"
 	if m := versionLineRe.FindString(string(out)); m != "" {
-		return strings.TrimSpace(m)
+		ver = strings.TrimSpace(m)
+	} else if line := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0]); line != "" {
+		ver = line
 	}
-	line := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
-	if line == "" {
-		return "unknown"
+	if haveStat && ver != "unknown" {
+		storeCoreVersionCache(coreBin, stSize, stMod, ver)
 	}
-	return line
+	return ver
 }
 
 // ValidateConfig runs `mihomo -t -d <dataDir> -f <configPath>` and returns
@@ -177,14 +227,15 @@ func build(p paths.Paths, validate bool) (*BuildResult, error) {
 	if !fsx.Exists(p.CoreBin) {
 		return nil, errs.New(errs.CodeNotFound, "mihomo core binary not found at %s", p.CoreBin)
 	}
-	merged, present, err := LoadFragments(p)
+	merged, present, hashes, err := loadFragmentsWithHashes(p)
 	if err != nil {
 		return nil, err
 	}
 	res := &BuildResult{
-		Merged:    merged,
-		Fragments: present,
-		Warnings:  []string{},
+		Merged:         merged,
+		Fragments:      present,
+		Warnings:       []string{},
+		fragmentHashes: hashes,
 	}
 	subState, _, subErr := submeta.Load(p)
 	if subErr != nil {
@@ -286,12 +337,19 @@ func Commit(p paths.Paths, b *BuildResult) error {
 	if err != nil {
 		revs = &store.Revisions{Schema: 1, Files: map[string]string{}}
 	}
-	for _, name := range append(append([]string{}, FragmentOrder...), "app-policy.conf") {
+	for _, name := range FragmentOrder {
+		if h, ok := b.fragmentHashes[name]; ok {
+			revs.Set(name, h)
+			continue
+		}
 		data, rerr := os.ReadFile(p.ConfigFragment(name))
 		if rerr != nil {
 			continue
 		}
 		revs.Set(name, fsx.SHA256Bytes(data))
+	}
+	if data, rerr := os.ReadFile(p.ConfigFragment("app-policy.conf")); rerr == nil {
+		revs.Set("app-policy.conf", fsx.SHA256Bytes(data))
 	}
 	if err := revs.Save(p.RevisionsFile()); err != nil {
 		return errs.Wrap(errs.CodeInternal, err, "save revisions")

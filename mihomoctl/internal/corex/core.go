@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -288,22 +289,25 @@ func Update(p paths.Paths, opts UpdateOptions) (*UpdateResult, error) {
 	}
 	defer os.Remove(tmpPath)
 
-	data, rerr := os.ReadFile(tmpPath)
-	if rerr != nil {
-		return nil, errs.Wrap(errs.CodeInternal, rerr, "read downloaded core")
+	st, serr := os.Stat(tmpPath)
+	if serr != nil {
+		return nil, errs.Wrap(errs.CodeInternal, serr, "stat downloaded core")
 	}
-	if verr := VerifyELFArm64(data); verr != nil {
+	if verr := verifyELFArm64File(tmpPath); verr != nil {
 		res.Message = verr.Error()
 		return res, verr
 	}
-	gotSHA := fsx.SHA256Bytes(data)
+	gotSHA, herr := fsx.SHA256File(tmpPath)
+	if herr != nil {
+		return nil, errs.Wrap(errs.CodeInternal, herr, "hash downloaded core")
+	}
 	if opts.SHA256 != "" && !strings.EqualFold(strings.TrimSpace(opts.SHA256), gotSHA) {
 		e := errs.New(errs.CodeValidate, "sha256 mismatch: expected %s, got %s", opts.SHA256, gotSHA)
 		res.Message = e.Error()
 		return res, e
 	}
 	res.SHA256 = gotSHA
-	res.Bytes = int64(len(data))
+	res.Bytes = st.Size()
 
 	// Validate the new binary against the current runtime config before replacing.
 	if err := os.Chmod(tmpPath, 0o700); err != nil {
@@ -319,7 +323,13 @@ func Update(p paths.Paths, opts UpdateOptions) (*UpdateResult, error) {
 	res.PreviousSHA = oldSHA
 	wasRunning, _ := proc.IsRunning(p)
 
-	snap := txn.Capture(p.CoreBin, p.CoreBak(), p.CoreMeta())
+	// Snapshot core files on disk: the two ~70 MB binaries must not be read
+	// into memory just to recover from a failed update.
+	snap, snapErr := txn.CaptureDisk(p.CoreBin, p.CoreBak(), p.CoreMeta())
+	if snapErr != nil {
+		return nil, errs.Wrap(errs.CodeInternal, snapErr, "snapshot core files")
+	}
+	defer snap.Close()
 	restored := false
 	restoreOnce := func() {
 		if !restored {
@@ -333,11 +343,11 @@ func Update(p paths.Paths, opts UpdateOptions) (*UpdateResult, error) {
 		}
 	}()
 
-	// Backup old core then atomically install the new one.
-	if err := fsx.AtomicWriteFile(p.CoreBak(), mustRead(p.CoreBin), 0o755); err != nil {
+	// Backup old core then atomically install the new one (streaming, never silent nil).
+	if err := copyFileAtomic(p.CoreBin, p.CoreBak(), 0o755); err != nil {
 		return nil, errs.Wrap(errs.CodeInternal, err, "backup core to mihomo.bak")
 	}
-	if err := fsx.AtomicWriteFile(p.CoreBin, data, 0o755); err != nil {
+	if err := copyFileAtomic(tmpPath, p.CoreBin, 0o755); err != nil {
 		return nil, errs.Wrap(errs.CodeInternal, err, "replace core binary")
 	}
 	oldMeta, _ := LoadMeta(p)
@@ -353,7 +363,7 @@ func Update(p paths.Paths, opts UpdateOptions) (*UpdateResult, error) {
 		Source:      redact.String(src),
 		SHA256:      gotSHA,
 		Version:     newVersion,
-		Size:        int64(len(data)),
+		Size:        st.Size(),
 		InstalledAt: time.Now().UTC().Format(time.RFC3339),
 	}
 	newMeta.Current = &rec
@@ -392,12 +402,66 @@ func Update(p paths.Paths, opts UpdateOptions) (*UpdateResult, error) {
 	return res, nil
 }
 
-func mustRead(path string) []byte {
-	data, err := os.ReadFile(path)
+func verifyELFArm64File(path string) error {
+	f, err := os.Open(path)
 	if err != nil {
-		return nil
+		return err
 	}
-	return data
+	defer f.Close()
+	var hdr [64]byte
+	n, err := io.ReadFull(f, hdr[:])
+	if err != nil {
+		if n < len(hdr) && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
+			return errs.New(errs.CodeValidate, "core binary is too small to be an ELF executable")
+		}
+		return errs.Wrap(errs.CodeInternal, err, "read core ELF header")
+	}
+	return VerifyELFArm64(hdr[:])
+}
+
+// copyFileAtomic streams src into a temp file next to dst and renames it into
+// place. Errors are never swallowed: callers must not silently install or
+// back up a truncated/empty file.
+func copyFileAtomic(src, dst string, mode os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	dir := filepath.Dir(dst)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(dst)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := io.Copy(tmp, in); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpPath, mode); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // Rollback restores bin/mihomo.bak over bin/mihomo and restarts the core.
@@ -413,37 +477,58 @@ func Rollback(p paths.Paths) (*UpdateResult, error) {
 		res.Message = e.Error()
 		return res, e
 	}
-	bak, err := os.ReadFile(p.CoreBak())
+	bakStat, err := os.Stat(p.CoreBak())
 	if err != nil {
-		return res, errs.Wrap(errs.CodeInternal, err, "read core backup")
+		return res, errs.Wrap(errs.CodeInternal, err, "stat core backup")
 	}
-	if verr := VerifyELFArm64(bak); verr != nil {
+	if verr := verifyELFArm64File(p.CoreBak()); verr != nil {
 		res.Message = verr.Error()
 		return res, verr
 	}
+	bakSHA, err := fsx.SHA256File(p.CoreBak())
+	if err != nil {
+		return res, errs.Wrap(errs.CodeInternal, err, "hash core backup")
+	}
 	wasRunning, _ := proc.IsRunning(p)
-	oldBin, _ := os.ReadFile(p.CoreBin)
-	snap := txn.Capture(p.CoreBin, p.CoreBak(), p.CoreMeta())
-	if err := fsx.AtomicWriteFile(p.CoreBin, bak, 0o755); err != nil {
+	snap, snapErr := txn.CaptureDisk(p.CoreBin, p.CoreBak(), p.CoreMeta())
+	if snapErr != nil {
+		return res, errs.Wrap(errs.CodeInternal, snapErr, "snapshot core files")
+	}
+	defer snap.Close()
+	restored := false
+	restoreOnce := func() {
+		if !restored {
+			_ = snap.Restore()
+			restored = true
+		}
+	}
+	defer func() {
+		if !res.OK {
+			restoreOnce()
+		}
+	}()
+	if err := copyFileAtomic(p.CoreBak(), p.CoreBin, 0o755); err != nil {
 		return res, errs.Wrap(errs.CodeInternal, err, "restore core from backup")
 	}
-	if oldBin != nil {
-		_ = fsx.AtomicWriteFile(p.CoreBak(), oldBin, 0o755)
+	if prev := snap.SavedPath(p.CoreBin); prev != "" {
+		if err := copyFileAtomic(prev, p.CoreBak(), 0o755); err != nil {
+			return res, errs.Wrap(errs.CodeInternal, err, "swap previous core into mihomo.bak")
+		}
 	}
 	if wasRunning {
 		_, _ = proc.Stop(p)
 	}
 	if _, serr := proc.Start(p, proc.StartOptions{Timeout: 15 * time.Second, AllowRollback: true, SkipMerge: true}); serr != nil {
-		_ = snap.Restore()
+		restoreOnce()
 		_, _ = proc.Start(p, proc.StartOptions{Timeout: 15 * time.Second, AllowRollback: true, SkipMerge: true})
 		res.RolledBack = true
 		res.Message = "rollback binary failed health check; previous binary restored: " + redact.String(serr.Error())
 		return res, errs.New("core_rollback_failed", "%s", res.Message)
 	}
 	res.OK = true
-	res.SHA256 = fsx.SHA256Bytes(bak)
+	res.SHA256 = bakSHA
 	res.Version = configx.CoreVersion(p.CoreBin)
-	res.Bytes = int64(len(bak))
+	res.Bytes = bakStat.Size()
 	res.Running = true
 	res.Message = "core rolled back and restarted"
 	if meta, merr := LoadMeta(p); merr == nil {

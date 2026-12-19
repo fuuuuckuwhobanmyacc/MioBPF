@@ -13,46 +13,61 @@ import java.net.URLEncoder
  */
 object MihomoApi {
     private const val BASE = "http://127.0.0.1:9090"
-    private val secretRe = Regex("""(?m)^secret:\s*"?([^"\s#]+)"?""")
+    private val secretRe = Regex("""(?m)^secret:\s*(?:'([^']*)'|"([^"]*)"|([^\s#]+))""")
 
     @Volatile
     private var secretCache: String? = null
 
+    /** Extracts a plain, single-quoted or double-quoted YAML `secret` value. */
+    internal fun extractSecret(yaml: String): String? {
+        val m = secretRe.find(yaml) ?: return null
+        val v = m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] }.trim()
+        return v.ifEmpty { null }
+    }
+
     suspend fun secret(force: Boolean = false): String? {
         if (!force) secretCache?.let { return it }
         val res = RootShell.raw("cat ${RootShell.quote(RootShell.DATA_DIR + "/config/base.yaml")}", 15)
-        val m = secretRe.find(res.stdout) ?: return null
-        val v = m.groupValues[1].trim()
-        if (v.isNotEmpty()) secretCache = v
-        return v.ifEmpty { null }
+        val v = extractSecret(res.stdout) ?: return null
+        secretCache = v
+        return v
     }
 
     private suspend fun request(method: String, path: String, body: String? = null, timeoutMs: Int = 5000): Pair<Int, String>? =
         withContext(Dispatchers.IO) {
-            var conn: HttpURLConnection? = null
-            try {
-                val sec = secret() ?: return@withContext null
-                conn = (URL(BASE + path).openConnection() as HttpURLConnection).apply {
-                    requestMethod = method
-                    connectTimeout = timeoutMs
-                    readTimeout = timeoutMs
-                    setRequestProperty("Authorization", "Bearer $sec")
-                    if (body != null) {
-                        doOutput = true
-                        setRequestProperty("Content-Type", "application/json")
-                        outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                    }
-                }
-                val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
-                code to text
-            } catch (_: Throwable) {
-                null
-            } finally {
-                conn?.disconnect()
-            }
+            val sec = secret() ?: return@withContext null
+            val first = execute(method, path, body, timeoutMs, sec) ?: return@withContext null
+            if (first.first != 401) return@withContext first
+            // config/base.yaml may have been reinitialised or its secret changed:
+            // re-read it once instead of failing with 401 until the app restarts.
+            val fresh = secret(force = true) ?: return@withContext first
+            execute(method, path, body, timeoutMs, fresh) ?: first
         }
+
+    private fun execute(method: String, path: String, body: String?, timeoutMs: Int, sec: String): Pair<Int, String>? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(BASE + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                setRequestProperty("Authorization", "Bearer $sec")
+                if (body != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            code to text
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
 
     suspend fun getJson(path: String): JSONObject? {
         val (code, text) = request("GET", path) ?: return null

@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /**
@@ -26,6 +27,10 @@ object RootShell {
         val stderr: String,
         /** True when no su binary could be launched at all (device has no root environment). */
         val noSu: Boolean = false,
+        /** True when the command did not exit before timeoutSec and was killed. */
+        val timedOut: Boolean = false,
+        /** True when su could not be started/executed for a reason other than a timeout. */
+        val execFailed: Boolean = false,
     )
 
     /**
@@ -86,6 +91,37 @@ object RootShell {
         throw IOException(last?.message ?: "su 不可用", last)
     }
 
+    private fun closeQuietly(process: Process) {
+        runCatching { process.inputStream.close() }
+        runCatching { process.errorStream.close() }
+        runCatching { process.outputStream.close() }
+    }
+
+    private fun joinQuietly(thread: Thread, millis: Long) {
+        runCatching { thread.join(millis) }
+    }
+
+    /** Copies a stream into a thread-safe buffer without blocking the caller. */
+    private fun pump(name: String, input: InputStream, sink: StringBuffer): Thread =
+        Thread({
+            runCatching {
+                input.bufferedReader(Charsets.UTF_8).use { reader ->
+                    val chunk = CharArray(4096)
+                    while (true) {
+                        val n = reader.read(chunk)
+                        if (n < 0) break
+                        sink.append(chunk, 0, n)
+                    }
+                }
+            }
+        }, name).apply { isDaemon = true }
+
+    /**
+     * Runs su with a real wall-clock timeout. stdout/stderr are drained
+     * concurrently and stdin is written on its own thread, so neither a
+     * chatty child nor a large stdin can deadlock the pipes; waitFor() is the
+     * only place that decides the command timed out.
+     */
     suspend fun raw(command: String, timeoutSec: Long = 30, stdin: String? = null): RawResult = withContext(Dispatchers.IO) {
         val process = try {
             startSu(command)
@@ -103,31 +139,78 @@ object RootShell {
                 "",
                 "未获得 Root 授权：请在 KernelSU / APatch / Magisk 中允许 MioBPF 使用 Root",
                 noSu = !denied,
+                execFailed = true,
             )
         }
-        try {
-            if (stdin != null) {
-                runCatching { process.outputStream.use { it.write(stdin.toByteArray(Charsets.UTF_8)) } }
-            }
-            val errBuffer = StringBuilder()
-            val errThread = Thread {
+
+        val outBuffer = StringBuffer()
+        val errBuffer = StringBuffer()
+        val outThread = pump("miobpf-stdout", process.inputStream, outBuffer)
+        val errThread = pump("miobpf-stderr", process.errorStream, errBuffer)
+        val inThread = if (stdin != null) {
+            Thread({
                 runCatching {
-                    process.errorStream.bufferedReader().forEachLine { errBuffer.appendLine(it) }
+                    process.outputStream.use { it.write(stdin.toByteArray(Charsets.UTF_8)) }
                 }
-            }
+            }, "miobpf-stdin").apply { isDaemon = true }
+        } else {
+            // No payload: signal EOF to the child instead of leaving a pipe open
+            // that a stdin-reading command could wait on forever.
+            runCatching { process.outputStream.close() }
+            null
+        }
+
+        try {
+            outThread.start()
             errThread.start()
-            val stdout = process.inputStream.bufferedReader().readText()
+            inThread?.start()
+
             val finished = process.waitFor(timeoutSec, TimeUnit.SECONDS)
             if (!finished) {
                 process.destroy()
-                errThread.join(300)
-                return@withContext RawResult(-1, stdout, "命令执行超时")
+                if (!process.waitFor(500, TimeUnit.MILLISECONDS)) {
+                    process.destroyForcibly()
+                    runCatching { process.waitFor(500, TimeUnit.MILLISECONDS) }
+                }
+                closeQuietly(process)
+                joinQuietly(outThread, 500)
+                joinQuietly(errThread, 500)
+                inThread?.let { joinQuietly(it, 100) }
+                val stderr = errBuffer.toString().trimEnd()
+                return@withContext RawResult(
+                    -1,
+                    outBuffer.toString(),
+                    if (stderr.isBlank()) "命令执行超时" else "$stderr\n命令执行超时",
+                    timedOut = true,
+                )
             }
-            errThread.join(500)
-            RawResult(process.exitValue(), stdout, errBuffer.toString())
+
+            // The process has exited, but a descendant may still hold the pipe
+            // open. Drain the readers for a bounded time, then close the streams
+            // so an inherited descriptor cannot hang the caller forever.
+            joinQuietly(outThread, 2000)
+            joinQuietly(errThread, 2000)
+            inThread?.let { joinQuietly(it, 200) }
+            if (outThread.isAlive || errThread.isAlive) {
+                closeQuietly(process)
+                joinQuietly(outThread, 500)
+                joinQuietly(errThread, 500)
+            }
+            RawResult(process.exitValue(), outBuffer.toString(), errBuffer.toString())
         } catch (t: Throwable) {
             Log.w(TAG, "su 执行失败", t)
-            RawResult(-1, "", "未获得 Root 授权：请在 KernelSU / APatch / Magisk 中允许 MioBPF 使用 Root")
+            runCatching { process.destroy() }
+            if (!runCatching { process.waitFor(300, TimeUnit.MILLISECONDS) }.getOrDefault(false)) {
+                runCatching { process.destroyForcibly() }
+            }
+            closeQuietly(process)
+            joinQuietly(outThread, 300)
+            joinQuietly(errThread, 300)
+            inThread?.let { joinQuietly(it, 100) }
+            val detail = errBuffer.toString().ifBlank { t.message.orEmpty() }.ifBlank { "命令执行失败" }
+            RawResult(-1, outBuffer.toString(), detail, execFailed = true)
+        } finally {
+            closeQuietly(process)
         }
     }
 
@@ -138,6 +221,17 @@ object RootShell {
         return runCatching { JSONObject(text.substring(start, end + 1)) }.getOrNull()
     }
 
+    /**
+     * Maps a non-JSON raw failure to the (code, fallback message) pair exposed
+     * by [CmdResult]. Kept free of Android APIs so JVM tests can cover it.
+     */
+    internal fun classifyRawFailure(res: RawResult): Pair<String, String>? = when {
+        res.timedOut -> "timeout" to res.stderr.ifBlank { "命令执行超时" }
+        res.noSu -> "no_su" to res.stderr.ifBlank { "未获取 Root 权限" }
+        res.execFailed -> "exec_failed" to res.stderr.ifBlank { "命令执行失败" }
+        else -> null
+    }
+
     suspend fun runCli(vararg args: String, timeoutSec: Long = 30, stdin: String? = null): CmdResult {
         val cmd = buildString {
             append(quote(binaryPath))
@@ -145,10 +239,10 @@ object RootShell {
         }
         val res = raw(cmd, timeoutSec, stdin)
         val obj = parseJson(res.stdout)
+        classifyRawFailure(res)?.let { (code, fallback) ->
+            return CmdResult(false, obj, code, res.stderr.ifBlank { fallback })
+        }
         if (obj == null) {
-            if (res.exit == -1) {
-                return CmdResult(false, null, "no_su", res.stderr.ifBlank { "未获取 Root 权限" })
-            }
             val detail = res.stderr.ifBlank { res.stdout }.trim().take(300)
             return CmdResult(false, null, "bad_output", detail.ifBlank { "无法解析 mihomoctl 输出" })
         }

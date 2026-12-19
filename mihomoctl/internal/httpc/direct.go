@@ -51,9 +51,13 @@ func newDirectDialerWithTimeout(resolve HostResolver, dial func(context.Context,
 		if len(candidates) == 0 {
 			return nil, fmt.Errorf("direct dial: %q resolved to no usable address", host)
 		}
+		perAddrTimeout := attemptTimeout
+		if perAddrTimeout <= 0 {
+			perAddrTimeout = directDialAttemptTimeout
+		}
 		var errs []error
 		for _, ip := range candidates {
-			attemptCtx, cancel := context.WithTimeout(ctx, directDialAttemptTimeout)
+			attemptCtx, cancel := context.WithTimeout(ctx, perAddrTimeout)
 			conn, derr := dial(attemptCtx, network, net.JoinHostPort(ip.String(), port))
 			cancel()
 			if derr == nil {

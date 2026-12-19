@@ -107,6 +107,7 @@ func IsRunning(p paths.Paths) (bool, int) {
 func waitHealthy(ctx context.Context, p paths.Paths, pid int, timeout time.Duration) (string, error) {
 	deadline := time.Now().Add(timeout)
 	client := Client(p)
+	backoff := 25 * time.Millisecond
 	for {
 		if !Alive(pid) {
 			return "", fmt.Errorf("core exited during startup")
@@ -124,7 +125,13 @@ func waitHealthy(ctx context.Context, p paths.Paths, pid int, timeout time.Durat
 		if time.Now().After(deadline) {
 			return "", fmt.Errorf("health check timed out after %s", timeout)
 		}
-		time.Sleep(250 * time.Millisecond)
+		time.Sleep(backoff)
+		if backoff < 200*time.Millisecond {
+			backoff *= 2
+			if backoff > 200*time.Millisecond {
+				backoff = 200 * time.Millisecond
+			}
+		}
 	}
 }
 
@@ -204,6 +211,7 @@ func startLocked(p paths.Paths, opts StartOptions) (*StartResult, error) {
 	if !fsx.Exists(p.CoreBin) {
 		return nil, errs.New(errs.CodeNotFound, "core binary not found at %s", p.CoreBin)
 	}
+	var built *configx.BuildResult
 	if !opts.SkipMerge {
 		// Every stopped-core start performs exactly one full merge + validation.
 		// This is where the delayed lightweight preselect change becomes active.
@@ -214,6 +222,7 @@ func startLocked(p paths.Paths, opts StartOptions) (*StartResult, error) {
 		if cerr := configx.Commit(p, b); cerr != nil {
 			return nil, cerr
 		}
+		built = b
 	} else if !fsx.Exists(p.RuntimeConfig()) {
 		return nil, errs.New(errs.CodeNotFound, "runtime/config.yaml missing; run `mihomoctl merge` first")
 	}
@@ -229,7 +238,12 @@ func startLocked(p paths.Paths, opts StartOptions) (*StartResult, error) {
 		st.CoreVersion = version
 		st.StoppedByUser = false
 		st.LastError = ""
-		if b, berr := configx.BuildFast(p); berr == nil {
+		if built != nil && built.Shared != nil {
+			// Build() and BuildFast() run the same merge/overlay pipeline; the
+			// just-built result has the same Shared.State without parsing the
+			// fragments and running mihomo -v a second time.
+			st.SharedState = built.Shared.State
+		} else if b, berr := configx.BuildFast(p); berr == nil && b.Shared != nil {
 			st.SharedState = b.Shared.State
 		}
 		WriteEffective(p, st)
@@ -288,17 +302,31 @@ func stopLocked(p paths.Paths) (*StopResult, error) {
 	}
 	_ = Term(pid)
 	deadline := time.Now().Add(5 * time.Second)
+	backoff := 20 * time.Millisecond
 	for time.Now().Before(deadline) {
 		if !Alive(pid) {
 			break
 		}
-		time.Sleep(150 * time.Millisecond)
+		time.Sleep(backoff)
+		if backoff < 150*time.Millisecond {
+			backoff *= 2
+			if backoff > 150*time.Millisecond {
+				backoff = 150 * time.Millisecond
+			}
+		}
 	}
 	if Alive(pid) {
 		_ = Kill(pid)
 		deadline = time.Now().Add(2 * time.Second)
+		killBackoff := 20 * time.Millisecond
 		for time.Now().Before(deadline) && Alive(pid) {
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(killBackoff)
+			if killBackoff < 100*time.Millisecond {
+				killBackoff *= 2
+				if killBackoff > 100*time.Millisecond {
+					killBackoff = 100 * time.Millisecond
+				}
+			}
 		}
 	}
 	still := Alive(pid)
