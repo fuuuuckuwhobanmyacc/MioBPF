@@ -44,6 +44,8 @@ object DaemonClient {
         object Unavailable : ApiReply()
     }
 
+    data class ProcMetrics(val ticks: Long, val rssKb: Long, val totalKb: Long)
+
     private class UnavailableException(message: String) : IOException(message)
 
     private fun invalidateProtocol() {
@@ -213,5 +215,27 @@ object DaemonClient {
         }
         if (resp.optInt("v", 0) != PROTOCOL_VERSION || !resp.optBoolean("ok", false)) return@withContext null
         resp.optJSONObject("result")?.optString("text", "") ?: return@withContext null
+    }
+
+    /**
+     * Root-free dashboard metrics: the daemon reads /proc/<pid>/stat,
+     * /proc/<pid>/status and /proc/meminfo for the running core pid and
+     * returns the three values the UI needs. Returns null when unavailable.
+     */
+    suspend fun procMetrics(pid: Int, timeoutMs: Int = 3000): ProcMetrics? = withContext(Dispatchers.IO) {
+        if (!ensureProtocol()) return@withContext null
+        val params = JSONObject().put("pid", pid)
+        val resp = try {
+            exchange(nextRequest("metrics.proc", params), timeoutMs)
+        } catch (_: Throwable) {
+            return@withContext null
+        }
+        if (resp.optInt("v", 0) != PROTOCOL_VERSION || !resp.optBoolean("ok", false)) return@withContext null
+        val result = resp.optJSONObject("result") ?: return@withContext null
+        ProcMetrics(
+            ticks = result.optLong("ticks", 0),
+            rssKb = result.optLong("rss_kb", 0),
+            totalKb = result.optLong("total_kb", 0),
+        )
     }
 }

@@ -163,6 +163,8 @@ func (s *Server) handleRequest(req *Request) *Response {
 		return handleLogsTail(req)
 	case "file.read":
 		return handleFileRead(req)
+	case "metrics.proc":
+		return handleMetricsProc(req)
 	default:
 		return newErrorResponse(req.ID, "unsupported_method", fmt.Sprintf("unsupported method %q", req.Method))
 	}

@@ -73,6 +73,7 @@ RootShell fallback）。
 | `api.request` | `method`: `GET` 或 `PUT`；`path`: 以 `/` 开头的 controller 路径；`body`: 可选字符串；`timeout_ms`: 可选，默认 5000，范围 100..15000 | `{"status":<HTTP status>,"body":"<响应文本>"}` |
 | `logs.tail` | `target`: `core` / `service`；`lines`: 1..2000（默认 400） | `{"text":"<tail 文本>"}` |
 | `file.read` | `path`: 绝对路径（必须命中白名单） | `{"text":"<文本>"}` |
+| `metrics.proc` | `pid`: 当前核心 pid（必须等于 pid 文件记录的运行中核心） | `{"ticks":<utime+stime>,"rss_kb":<VmRSS>,"total_kb":<MemTotal>}` |
 
 **方法限制**：
 
@@ -303,3 +304,25 @@ RPC 层错误码（不走 `ErrorInfo`）：`bad_frame`、`frame_too_large`、`ba
   - 清理临时 probe APK 后重装干净 2c APK（hash `1ca9f2ac…2ab1`）；MainActivity 冷启动正常，
     仪表盘显示运行中（截图 `D:\deepseek\phase2c-vivo\screen-main.png`，本地）。删除
     `/data/local/tmp/phase2c-vivo`；最终 vivo 状态：daemon 536、supervisor 535、mihomo pid 20708。
+
+## 7. 收尾：metrics.proc 只读 RPC（仪表盘零 su 热路径）
+
+- 新增 `internal/daemon/metrics.go` 与 RPC `metrics.proc`：
+  - params `{"pid": <core pid>}`；仅当 `pid` 等于 `proc.ReadPID(p)` 且 `proc.Alive(pid)` 时读取，
+    其它 pid → `not_found`（避免任意进程信息读取）。
+  - 读取 `/proc/<pid>/stat`（从最后一个 `)` 后按字段切分，utime/stime = tokens[11]/[12]，
+    兼容含空格/括号的 comm）、`/proc/<pid>/status` 的 `VmRSS:`、`/proc/meminfo` 的 `MemTotal:`。
+  - 结果 `{"ticks": utime+stime, "rss_kb": VmRSS, "total_kb": MemTotal}`；无写锁、无 su。
+- Android：
+  - `DaemonClient.procMetrics(pid, timeoutMs=3000): ProcMetrics?`；解析 `ticks/rss_kb/total_kb`。
+  - `AppViewModel.procMetrics(pid)` 先 `DaemonClient.procMetrics`，返回 `DaemonClient.ProcMetrics`；
+    仅在 daemon 不可用/协议不匹配时回退原 `RootShell.raw`（GET /proc 命令）路径。
+    日常路径的仪表盘打开/轮询不再调用 `RootShell.raw`。
+- 验证：Go `metrics_test.go` 覆盖 comm 含空格/括号、非法 stat、VmRSS/MemTotal 解析与坏 pid；
+  `go test -vet=off ./internal/daemon` 通过；Gradle testDebugUnitTest/assembleRelease 通过。
+  vivo 上 2d 二进制（sha `78885c68…0a31`）`metrics.proc` RPC：pid=20708 → ok:true，
+  ticks 6607 / rss_kb 71924 / total_kb 11603512；pid=1 → not_found。
+  App UID 临时 probe（已移除）：DaemonClient.procMetrics → ticks=6671, rss=71924, total=11603512，
+  两次调用一致且 status pid=20708；重装干净 2d APK（sha `bdb72930…ba0d`）后仪表盘截图显示
+  CPU 0.1% / 内存 0.6%（`D:\deepseek\phase2d-device\screen-main-awake.png`，本地）。
+  设备最终：vivo daemon pid 6754、supervisor 535、core pid 20708；测试目录已删除。

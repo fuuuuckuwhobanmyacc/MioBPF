@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.miobpf.manager.core.AppPolicyEntry
 import com.miobpf.manager.core.AppsPolicy
 import com.miobpf.manager.core.CoreStatus
+import com.miobpf.manager.core.DaemonClient
 import com.miobpf.manager.core.DiagnosticResult
 import com.miobpf.manager.core.MihomoApi
 import com.miobpf.manager.core.ModuleRepository
@@ -1129,9 +1130,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- helpers ----
 
-    private data class ProcMetrics(val ticks: Long, val rssKb: Long, val totalKb: Long)
-
-    private suspend fun procMetrics(pid: Int): ProcMetrics? {
+    private suspend fun procMetrics(pid: Int): DaemonClient.ProcMetrics? {
+        // Normal path: daemon reads the proc files; zero su calls on the
+        // dashboard even when the App was never granted root.
+        DaemonClient.procMetrics(pid)?.let { return it }
+        // Fallback only when the daemon is unavailable / incompatible.
         val cmd = "cat /proc/$pid/stat 2>/dev/null; echo ___STATUS; cat /proc/$pid/status 2>/dev/null; echo ___MEM; head -1 /proc/meminfo 2>/dev/null"
         val out = RootShell.raw(cmd, 10).stdout
         val statPart = out.substringBefore("___STATUS")
@@ -1145,7 +1148,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val stime = tokens[12].toLongOrNull() ?: return null
         val rss = Regex("""VmRSS:\s+(\d+)\s+kB""").find(statusPart)?.groupValues?.get(1)?.toLongOrNull() ?: 0
         val total = Regex("""MemTotal:\s+(\d+)\s+kB""").find(memPart)?.groupValues?.get(1)?.toLongOrNull() ?: 0
-        return ProcMetrics(utime + stime, rss, total)
+        return DaemonClient.ProcMetrics(utime + stime, rss, total)
     }
 
     private fun localIpv4(): String {
