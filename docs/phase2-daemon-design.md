@@ -326,3 +326,20 @@ RPC 层错误码（不走 `ErrorInfo`）：`bad_frame`、`frame_too_large`、`ba
   两次调用一致且 status pid=20708；重装干净 2d APK（sha `bdb72930…ba0d`）后仪表盘截图显示
   CPU 0.1% / 内存 0.6%（`D:\deepseek\phase2d-device\screen-main-awake.png`，本地）。
   设备最终：vivo daemon pid 6754、supervisor 535、core pid 20708；测试目录已删除。
+
+## 8. 合入前最后验证：RootShell fallback 与 daemon 自动恢复（vivo）
+
+- 手动停掉 vivo supervisor 535 与 daemon 6754（确认两进程 dead；root `daemon ping` →
+  `dial unix @miobpf_ctl: connect: connection refused`）。
+- daemon 不可达时启动已安装的干净 8e667cc APK：仪表盘仍显示 **运行中**、CPU 0.3%、内存 0.6%、
+  速率与累计流量、当前节点（截图 `D:\deepseek\phase2d-device\screen-fallback-daemon-down.png`，本地），
+  证明 `probeRoot`、`ModuleRepository.status`、`MihomoApi.traffic` 与 `procMetrics` 的
+  RootShell fallback 均可用；无 FATAL。
+- 临时 RecoveryProbe Activity（已移除）记录：
+  - 初始 `fallback available=false`、`status running=true pid=20708`、
+    `traffic=true conns=63`、`probeRoot root=true module=true su=true`（此时确实是 su fallback）；
+  - 通过 `service.sh` 重新拉起 daemon（新 daemon pid 12647，supervisor 12646）后，同一 App 进程
+    在 **2006ms** 内 `available=true` 自动恢复；随后 `status running=true pid=20708`，
+    `DaemonClient.procMetrics` 返回 `ticks=7654 rss=76072 total=11603512`。
+- 重新安装干净 8e667cc APK（sha `bdb72930…ba0d`），删除 `/data/local/tmp/phase2d-recovery`；
+  最终 vivo 状态：daemon 12647、supervisor 12646、core 20708。
