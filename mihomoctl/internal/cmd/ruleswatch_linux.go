@@ -42,5 +42,8 @@ func spawnRulesWatch(p paths.Paths) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	return cmd.Process.Release()
+	// The caller may be the long-lived daemon. Reap the watcher when it exits
+	// (core stop makes the script exit) instead of leaving a zombie child.
+	go func() { _ = cmd.Wait() }()
+	return nil
 }

@@ -157,7 +157,11 @@ func startOnce(p paths.Paths, timeout time.Duration) (int, string, error) {
 		_ = writeEnd.Close()
 		return 0, "", errs.Wrap(errs.CodeInternal, err, "start core logpipe")
 	}
-	_ = logger.Process.Release()
+	// The daemon is long-lived: Release() without Wait() would leave the
+	// logpipe as a zombie child after the core exits. Reap it in the background
+	// instead; for a short-lived CLI this goroutine dies with the process and
+	// init still takes care of the orphan.
+	go func() { _ = logger.Wait() }()
 	_ = readEnd.Close()
 	defer writeEnd.Close()
 	cmd := exec.Command(p.CoreBin, "-d", p.DataDir, "-f", p.RuntimeConfig())
@@ -178,7 +182,9 @@ func startOnce(p paths.Paths, timeout time.Duration) (int, string, error) {
 		_ = os.Remove(p.PidFile())
 		return pid, "", errs.New("start_failed", "%v; recent log:\n%s", herr, logTail(p))
 	}
-	_ = cmd.Process.Release()
+	// Same as above for the core: keep it a reaped child so kill(pid, 0) stops
+	// succeeding as soon as it dies (zombies still answer signal 0).
+	go func() { _ = cmd.Wait() }()
 	_ = writeEnd.Close()
 	return pid, version, nil
 }
