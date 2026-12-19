@@ -479,7 +479,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setAutostart(enabled: Boolean) {
+  fun setAutostart(enabled: Boolean) {
         if (_state.value.busy) return
         if (!readyOrHint()) return
         viewModelScope.launch {
@@ -495,6 +495,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+  fun setDnsIpv6(enabled: Boolean) {
+    if (_state.value.busy) return
+    if (!readyOrHint()) return
+    viewModelScope.launch {
+      update { it.copy(busy = true) }
+      try {
+        repo.setDnsIpv6(enabled)
+        update { it.copy(busy = false, status = it.status.copy(dnsIpv6 = enabled)) }
+        notify(if (enabled) "已允许 AAAA 解析（双栈模式）" else "已关闭 AAAA 解析，仅使用 IPv4")
+        runCatching { doRefresh(true) }
+      } catch (e: Exception) {
+        update { it.copy(busy = false) }
+        notify(e.message ?: "设置 AAAA 解析失败")
+      }
+    }
+  }
 
     // ---- nodes ----
 

@@ -13,9 +13,10 @@ data class ServiceStatus(
     val stoppedByUser: Boolean = false,
     val sharedEnabled: Boolean = false,
     val sharedState: String = "",
-    val sharedMode: String = "local",
-    val autostart: Boolean = false,
-) {
+  val sharedMode: String = "local",
+  val autostart: Boolean = false,
+  val dnsIpv6: Boolean = false,
+  ) {
     /** Whether the tile has a confirmed state (otherwise unavailable). */
     val tileConfirmed: Boolean?
         get() = when {

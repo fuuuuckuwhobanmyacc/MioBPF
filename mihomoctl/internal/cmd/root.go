@@ -66,6 +66,7 @@ Lifecycle & config:
   restart                       stop then start
   status                        configured + effective status (shared without hotspot = pending)
   mode [rule|global|direct]     show or change top-level mode in config/base.yaml (validates; hot reloads when running)
+  dns ipv6 [on|off]             show or change dns.ipv6 (AAAA); on only for dual-stack proxy nodes
   autostart [on|off]            show or change whether service.sh starts the core at boot
 
 Probe & diagnostics:
@@ -176,6 +177,8 @@ func Dispatch(args []string, stdin io.Reader) (any, error) {
 		return cmdStatus(rest)
 	case "mode":
 		return cmdMode(rest)
+	case "dns":
+		return cmdDNS(rest)
 	case "autostart":
 		return cmdAutostart(rest)
 	case "probe":
@@ -708,6 +711,7 @@ func cmdStatus(args []string) (any, error) {
 	configured["fragments_changed_since_merge"] = len(stale) > 0
 	configured["unmerged_fragments"] = stale
 	configured["autostart"] = autostartInfo(p)
+	configured["dns_ipv6"] = dnsIPv6Info(p)
 
 	eff := map[string]any{
 		"running": running,

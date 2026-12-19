@@ -5,11 +5,14 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.0.24**（内置控制器 v1.0.24，与模块同版本号）
+- 当前版本：**模块 v1.0.25**（内置控制器 v1.0.25，与模块同版本号）
 - 适用：**Android 11+ / API 30+** · arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
-## v1.0.24 更新说明
+## v1.0.25 更新说明
+
+- **新增「允许 AAAA 解析（双栈模式）」开关**（设置 → 核心，以及 `mihomoctl dns ipv6 [on|off]`）：默认关闭 `dns.ipv6: false`，应用只拿 A 记录，IPv4-only 节点安全；切到明确支持 IPv6 的双栈节点时开启 `dns.ipv6: true`，应用可获取 AAAA 并使用完整 IPv6。`redir-host` DNS mapping + sniffer 仍会把域名交给远端；开关写入 `config/dns.yaml` 后校验并热重载。
+- 包含 v1.0.24 全部更新（Android 11 / API 30+、分应用 v2、`hijack + redir-host + sniffer`、三层通话安全边界、动态 3gpp DNS 与免 Root UDS 守护进程）。
 
 - **最低系统提升为 Android 11 / API 30**（`minSdk=30`）；移除旧 Android 8/9 回退，低于 Android 11 的设备不再支持。
 - **分应用代理 v2**：NetProxy 风格交互——无勾选保存确认、无模式切换弹窗；应用勾选与模式切换只改草稿，返回箭头 / 系统返回 / `ON_STOP` 时合并 `apps apply`。`blacklist` 只用 `bypass`，`whitelist` 只用 `proxy`，`off` 保留两份名单；旧格式保留兼容语义。空 whitelist 使用 `0:4294967294` 全直连。
@@ -79,7 +82,7 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.24.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.25.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
@@ -192,12 +195,12 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.0.24.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件 |
+| [MioBPF-v1.0.25.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件 |
 
 校验（当前版本）：
 
-- `MioBPF-v1.0.24.zip`
-  `db1b72de3ee97d08c433950dd2160f7865bcb5465d3c63109d33fa78c503b918`
+- `MioBPF-v1.0.25.zip`
+  `3145f69bd7f670c244dd7cf45fc6e5b70eb1ca482df9ea6d3d37a345bacaa7f8`
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 

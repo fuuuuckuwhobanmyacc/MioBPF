@@ -185,6 +185,30 @@ fun SettingsScreen(
                             )
                         }
                     },
+                    CardItem("dns_ipv6") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.settings_dns_ipv6),
+                                    style = MiuixTheme.textStyles.body1,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = stringResource(R.string.settings_dns_ipv6_summary),
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                            Switch(
+                                checked = state.status.dnsIpv6,
+                                onCheckedChange = { enabled -> if (!state.busy) viewModel.setDnsIpv6(enabled) },
+                                enabled = state.rootGranted && state.moduleReady && !state.busy,
+                            )
+                        }
+                    },
                 ),
             )
 

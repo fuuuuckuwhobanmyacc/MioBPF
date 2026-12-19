@@ -34,6 +34,7 @@ class ModuleRepository {
         val ebpf = eff.optJSONObject("ebpf")
         val shared = j.optJSONObject("shared") ?: JSONObject()
         val autostart = cfg.optJSONObject("autostart")?.optBoolean("enabled", false) ?: false
+        val dnsIpv6 = cfg.optJSONObject("dns_ipv6")?.optBoolean("enabled", false) ?: false
         return ServiceStatus(
             running = eff.optBoolean("running", false),
             reachable = eff.optBoolean("reachable", false),
@@ -49,6 +50,7 @@ class ModuleRepository {
             sharedState = shared.optString("state", ""),
             sharedMode = shared.optString("data_paths", if (shared.optBoolean("enabled", false)) "shared" else "local"),
             autostart = autostart,
+            dnsIpv6 = dnsIpv6,
         )
     }
 
@@ -94,6 +96,11 @@ class ModuleRepository {
 
     suspend fun setAutostart(enabled: Boolean) {
         val r = cli("autostart", if (enabled) "on" else "off", timeoutSec = 30)
+        if (!r.ok) cliErr(r)
+    }
+
+    suspend fun setDnsIpv6(enabled: Boolean) {
+        val r = cli("dns", "ipv6", if (enabled) "on" else "off", timeoutSec = 60)
         if (!r.ok) cliErr(r)
     }
 
