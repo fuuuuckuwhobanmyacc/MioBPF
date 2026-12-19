@@ -152,6 +152,10 @@ if [ "${1:-}" = "--rules-watch" ]; then
     # no-op for local; no YAML text parsing here) and rebuilds/reloads only when
     # a detected downstream interface is missing from the runtime config.
     "$CTL" shared sync >/dev/null 2>&1 || true
+    # Refresh the +.3gppnetwork.org nameserver-policy when the mobile/IMS PDN
+    # changes. The CLI skips empty/timeout lookups, no-ops unchanged lists and
+    # only rewrites the runtime when the selected DNS or interface changed.
+    "$CTL" system-dns sync >/dev/null 2>&1 || true
     sleep 15
   done
 fi

@@ -564,12 +564,15 @@ func Apply(merged map[string]any, p *Policy) (*Resolution, error) {
 		local = map[string]any{}
 		ebpf["local"] = local
 	}
-	// Fake-IP destinations are intercepted even from UID-excluded apps, so
-	// dns-mode=hijack would make every UID policy (including the telephony
-	// safety boundary) ineffective. respect_policy applies the UID/source
-	// policy first: included apps still get hijacked DNS, while bypassed UIDs
-	// resolve normally and their real destination is excluded as configured.
-	local["dns-mode"] = "respect_policy"
+	// Android sends DNS queries from netd, whose UID is outside the app
+	// include/exclude lists. respect_policy therefore loses DNS hijacking for
+	// included apps too. Hijack DNS for every UID and keep redir-host: answers
+	// are real public IPs, so the TCP/UDP UID policy below still lets excluded
+	// apps bypass the proxy. Never pair hijack with fake-ip (the kernel forces
+	// fake-ip destinations past the UID policy). Sniffing restores the domain
+	// that redir-host loses for rule matching.
+	local["dns-mode"] = "hijack"
+	normalizeAppPolicyDNS(merged)
 	if len(res.IncludeUID) > 0 {
 		local["include-uid"] = uintList(res.IncludeUID)
 	} else {
@@ -598,6 +601,55 @@ func Apply(merged map[string]any, p *Policy) (*Resolution, error) {
 	}
 	res.Applied = true
 	return res, nil
+}
+
+// normalizeAppPolicyDNS keeps app-policy usable on every path (fresh install,
+// init migration and direct apps apply): emulated fake-IP is incompatible with
+// per-app exclude rules, and redir-host needs the sniffer to restore domains.
+func normalizeAppPolicyDNS(merged map[string]any) {
+	dns, _ := merged["dns"].(map[string]any)
+	if dns == nil {
+		dns = map[string]any{}
+		merged["dns"] = dns
+	}
+	dns["enhanced-mode"] = "redir-host"
+	for _, key := range []string{"fake-ip-range", "fake-ip-range6", "fake-ip-filter-mode", "fake-ip-filter"} {
+		delete(dns, key)
+	}
+
+	sniffer, _ := merged["sniffer"].(map[string]any)
+	if sniffer == nil {
+		sniffer = map[string]any{}
+		merged["sniffer"] = sniffer
+	}
+	sniffer["enable"] = true
+	sniffer["force-dns-mapping"] = true
+	sniffer["parse-pure-ip"] = true
+	sniffer["override-destination"] = true
+	sniff, _ := sniffer["sniff"].(map[string]any)
+	if sniff == nil {
+		sniff = map[string]any{}
+		sniffer["sniff"] = sniff
+	}
+	for _, protocol := range []struct {
+		name  string
+		ports []any
+	}{
+		{"HTTP", []any{"80", "8080-8880"}},
+		{"TLS", []any{"443", "8443"}},
+		{"QUIC", []any{"443", "8443"}},
+	} {
+		config, _ := sniff[protocol.name].(map[string]any)
+		if config == nil {
+			config = map[string]any{}
+			sniff[protocol.name] = config
+		}
+		ports, hasPorts := config["ports"].([]any)
+		if !hasPorts || len(ports) == 0 {
+			config["ports"] = append([]any{}, protocol.ports...)
+		}
+		config["override-destination"] = true
+	}
 }
 
 func uintList(in []uint32) []any {

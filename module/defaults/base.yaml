@@ -17,6 +17,20 @@ profile:
   # 关键：禁用 cache.db 的选中项持久化，避免覆盖 proxy-groups.yaml 里的 default-selected
   store-selected: false
   store-fake-ip: false
+# redir-host 按真实 IP 进入规则引擎，必须用嗅探还原域名，才能命中域名规则。
+# HTTP/TLS/QUIC 的端口可按需调整；override-destination 让嗅探出的域名真正参与匹配。
+sniffer:
+  enable: true
+  force-dns-mapping: true
+  parse-pure-ip: true
+  override-destination: true
+  sniff:
+    HTTP:
+      ports: ["80", "8080-8880"]
+    TLS:
+      ports: ["443", "8443"]
+    QUIC:
+      ports: ["443", "8443"]
 # 备用 geodata 源（当前规则只使用离线 cn_ip.mrs / cn_domain.mrs，启动无需联网下载 geodata）
 geox-url:
   geoip: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat"

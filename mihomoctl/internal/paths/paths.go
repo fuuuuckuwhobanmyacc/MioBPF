@@ -103,6 +103,13 @@ func (p Paths) RulesAutoUpdateConf() string {
 func (p Paths) RulesAutoUpdateState() string {
 	return filepath.Join(p.DataInfoDir(), "rules-auto-update.json")
 }
+
+// SystemDNSPolicyState stores the last non-empty mobile/IMS DNS selection for
+// the +.3gppnetwork.org nameserver-policy. It is separate from user config so
+// network changes do not rewrite config/dns.yaml.
+func (p Paths) SystemDNSPolicyState() string {
+	return filepath.Join(p.DataInfoDir(), "system-dns-policy.json")
+}
 func (p Paths) RulesAutoUpdateNext() string {
 	return filepath.Join(p.DataInfoDir(), "rules-auto-update.next")
 }

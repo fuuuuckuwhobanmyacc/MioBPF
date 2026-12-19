@@ -121,6 +121,7 @@ App policy:
   apps remove <user-id>:<package>
   apps apply --format json|text [--stdin] [--expected-revision SHA256]
   apps sync                     re-resolve app-policy.conf and hot reload
+  system-dns sync               refresh +.3gppnetwork.org DNS from the active mobile/IMS PDN state
 
 Hotspot / USB tethering (shared mode):
   shared status
@@ -197,6 +198,8 @@ func Dispatch(args []string, stdin io.Reader) (any, error) {
 		return cmdSmart(rest)
 	case "apps":
 		return cmdApps(rest, stdin)
+	case "system-dns":
+		return cmdSystemDNS(rest)
 	case "shared":
 		return cmdShared(rest)
 	case "oplus-gms":
@@ -351,6 +354,10 @@ func cmdInitLocked(p paths.Paths) (any, error) {
 	if merr != nil {
 		return fail(errs.Wrap(errs.CodeInternal, merr, "migrate Play exceptions"))
 	}
+	appNetMigration, anmErr := configx.MigrateAppPolicyNetworking(p)
+	if anmErr != nil {
+		return fail(errs.Wrap(errs.CodeInternal, anmErr, "migrate app-policy networking (hijack/redir-host/sniffer)"))
+	}
 	// app-policy.conf
 	policyDst := p.ConfigFragment("app-policy.conf")
 	if fsx.Exists(policyDst) {
@@ -472,6 +479,7 @@ func cmdInitLocked(p paths.Paths) (any, error) {
 		"preserved":                  preserved,
 		"secret_generated":           secret != "",
 		"play_migration":             playMigration,
+		"app_network_migration":      appNetMigration,
 		"sub_meta_migrated":          migratedSubs,
 		"mixed_port_added":           portAdded,
 		"unified_delay_added":        unifiedDelayAdded,

@@ -7,9 +7,9 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"os/exec"
-	"strings"
 	"time"
+
+	"mihomoctl/internal/androidnet"
 )
 
 const (
@@ -30,52 +30,28 @@ func androidSystemDNSServers(ctx context.Context) []netip.Addr {
 	}
 	cmdCtx, cancel := context.WithTimeout(ctx, androidDNSCommandTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(cmdCtx, dumpsys, "connectivity").Output()
+	snap, err := androidnet.ReadConnectivity(cmdCtx)
 	if err != nil {
 		return nil
 	}
-	return parseAndroidDNSServers(out)
+	return dnsStringsToAddrs(snap.AllDNSServers())
 }
 
 // parseAndroidDNSServers extracts the DnsAddresses fields printed by
 // ConnectivityService. Only addresses are retained; the surrounding output
 // contains unrelated network details and is never logged.
 func parseAndroidDNSServers(out []byte) []netip.Addr {
-	var servers []netip.Addr
-	seen := make(map[netip.Addr]struct{})
-	for _, line := range strings.Split(string(out), "\n") {
-		const label = "DnsAddresses:"
-		i := strings.Index(line, label)
-		if i < 0 {
-			continue
-		}
-		rest := line[i+len(label):]
-		end := strings.IndexByte(rest, ']')
-		if end < 0 {
-			continue
-		}
-		for _, field := range strings.Split(rest[:end], ",") {
-			value := strings.TrimSpace(field)
-			value = strings.TrimPrefix(value, "[")
-			value = strings.TrimSpace(value)
-			value = strings.TrimPrefix(value, "/")
-			value = strings.TrimSpace(value)
-			ip, err := netip.ParseAddr(value)
-			if err != nil {
-				continue
-			}
-			ip = ip.Unmap()
-			if !ip.IsValid() || ip.IsUnspecified() || ip.IsMulticast() {
-				continue
-			}
-			if _, ok := seen[ip]; ok {
-				continue
-			}
-			seen[ip] = struct{}{}
-			servers = append(servers, ip)
+	return dnsStringsToAddrs(androidnet.ParseConnectivity(out).AllDNSServers())
+}
+
+func dnsStringsToAddrs(servers []string) []netip.Addr {
+	out := make([]netip.Addr, 0, len(servers))
+	for _, value := range servers {
+		if ip, err := netip.ParseAddr(value); err == nil {
+			out = append(out, ip)
 		}
 	}
-	return servers
+	return out
 }
 
 type systemServerLookup func(ctx context.Context, host string, server netip.Addr) ([]netip.Addr, error)

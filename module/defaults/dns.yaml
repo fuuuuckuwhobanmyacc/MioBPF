@@ -3,10 +3,10 @@
 # 否则 DoT 853 会绕过 eBPF 的 53 端口劫持。
 dns:
   enable: true
-  # 关键：域名交给远端节点解析，规避手机端 AAAA 撞上 IPv4-only 节点导致断网
-  enhanced-mode: fake-ip
-  fake-ip-range: 198.18.0.1/16
-  fake-ip-filter-mode: blacklist
+  # redir-host + hijack：被接管 App 的 DNS 经 mihomo 返回真实公网 IP，TCP/UDP
+  # 继续按 UID 接管；被排除 App 拿到真实 IP 后严格按 exclude-uid / range 直连。
+  # 不再返回 198.18.0.0/15 fake-IP，否则 eBPF 会无视 UID 排除强制拦截其流量。
+  enhanced-mode: redir-host
   # 关键：不主动返回普通 AAAA 应答；远端 IPv6/双栈节点仍可走自身 IPv6 出口访问目标。
   # 第一段（手机->节点入口）由 base.yaml 的 ipv6: true 保持 IPv6 入口可用。
   ipv6: false
@@ -47,31 +47,3 @@ dns:
     rule-set:cn_domain:
       - https://dns.alidns.com/dns-query
       - https://doh.pub/dns-query
-  # 保留本地/局域网/时间同步/网络探测等必须真实解析的域名
-  fake-ip-filter:
-    - "*.lan"
-    - "*.local"
-    - "*.localdomain"
-    - "*.home.arpa"
-    - "*.arpa"
-    - "localhost.ptlogin2.qq.com"
-    - "localhost.sec.qq.com"
-    - "+.msftconnecttest.com"
-    - "+.msftncsi.com"
-    - "+.captive.apple.com"
-    - "captive.apple.com"
-    - "connectivitycheck.gstatic.com"
-    - "connectivitycheck.android.com"
-    - "time.*.com"
-    - "time.*.apple.com"
-    - "time-ios.apple.com"
-    - "ntp.*.com"
-    - "+.ntp.org"
-    - "*.pool.ntp.org"
-    - "*.ntp.org.cn"
-    - "*.time.edu.cn"
-    - "+.stun.*.*"
-    - "+.stun.*.*.*"
-    - "stun.*.*"
-    - "stun.*.*.*"
-    - "+.market.xiaomi.com"

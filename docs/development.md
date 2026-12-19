@@ -157,8 +157,8 @@ listeners:
 ### 3.1 默认配置要点
 
 - `base.yaml`：`ipv6: true`、`external-controller: 127.0.0.1:9090`、首次安装生成的 48 位十六进制随机持久 `secret`、`profile.store-selected: false`、`unified-delay: true`。
-- `inbound.yaml`：单一 `type: ebpf`（`mode: local`、`bypass-rule-set: [cn_ip]`、`local.data-plane: cgroup`、`local.dns-mode: respect_policy`、`ipv6: true`、`bypass-private-address: true`）；不叠加 TUN。`apppolicy.Apply` 会再次固定 `local.dns-mode: respect_policy`：Fake-IP 目标会被无条件接管，`hijack` 会让 UID include/exclude（包括通话安全边界）失效。
-- `dns.yaml`：`enhanced-mode: fake-ip`、`dns.ipv6: false`；`default-nameserver` / `proxy-server-nameserver` 为国内 IP 直连 DNS；`nameserver` 为经 `#PROXY` 的海外 DoH；Google Play 域名 `nameserver-policy` 排在 `rule-set:cn_domain` 之前；`fake-ip-filter` 不含 `cn_domain`。
+- `inbound.yaml`：单一 `type: ebpf`（`mode: local`、`bypass-rule-set: [cn_ip]`、`local.data-plane: cgroup`、`local.dns-mode: hijack`、`ipv6: true`、`bypass-private-address: true`）；不叠加 TUN。`apppolicy.Apply` 固定 `local.dns-mode: hijack`。
+- `dns.yaml`：`enhanced-mode: redir-host`、`dns.ipv6: false`；`default-nameserver` / `proxy-server-nameserver` 为国内 IP 直连 DNS；`nameserver` 为经 `#PROXY` 的海外 DoH；Google Play 域名 `nameserver-policy` 排在 `rule-set:cn_domain` 之前。不再使用 fake-ip（因为 fake-ip 目标会无视 UID 排除被强制接管）。`base.yaml` 的 `sniffer` 开启 TLS SNI / HTTP Host / QUIC，恢复 redir-host 下的域名匹配。
 - `proxy-groups.yaml`：`PROXY`（`type: select`）+ `SMART`（`type: smart`）。首次无订阅时 `PROXY` 默认 `DIRECT` 且 `SMART` 带 `REJECT` 占位；首次 `sub add` 移除占位。
 - `rules.yaml`：`cn_ip`/`cn_domain` 使用 `type: file` 与 `__DATA_DIR__/rules/*.mrs`；Play 8 条显式 PROXY 规则位于 `RULE-SET,cn_domain,DIRECT` 之前；`RULE-SET,cn_ip,DIRECT,no-resolve`；`MATCH,PROXY`。
 - `app-policy.conf`：默认 `0:com.android.phone bypass`、`0:com.android.providers.telephony bypass`（保障 IMS/VoLTE）。
@@ -186,7 +186,7 @@ listeners:
   - `proxy` 与 `bypass` 是两套独立名单，同一 key 可以各出现一次，切换模式不清空另一套。
 - 无显式 mode 头的旧文件保留旧推断（任意 proxy 行 → whitelist，非空 → blacklist，空 → off）和旧 whitelist bypass 例外语义。
 - 强制安全边界（独立于模式、不可被条目覆盖）：每个已发现 Android 用户的 `appId < 10000`（`uid % 100000`）加入 `exclude-uid-range`；`cmd role get-role-holders --user N android.app.role.DIALER|SMS` 与 `cmd package query-services --user N -a android.telephony.ims.ImsService|android.service.carrier.CarrierService --brief` 解析出的 UID 强制排除。命令非零退出、超时、输出无法解析或包名解析不到 UID 时 `Resolve` 返回错误（fail-closed）。
-- 因为 Fake-IP 目标会无视 UID 策略被强制接管，`apppolicy.Apply` 将 `local.dns-mode` 固定为 `respect_policy`：被接管 UID 仍劫持 DNS；被排除 UID 先用系统解析再直连。
+- DNS 使用 `hijack` + `redir-host`：所有 App 的 DNS 先经 mihomo（含 `nameserver-policy`）返回真实 IP；随后 TCP/UDP 按 include/exclude UID 接管或直连。`apppolicy.Apply` 与 `migrateAppPolicyNetworking` 统一固定该组合并补齐 sniffer。动态 `+.3gppnetwork.org` 的移动/IMS DNS 由 `mihomoctl system-dns sync` 存入独立 state；本机实测 iQOO extra: ims 的 DNS 即使绑定 `rmnet_data2` 也超时，`3gnet` 移动数据 DNS 绑定 `rmnet_data1` 可用。
 - UID = `user-id * 100000 + appId`；解析来源优先 `pm list packages -U --user <id>`。
 - 变更通过 `apps apply` 的一次完整快照原子写入并 `merge` 校验；运行中 `PUT /configs` 热重载。
 

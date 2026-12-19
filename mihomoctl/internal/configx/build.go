@@ -258,6 +258,7 @@ func build(p paths.Paths, validate bool) (*BuildResult, error) {
 	}
 	res.AppPolicy = appRes
 	res.Warnings = append(res.Warnings, appRes.Warnings...)
+	res.Warnings = append(res.Warnings, injectSystemDNSPolicy(merged, p)...)
 
 	sharedInfo, err := iface.ApplyMerge(merged)
 	if err != nil {

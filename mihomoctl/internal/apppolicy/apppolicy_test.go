@@ -89,8 +89,31 @@ func TestParseAndResolveMultiUser(t *testing.T) {
 		t.Fatalf("apply err=%v applied=%v", err, applied)
 	}
 	local := merged["listeners"].([]any)[0].(map[string]any)["local"].(map[string]any)
-	if local["dns-mode"] != "respect_policy" {
-		t.Fatalf("app-policy must make eBPF DNS hijack respect the UID policy, got %v", local["dns-mode"])
+	if local["dns-mode"] != "hijack" {
+		t.Fatalf("app-policy must hijack DNS while using redir-host (not fake-ip), got %v", local["dns-mode"])
+	}
+	dns := merged["dns"].(map[string]any)
+	if dns["enhanced-mode"] != "redir-host" {
+		t.Fatalf("app-policy must use real-IP answers (redir-host), got %v", dns["enhanced-mode"])
+	}
+	for _, key := range []string{"fake-ip-range", "fake-ip-range6", "fake-ip-filter-mode", "fake-ip-filter"} {
+		if _, ok := dns[key]; ok {
+			t.Fatalf("app-policy must remove stale %s from runtime DNS config", key)
+		}
+	}
+	sniffer := merged["sniffer"].(map[string]any)
+	if sniffer["enable"] != true || sniffer["force-dns-mapping"] != true || sniffer["parse-pure-ip"] != true || sniffer["override-destination"] != true {
+		t.Fatalf("app-policy must enable sniffer with domain restoration: %v", sniffer)
+	}
+	sniffProtocols := sniffer["sniff"].(map[string]any)
+	for _, protocol := range []string{"HTTP", "TLS", "QUIC"} {
+		config, ok := sniffProtocols[protocol].(map[string]any)
+		if !ok || config["override-destination"] != true {
+			t.Fatalf("sniffer protocol %s missing or not overriding destination: %v", protocol, config)
+		}
+		if ports, _ := config["ports"].([]any); len(ports) == 0 {
+			t.Fatalf("sniffer protocol %s has no ports", protocol)
+		}
 	}
 	inc, _ := local["include-uid"].([]any)
 	exc, _ := local["exclude-uid"].([]any)
