@@ -343,3 +343,15 @@ RPC 层错误码（不走 `ErrorInfo`）：`bad_frame`、`frame_too_large`、`ba
     `DaemonClient.procMetrics` 返回 `ticks=7654 rss=76072 total=11603512`。
 - 重新安装干净 8e667cc APK（sha `bdb72930…ba0d`），删除 `/data/local/tmp/phase2d-recovery`；
   最终 vivo 状态：daemon 12647、supervisor 12646、core 20708。
+
+### 8.1 OnePlus PKG110 重连后同步 8e667cc
+
+- 重连时设备仍是上一轮 2c：模块 `mihomoctl` `a23fd444…`、App `1ca9f2ac…`、daemon 31416、
+  supervisor 31048、core 28805。
+- 刷入 8e667cc 的 `mihomoctl`（`78885c68…0a31`）并 kill 旧 daemon → supervisor 退避 2s 后
+  自动拉起新 daemon **10091**（supervisor 31048 不变）；core 仍为 28805。
+- `metrics.proc`（pid 28805）→ `ok:true`：`ticks=2300`、`rss_kb=91340`、`total_kb=11482992`。
+- 安装 8e667cc APK（sha `bdb72930…ba0d`），force-stop 后冷启动 MainActivity 正常，无 FATAL；
+  仪表盘显示运行中、CPU 0.1%、内存 0.7%（截图 `D:\deepseek\phase2d-device\screen-main-onep-8e667cc-cold.png`，本地）。
+  最终清理 `/data/local/tmp/phase2d-onep`；OnePlus 最终 daemon 10091 / supervisor 31048 / core 28805，
+  模块二进制 hash `78885c68…0a31`、APK hash `bdb72930…ba0d`。
