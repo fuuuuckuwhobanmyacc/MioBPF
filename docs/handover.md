@@ -7,7 +7,7 @@
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-19 11:10）：模块 v1.0.18、控制器 v1.0.10。第 20 节为本轮成果：统一延迟 `unified-delay: true` 默认开启（新装默认 + `mihomoctl init` 幂等补写，真机已验证）；控制器四主 Tab 改单行顶层大标题（`SingleRowTopAppBar`）、节点页测速图标/自定义订阅切换栏/Smart 活跃节点副文案/延迟阈值、设置页去磁贴入口并重做关于页、订阅卡片改为图标操作方案 A（`↻` + `⋯` 面板/复制链接/整卡进编辑）、订阅编辑页改版（`SmallTopAppBar`、唯一「保存并更新」、中性输入框、折叠高级选项）。已重建 `dist/MioBPF-v1.0.18.zip`，提交 `c0ae642` 推送 `origin/main`，并已创建 GitHub Release `v1.0.18`（id `488731230`），ZIP 与 APK 附件均 `uploaded`、digest 与本地一致。**
+**最新状态（2026-12-19 11:10）：模块 v1.0.18、控制器 v1.0.10。第 20 节为本轮成果：统一延迟 `unified-delay: true` 默认开启（新装默认 + `mihomoctl init` 幂等补写，真机已验证）；控制器四主 Tab 改单行顶层大标题（`SingleRowTopAppBar`）、节点页测速图标/自定义订阅切换栏/Smart 活跃节点副文案/延迟阈值、设置页去磁贴入口并重做关于页、订阅卡片改为图标操作方案 A（`↻` + `⋯` 面板/复制链接/整卡进编辑）、订阅编辑页改版（`SmallTopAppBar`、唯一「保存并更新」、中性输入框、折叠高级选项）。已重建 `dist/MioBPF-v1.0.18.zip`，提交 `c0ae642` 推送 `origin/main`，并已创建 GitHub Release `v1.0.18`（id `488731230`），ZIP 与 APK 附件均 `uploaded`、digest 与本地一致；真机已刷入 v1.0.18（App 自动升级到 v1.0.10），启动核心后 `ebpf hybrid`、`g204=204`。**
 
 **v1.0.15 发布时状态（2026-12-18 20:30）：模块 v1.0.15、控制器 v1.0.9。第 17 节修复 direct 订阅的 FakeIP 劫持并让真正卸载默认清理持久数据，README 增加使用要求，ZIP 已重构建并通过 Go 单测、隔离卸载回归和真机验证。提交 `31cd10f` 已推送到 `origin/main`，GitHub Release `v1.0.15` 已发布（id `487862002`），ZIP 与 APK 附件均为 `uploaded`，`releases/latest` 当时指向 v1.0.15，详见 17.4。**
 
@@ -779,3 +779,8 @@ mihomoctl start
   - `dist/MioBPF-Controller-v1.0.10.apk`：1,521,035 B，SHA-256 `80162735823cc37a32b916033873a6ddda71f6733a93a57a70297c5c810f8e15`
   - 内置 `build/mihomoctl-arm64`：SHA-256 `6377ed2b692f19f6a848a01f66088da732ebff82ba63d8ec6f9b8c72618296ef`（与真机验证二进制一致）
 - 发布：已提交 `c0ae642` 推送 `origin/main`，并创建 GitHub Release `v1.0.18`（id `488731230`，https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.18），上传 `MioBPF-v1.0.18.zip` 与 `MioBPF-Controller-v1.0.10.apk`，GitHub digest 与本地 SHA-256 一致。真机模块仍运行旧安装目录（模块 zip 未刷入），CLI 已为 v1.0.18 对应二进制并已启用 `unified-delay`，App 已是 v1.0.10。
+
+### 20.4 真机刷入 v1.0.18 验证（2026-12-19 11:15）
+
+- `ksud module install /sdcard/Download/MioBPF-v1.0.18.zip` 成功；安装日志：内置控制器 v1.0.10（code 11）自动安装完成；重启后模块 `v1.0.18` / `20261230`，App `1.0.10` / `11`，CLI SHA `6377ed2b…96ef`，`unified-delay: true` 在 config 与 runtime 中保留，模块目录无 `webroot`。
+- 设备自启动仍按既有配置关闭；手动 `mihomoctl start` 后 `pid 8927`、`ebpf hybrid`（cgroup + packet_rewrite），核心 API 正常，`http://www.google.com/generate_204` → 204、`https://www.baidu.com` → 200；关于页截图见 `docs/v1019-ui/flash-about.png`。真机已升级到 v1.0.18 / 控制器 v1.0.10。

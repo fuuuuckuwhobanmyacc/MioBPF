@@ -19,6 +19,18 @@
 | 订阅编辑页改版：顶栏改 `SmallTopAppBar`（仅返回 + 紧凑标题）、去右上 ✓、底部唯一按钮「保存并更新」、输入框中性底色 + 淡占位符、自动更新→更新间隔(关闭置灰)→更新方式 顺序、高级选项默认折叠（点击展开 只包含/排除/自定义请求头） | 通过：折叠/展开两态与编辑态（自动更新开启时更新间隔可点）截图确认 | `editor-collapsed.png`、`editor-expanded.png` |
 | 统一延迟 `unified-delay: true`：新装默认写入 `module/defaults/base.yaml`；旧配置由 `mihomoctl init` 幂等补写 | 通过：真机原 `base.yaml` 无该键，运行新 CLI `init` 返回 `unified_delay_added:true`，`config/base.yaml:22` 与 `runtime/config.yaml:214` 均出现 `unified-delay: true`，第二次 `init` 返回 `false`，热重载后核心 `reachable:true` | — |
 
+## 刷入 v1.0.18 模块包验证（真机）
+
+- 安装前：模块 v1.0.16 / App v1.0.9（code 10）/ CLI 已是 `6377ed2b…96ef` / `unified-delay: true` 已存在。
+- `ksud module install MioBPF-v1.0.18.zip`：安装日志显示「安装内置控制器 App v1.0.10（code 11）→ 控制器 App 安装完成」；模块升级成功。
+- 重启后（`sys.boot_completed=1`）核对：
+  - `/data/adb/modules/mihomo-ebpf/module.prop`：`version=v1.0.18` / `versionCode=20261230`；无 `webroot`；`controller/version.txt` 为 1.0.10/11。
+  - App：`versionName=1.0.10` / `versionCode=11`（由模块自动升级）。
+  - CLI SHA-256 `6377ed2b692f19f6a848a01f66088da732ebff82ba63d8ec6f9b8c72618296ef`。
+  - `config/base.yaml:22` 与 `runtime/config.yaml:214` 的 `unified-delay: true` 在覆盖升级后保留。
+  - 自启动按既有配置关闭（`autostart.conf`，重启后核心未自动拉起，符合预期）；手动 `mihomoctl start` 后 `pid 8927`、`ebpf hybrid`（local cgroup + shared packet_rewrite）、核心 API `/version` 正常，`g204=204`、`baidu=200`。
+  - 关于页截图：`flash-about.png`（控制器 1.0.10 / 模块 v1.0.18 / 核心 alpha-smart-319c9cd-ebpf）。
+
 ## 备注
 
 - 打开 `nodes2.png` 前设备处于手动选中节点（TW-台湾 02），Smart 卡片显示 `自动`；测试中临时切到 Smart 组验证副文案，随后已恢复 `PROXY = [免流云机场] TW-台湾 02`。
