@@ -99,6 +99,55 @@ func migrateAppPolicyDNS(data []byte) ([]byte, []string, error) {
 			changed = true
 		}
 	}
+	proxyAAAAFiltered := false
+	// Route-aware AAAA: dns.ipv6=true lets direct/cn_domain/3gpp queries return
+	// AAAA, while the proxy-routed DoH upstreams disable type 28 with mihomo's
+	// native per-upstream parameter. Only add the marker to #PROXY entries so a
+	// user can still toggle dns.ipv6 off later without migration re-enabling it.
+	filterNode := func(n *yaml.Node) {
+		if n == nil || n.Kind != yaml.ScalarNode || !strings.Contains(n.Value, "://") {
+			return
+		}
+		at := strings.Index(n.Value, "#")
+		if at < 0 {
+			return
+		}
+		hasProxy, hasDisable := false, false
+		for _, part := range strings.Split(n.Value[at+1:], "&") {
+			switch part {
+			case "PROXY":
+				hasProxy = true
+			case "disable-qtype-28=true", "disable-ipv6=true":
+				hasDisable = true
+			}
+		}
+		if !hasProxy || hasDisable {
+			return
+		}
+		n.Value += "&disable-qtype-28=true"
+		proxyAAAAFiltered = true
+		changed = true
+	}
+	if ns := yamlutil.MapGet(dns, "nameserver"); ns != nil && ns.Kind == yaml.SequenceNode {
+		for _, item := range ns.Content {
+			filterNode(item)
+		}
+	}
+	if policy := yamlutil.MapGet(dns, "nameserver-policy"); policy != nil && policy.Kind == yaml.MappingNode {
+		for i := 1; i < len(policy.Content); i += 2 {
+			value := policy.Content[i]
+			if value.Kind != yaml.SequenceNode {
+				continue
+			}
+			for _, item := range value.Content {
+				filterNode(item)
+			}
+		}
+	}
+	if proxyAAAAFiltered && strings.TrimSpace(yamlutil.ScalarValue(yamlutil.MapGet(dns, "ipv6"))) != "true" {
+		yamlutil.MapSet(dns, "ipv6", yamlutil.BoolNode(true))
+		changed = true
+	}
 	if !changed {
 		return data, nil, nil
 	}

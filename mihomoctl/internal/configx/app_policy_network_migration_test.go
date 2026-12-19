@@ -109,3 +109,56 @@ func TestMigrateAppPolicyNetworkingKeepsCustomSniffPorts(t *testing.T) {
 		t.Fatalf("unexpected custom TLS port count:\n%s", base)
 	}
 }
+
+func TestMigrateAppPolicyDNSAddsProxyOnlyAAAAFilter(t *testing.T) {
+	p := migrationTestPaths(t)
+	old := `dns:
+  enable: true
+  enhanced-mode: fake-ip
+  ipv6: false
+  nameserver:
+    - https://dns.google/dns-query#PROXY
+    - https://cloudflare-dns.com/dns-query#PROXY
+  nameserver-policy:
+    "+.play.example":
+      - https://dns.google/dns-query#PROXY
+    rule-set:cn_domain:
+      - https://dns.alidns.com/dns-query
+`
+	path := p.ConfigFragment("dns.yaml")
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := MigrateAppPolicyNetworking(p); err != nil {
+		t.Fatal(err)
+	}
+	got := readMigrationFile(t, path)
+	for _, want := range []string{
+		"enhanced-mode: redir-host",
+		"ipv6: true",
+		"https://dns.google/dns-query#PROXY&disable-qtype-28=true",
+		"https://cloudflare-dns.com/dns-query#PROXY&disable-qtype-28=true",
+		"https://dns.alidns.com/dns-query",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("migrated DNS config missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "https://dns.alidns.com/dns-query&disable") || strings.Contains(got, "https://dns.alidns.com/dns-query#PROXY") {
+		t.Fatalf("domestic/direct DNS must keep AAAA support:\n%s", got)
+	}
+	if strings.Count(got, "disable-qtype-28=true") != 3 {
+		t.Fatalf("expected the three proxy-routed entries to be filtered exactly once:\n%s", got)
+	}
+	// After migration a user can explicitly switch DNS IPv6 off; a later init
+	// must not silently flip it back on because the markers already exist.
+	if err := os.WriteFile(path, []byte(strings.Replace(got, "ipv6: true", "ipv6: false", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := MigrateAppPolicyNetworking(p); err != nil {
+		t.Fatal(err)
+	}
+	if after := readMigrationFile(t, path); !strings.Contains(after, "ipv6: false") {
+		t.Fatalf("migration reset a user's explicit dns.ipv6=false:\n%s", after)
+	}
+}

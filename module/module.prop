@@ -1,6 +1,6 @@
 id=mihomo-ebpf
 name=MioBPF
-version=v1.0.25
-versionCode=20261237
+version=v1.0.26
+versionCode=20261238
 author=mihomo-ebpf
 description=MioBPF — liuran001/mihomo smart+eBPF 透明代理（arm64-v8a，Android 11 / API 30+，内置控制器 App；免 Root UDS 守护进程、redir-host + hijack + sniffer、三层通话安全边界、ColorOS/Oplus GMS 联网限制自愈；Magisk / KernelSU / APatch）

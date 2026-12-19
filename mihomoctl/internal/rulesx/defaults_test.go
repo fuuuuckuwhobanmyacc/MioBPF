@@ -144,6 +144,7 @@ func TestDefaultDNSDoesNotMixOverseasAndDomesticResolvers(t *testing.T) {
 	var doc struct {
 		DNS struct {
 			EnhancedMode string   `yaml:"enhanced-mode"`
+			IPv6         bool     `yaml:"ipv6"`
 			Nameserver   []string `yaml:"nameserver"`
 		} `yaml:"dns"`
 	}
@@ -153,6 +154,9 @@ func TestDefaultDNSDoesNotMixOverseasAndDomesticResolvers(t *testing.T) {
 	if doc.DNS.EnhancedMode != "redir-host" {
 		t.Errorf("default enhanced-mode=%q, want redir-host", doc.DNS.EnhancedMode)
 	}
+	if !doc.DNS.IPv6 {
+		t.Error("default dns.ipv6 must be true so direct/cn_domain/3gpp paths can receive AAAA")
+	}
 	if len(doc.DNS.Nameserver) == 0 {
 		t.Fatal("default dns.yaml has no global nameserver")
 	}
@@ -161,12 +165,40 @@ func TestDefaultDNSDoesNotMixOverseasAndDomesticResolvers(t *testing.T) {
 		"dns.alidns.com", "doh.pub", "doh.360.cn", "dns.114dns.com",
 	}
 	for _, server := range doc.DNS.Nameserver {
-		if !strings.Contains(server, "://") || !strings.HasSuffix(server, "#PROXY") {
-			t.Errorf("global nameserver %q must be a proxy-routed DoH/DoT URL ending in #PROXY", server)
+		at := strings.Index(server, "#")
+		if !strings.Contains(server, "://") || at < 0 {
+			t.Errorf("global nameserver %q must be a proxy-routed DoH/DoT URL with #PROXY", server)
+			continue
+		}
+		fragments := strings.Split(server[at+1:], "&")
+		hasProxy, disablesAAAA := false, false
+		for _, fragment := range fragments {
+			switch fragment {
+			case "PROXY":
+				hasProxy = true
+			case "disable-qtype-28=true", "disable-ipv6=true":
+				disablesAAAA = true
+			}
+		}
+		if !hasProxy {
+			t.Errorf("global nameserver %q is not routed through #PROXY", server)
+		}
+		if !disablesAAAA {
+			t.Errorf("global proxy nameserver %q must disable AAAA (disable-qtype-28=true) so IPv4-only nodes stay IPv4-only", server)
 		}
 		for _, token := range domestic {
 			if strings.Contains(strings.ToLower(server), token) {
 				t.Errorf("global nameserver %q mixes in domestic resolver %q; overseas queries could leak or race", server, token)
+			}
+		}
+	}
+	// The explicit Google Play policies use the same proxy-routed DoH pair;
+	// they must carry the same native AAAA filter, while direct/domestic
+	// resolvers (cn_domain) must keep AAAA for IPv6-capable networks.
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.Contains(line, "://") && strings.Contains(line, "#PROXY") {
+			if !strings.Contains(line, "disable-qtype-28=true") && !strings.Contains(line, "disable-ipv6=true") {
+				t.Errorf("proxy nameserver %q is missing native AAAA filter", strings.TrimSpace(line))
 			}
 		}
 	}
