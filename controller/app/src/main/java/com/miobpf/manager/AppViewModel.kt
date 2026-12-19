@@ -19,6 +19,7 @@ import com.miobpf.manager.core.NodesData
 import com.miobpf.manager.core.ProbeItem
 import com.miobpf.manager.core.RootShell
 import com.miobpf.manager.core.RuleFileInfo
+import com.miobpf.manager.core.RulesAutoStatus
 import com.miobpf.manager.core.ServiceStatus
 import com.miobpf.manager.core.SubInfo
 import com.miobpf.manager.core.SubscriptionDraft
@@ -83,6 +84,9 @@ data class UiState(
     val failedDelays: Set<String> = emptySet(),
     val core: CoreStatus = CoreStatus(),
     val rules: List<RuleFileInfo> = emptyList(),
+    val rulesAuto: RulesAutoStatus = RulesAutoStatus(),
+    val rulesUpdating: Set<String> = emptySet(),
+    val rulesUpdatingAll: Boolean = false,
     val appsPolicy: AppsPolicy = AppsPolicy(),
     val probe: List<ProbeItem> = emptyList(),
     val logs: String = "",
@@ -915,8 +919,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!ready()) return
         viewModelScope.launch {
             try {
-                val (files, _) = repo.rulesList()
-                update { it.copy(rules = files) }
+                val (files, _, auto) = repo.rulesList()
+                update { it.copy(rules = files, rulesAuto = auto) }
             } catch (e: Exception) {
                 notify(e.message ?: "读取规则集失败")
             }
@@ -924,18 +928,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateRule(name: String) {
+        val cur = _state.value
+        if (cur.rulesUpdatingAll || cur.rulesUpdating.isNotEmpty()) return
+        if (!readyOrHint()) return
+        viewModelScope.launch {
+            if (name == "all") {
+                update { it.copy(rulesUpdatingAll = true) }
+            } else {
+                update { it.copy(rulesUpdating = it.rulesUpdating + name) }
+            }
+            try {
+                val outcome = repo.rulesUpdate(name)
+                val label = if (name == "all") "规则集" else "规则集 $name"
+                notify(if (outcome == "unchanged") "$label 已是最新" else "$label 已更新")
+            } catch (e: Exception) {
+                notify(e.message ?: "更新规则集失败")
+            } finally {
+                if (name == "all") {
+                    update { it.copy(rulesUpdatingAll = false) }
+                } else {
+                    update { it.copy(rulesUpdating = it.rulesUpdating - name) }
+                }
+                loadRules()
+            }
+        }
+    }
+
+    fun setRulesAutoUpdate(enabled: Boolean) {
         if (_state.value.busy) return
         if (!readyOrHint()) return
         viewModelScope.launch {
             update { it.copy(busy = true) }
             try {
-                repo.rulesUpdate(name)
+                repo.rulesSetAutoUpdate(enabled)
                 update { it.copy(busy = false) }
-                notify("规则集 $name 已更新")
+                notify(if (enabled) "已开启规则集自动更新（每 24 小时，核心运行时检查）" else "已关闭规则集自动更新")
                 loadRules()
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
-                notify(e.message ?: "更新规则集失败")
+                notify(e.message ?: "设置规则自动更新失败")
             }
         }
     }
@@ -1054,15 +1085,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadLogs(target: String) {
+    fun loadLogs(target: String, onLoaded: (Boolean) -> Unit = {}) {
         if (!ready()) return
         viewModelScope.launch {
             update { it.copy(logsTarget = target) }
             try {
                 val text = repo.logs(target)
                 update { it.copy(logs = text) }
+                onLoaded(true)
             } catch (e: Exception) {
                 notify(e.message ?: "读取日志失败")
+                onLoaded(false)
             }
         }
     }

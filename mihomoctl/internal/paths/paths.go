@@ -97,6 +97,18 @@ func (p Paths) AutostartFile() string {
 func (p Paths) OplusGmsConf() string {
 	return filepath.Join(p.ConfigDir(), "oplus-gms.conf")
 }
+func (p Paths) RulesAutoUpdateConf() string {
+	return filepath.Join(p.ConfigDir(), "rules-auto-update.conf")
+}
+func (p Paths) RulesAutoUpdateState() string {
+	return filepath.Join(p.DataInfoDir(), "rules-auto-update.json")
+}
+func (p Paths) RulesAutoUpdateNext() string {
+	return filepath.Join(p.DataInfoDir(), "rules-auto-update.next")
+}
+func (p Paths) RulesAutoLock() string {
+	return filepath.Join(p.CacheDir(), "rules-auto-update.lock")
+}
 func (p Paths) ProviderFile(name string) string {
 	return filepath.Join(p.ProvidersDir(), name+".yaml")
 }

@@ -2,11 +2,13 @@ package com.miobpf.manager.feature.settings
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -16,14 +18,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,26 +50,33 @@ import com.miobpf.manager.AppViewModel
 import com.miobpf.manager.R
 import com.miobpf.manager.UiState
 import com.miobpf.manager.core.AppPolicyEntry
-import com.miobpf.manager.ui.component.AdaptiveTopAppBar
+import com.miobpf.manager.core.ProbeItem
 import com.miobpf.manager.ui.component.AppCard
-import com.miobpf.manager.ui.component.BackIconButton
-import com.miobpf.manager.ui.component.BlurredBar
+import com.miobpf.manager.ui.component.CircleActionButton
 import com.miobpf.manager.ui.component.HintCard
 import com.miobpf.manager.ui.component.InfoRow
+import com.miobpf.manager.ui.component.SecondaryTopBar
+import com.miobpf.manager.ui.component.SelectionTabs
 import com.miobpf.manager.ui.component.StatusTag
-import com.miobpf.manager.ui.component.rememberBlurBackdrop
 import com.miobpf.manager.ui.formatBytes
+import com.miobpf.manager.ui.formatIso
+import com.miobpf.manager.ui.formatLogsNewestFirst
+import com.miobpf.manager.ui.formatServiceLogsNewestFirst
 import com.miobpf.manager.ui.shortSha
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -73,23 +90,18 @@ private data class InstalledApp(val pkg: String, val label: String)
 private fun DetailScaffold(
     title: String,
     onBack: () -> Unit,
-    actions: @Composable () -> Unit = {},
+    barColor: Color = colorScheme.surface.copy(alpha = 0.92f),
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    val scrollBehavior = MiuixScrollBehavior()
-    val backdrop = rememberBlurBackdrop()
-    val barColor = if (backdrop != null) Color.Transparent else colorScheme.surface
     Scaffold(
         topBar = {
-            BlurredBar(backdrop) {
-                AdaptiveTopAppBar(
-                    title = title,
-                    color = barColor,
-                    scrollBehavior = scrollBehavior,
-                    navigationIcon = { BackIconButton(onClick = onBack) },
-                    actions = { actions() },
-                )
-            }
+            SecondaryTopBar(
+                title = title,
+                onBack = onBack,
+                color = barColor,
+                actions = actions,
+            )
         },
         contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
     ) { innerPadding -> content(innerPadding) }
@@ -324,9 +336,33 @@ private suspend fun loadInstalledApps(context: android.content.Context): List<In
 
 @Composable
 fun RulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
+    val anyUpdating = state.rulesUpdatingAll || state.rulesUpdating.isNotEmpty()
     DetailScaffold(
         title = stringResource(R.string.rules_title),
         onBack = onBack,
+        actions = {
+            IconButton(
+                onClick = { viewModel.updateRule("all") },
+                enabled = !anyUpdating,
+            ) {
+                if (state.rulesUpdatingAll) {
+                    InfiniteProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = colorScheme.primary,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = stringResource(R.string.subs_update_all),
+                        tint = if (anyUpdating) {
+                            colorScheme.onSurfaceVariantSummary.copy(alpha = 0.38f)
+                        } else {
+                            colorScheme.onSurface
+                        },
+                    )
+                }
+            }
+        },
     ) { innerPadding ->
         LaunchedEffect(Unit) { viewModel.loadRules() }
         LazyColumn(
@@ -337,53 +373,130 @@ fun RulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
             ),
             overscrollEffect = null,
         ) {
-            if (state.rules.isEmpty()) {
-                item { HintCard(text = stringResource(R.string.rules_empty)) }
-            }
-            if (state.rules.size > 1) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(
-                            text = stringResource(R.string.subs_update_all),
-                            enabled = !state.busy,
-                            onClick = { viewModel.updateRule("all") },
-                        )
+            item {
+                AppCard(modifier = Modifier.padding(top = 4.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.rules_auto_title),
+                                    style = MiuixTheme.textStyles.body1,
+                                    color = colorScheme.onSurface,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = stringResource(R.string.rules_auto_summary),
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                            Switch(
+                                checked = state.rulesAuto.enabled,
+                                onCheckedChange = { enabled -> if (!state.busy) viewModel.setRulesAutoUpdate(enabled) },
+                                enabled = !state.busy,
+                            )
+                        }
+                        if (state.rulesAuto.lastUpdated.isNotBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(R.string.rules_auto_last, formatIso(state.rulesAuto.lastUpdated)),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        if (state.rulesAuto.enabled && state.rulesAuto.nextAttempt.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.rules_auto_next, formatIso(state.rulesAuto.nextAttempt)),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        if (state.rulesAuto.lastError.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.rules_auto_error, state.rulesAuto.lastError),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = colorScheme.error,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
+            if (state.rules.isEmpty()) {
+                item {
+                    HintCard(
+                        text = stringResource(R.string.rules_empty),
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
             items(state.rules, key = { it.name }) { rule ->
-                AppCard(modifier = Modifier.padding(top = 8.dp)) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                val updating = rule.name in state.rulesUpdating
+                val busy = state.rulesUpdatingAll || state.rulesUpdating.isNotEmpty()
+                Card(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = rule.name,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    style = MiuixTheme.textStyles.title4,
+                                    color = colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!rule.valid) {
+                                    Spacer(Modifier.width(8.dp))
+                                    StatusTag(
+                                        label = stringResource(
+                                            if (rule.missing) R.string.rules_missing else R.string.rules_failed,
+                                        ),
+                                        backgroundColor = colorScheme.error.copy(alpha = 0.15f),
+                                        contentColor = colorScheme.error,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
                             Text(
-                                text = rule.name,
-                                modifier = Modifier.weight(1f),
-                                style = MiuixTheme.textStyles.title4,
-                                color = colorScheme.onSurface,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            StatusTag(
-                                label = stringResource(if (rule.valid) R.string.rules_valid else R.string.rules_invalid),
-                                backgroundColor = if (rule.valid) Color(0xFF32A852).copy(alpha = 0.15f) else colorScheme.error.copy(alpha = 0.15f),
-                                contentColor = if (rule.valid) Color(0xFF32A852) else colorScheme.error,
+                                text = if (rule.missing) {
+                                    stringResource(R.string.rules_missing_desc)
+                                } else {
+                                    "${formatBytes(rule.size)} · ${shortSha(rule.sha256)}"
+                                },
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = if (rule.missing) colorScheme.error else colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "${formatBytes(rule.size)} · ${shortSha(rule.sha256)}",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = colorScheme.onSurfaceVariantSummary,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(
-                            text = stringResource(R.string.rules_update),
-                            enabled = !state.busy,
+                        Spacer(Modifier.width(8.dp))
+                        CircleActionButton(
+                            enabled = !busy,
                             onClick = { viewModel.updateRule(rule.name) },
-                        )
+                        ) {
+                            if (updating) {
+                                InfiniteProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = colorScheme.primary,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = stringResource(R.string.rules_update),
+                                    tint = colorScheme.onSurfaceVariantActions,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -393,71 +506,108 @@ fun RulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
 
 // ---------------- Probe ----------------
 
+private val KernelProbeKeys = setOf("kernel", "cgroup2", "bpffs", "tc", "selinux")
+
+@Composable
+private fun ProbeRow(item: ProbeItem) {
+    val (tag, color) = when (item.status.lowercase()) {
+        "ok" -> "OK" to Color(0xFF32A852)
+        "warn" -> "WARN" to Color(0xFFE39A20)
+        "fail" -> "FAIL" to colorScheme.error
+        else -> "N/A" to colorScheme.onSurfaceVariantSummary
+    }
+    val subtitle = listOf(item.value.trim(), item.detail.trim())
+        .filter { it.isNotEmpty() }
+        .joinToString(" · ")
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.label,
+                style = MiuixTheme.textStyles.body2,
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotBlank()) {
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    text = subtitle,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        StatusTag(
+            label = tag,
+            backgroundColor = color.copy(alpha = 0.15f),
+            contentColor = color,
+        )
+    }
+}
+
 @Composable
 fun ProbeScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
     DetailScaffold(
         title = stringResource(R.string.probe_title),
         onBack = onBack,
+        actions = {
+            IconButton(onClick = { viewModel.loadProbe() }) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.probe_refresh),
+                    tint = colorScheme.onSurface,
+                )
+            }
+        },
     ) { innerPadding ->
         LaunchedEffect(Unit) { viewModel.loadProbe() }
+        val groups = listOf(
+            stringResource(R.string.probe_group_kernel) to state.probe.filter { it.key in KernelProbeKeys },
+            stringResource(R.string.probe_group_system) to state.probe.filter { it.key !in KernelProbeKeys },
+        )
         LazyColumn(
             modifier = Modifier.fillMaxSize().scrollEndHaptic().overScrollVertical().padding(horizontal = 12.dp),
             contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 8.dp,
+                top = innerPadding.calculateTopPadding() + 4.dp,
                 bottom = innerPadding.calculateBottomPadding() + 16.dp,
             ),
             overscrollEffect = null,
         ) {
-            items(state.probe, key = { it.key }) { item ->
-                val color = when (item.status) {
-                    "ok" -> Color(0xFF32A852)
-                    "warn" -> Color(0xFFE39A20)
-                    "fail" -> colorScheme.error
-                    else -> colorScheme.onSurfaceVariantSummary
-                }
-                AppCard(modifier = Modifier.padding(top = 8.dp)) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = item.label,
-                                modifier = Modifier.weight(1f),
-                                style = MiuixTheme.textStyles.body1,
-                                color = colorScheme.onSurface,
-                            )
-                            StatusTag(
-                                label = item.status.uppercase(),
-                                backgroundColor = color.copy(alpha = 0.15f),
-                                contentColor = color,
-                            )
-                        }
-                        if (item.value.isNotBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = item.value,
-                                style = MiuixTheme.textStyles.body2,
-                                color = colorScheme.onSurfaceVariantActions,
-                            )
-                        }
-                        if (item.detail.isNotBlank()) {
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = item.detail,
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = colorScheme.onSurfaceVariantSummary,
-                            )
+            if (state.probe.isEmpty()) {
+                item { HintCard(text = stringResource(R.string.common_loading), modifier = Modifier.padding(top = 4.dp)) }
+            }
+            groups.forEach { (groupTitle, rows) ->
+                if (rows.isNotEmpty()) {
+                    item(key = "probe-title-$groupTitle") {
+                        SmallTitle(
+                            text = groupTitle,
+                            insideMargin = PaddingValues(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 6.dp),
+                        )
+                    }
+                    item(key = "probe-card-$groupTitle") {
+                        AppCard {
+                            Column {
+                                rows.forEachIndexed { index, item ->
+                                    if (index > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(horizontal = 16.dp)
+                                                .fillMaxWidth()
+                                                .height(0.5.dp)
+                                                .background(colorScheme.onSurface.copy(alpha = 0.08f)),
+                                        )
+                                    }
+                                    ProbeRow(item)
+                                }
+                            }
                         }
                     }
-                }
-            }
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    TextButton(
-                        text = stringResource(R.string.probe_refresh),
-                        onClick = { viewModel.loadProbe() },
-                    )
                 }
             }
         }
@@ -472,6 +622,9 @@ fun CoreScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
     var showRollback by remember { mutableStateOf(false) }
     var url by remember { mutableStateOf("") }
     var sha by remember { mutableStateOf("") }
+    val coreVersion = remember(state.core.version) {
+        state.core.version.trim().replace(Regex("^Mihomo\\s+(?:Meta\\s+)?"), "").ifBlank { "—" }
+    }
 
     DetailScaffold(
         title = stringResource(R.string.core_title),
@@ -494,16 +647,49 @@ fun CoreScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
                     )
                     InfoRow(
                         title = stringResource(R.string.core_version),
-                        content = state.core.version.ifBlank { "—" },
+                        content = coreVersion,
                     )
                     InfoRow(
                         title = stringResource(R.string.core_sha),
                         content = state.core.shortSha.ifBlank { "—" },
                     )
-                    InfoRow(
-                        title = "固定版本",
-                        content = state.core.pinnedVersion.ifBlank { "—" } + if (state.core.matchesPin) " ✓" else "",
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.core_pinned),
+                            modifier = Modifier.weight(1f),
+                            style = MiuixTheme.textStyles.body1,
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(
+                            modifier = Modifier.weight(1.5f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            Text(
+                                text = state.core.pinnedVersion.ifBlank { "—" },
+                                modifier = Modifier.weight(1f),
+                                style = MiuixTheme.textStyles.body2,
+                                color = colorScheme.onSurfaceVariantActions,
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (state.core.matchesPin) {
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = Color(0xFF32A852),
+                                )
+                            }
+                        }
+                    }
                     InfoRow(
                         title = stringResource(R.string.core_backup),
                         content = if (state.core.backupPresent) "bin/mihomo.bak" else "—",
@@ -614,54 +800,79 @@ fun CoreScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
 
 @Composable
 fun LogsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
+    val targets = listOf("core", "service")
+    val selectedTarget = state.logsTarget.ifBlank { "core" }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val displayLogs = remember(state.logs, selectedTarget) {
+        if (selectedTarget == "service") formatServiceLogsNewestFirst(state.logs)
+        else formatLogsNewestFirst(state.logs)
+    }
+    fun reload(target: String) {
+        viewModel.loadLogs(target) { ok ->
+            if (ok) scope.launch { listState.scrollToItem(0) }
+        }
+    }
     DetailScaffold(
         title = stringResource(R.string.logs_title),
         onBack = onBack,
-    ) { innerPadding ->
-        LaunchedEffect(Unit) { viewModel.loadLogs(state.logsTarget.ifBlank { "core" }) }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().scrollEndHaptic().overScrollVertical().padding(horizontal = 12.dp),
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 16.dp,
-            ),
-            overscrollEffect = null,
-        ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TextButton(
-                        text = stringResource(R.string.logs_core),
-                        modifier = Modifier.weight(1f),
-                        colors = if (state.logsTarget == "core") ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
-                        onClick = { viewModel.loadLogs("core") },
-                    )
-                    TextButton(
-                        text = stringResource(R.string.logs_service),
-                        modifier = Modifier.weight(1f),
-                        colors = if (state.logsTarget == "service") ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
-                        onClick = { viewModel.loadLogs("service") },
-                    )
-                    TextButton(
-                        text = stringResource(R.string.common_refresh),
-                        onClick = { viewModel.loadLogs(state.logsTarget) },
-                    )
-                }
+        barColor = colorScheme.surface,
+        actions = {
+            IconButton(onClick = { reload(selectedTarget) }) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.common_refresh),
+                    tint = colorScheme.onSurface,
+                )
             }
-            item {
-                Card(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    Text(
-                        text = state.logs.ifBlank { stringResource(R.string.logs_empty) },
-                        modifier = Modifier.padding(12.dp),
-                        style = MiuixTheme.textStyles.body2.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                        ),
-                        color = colorScheme.onSurfaceVariantActions,
-                    )
+        },
+    ) { innerPadding ->
+        LaunchedEffect(Unit) { reload(selectedTarget) }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding()),
+        ) {
+            SelectionTabs(
+                labels = listOf(
+                    stringResource(R.string.logs_core),
+                    stringResource(R.string.logs_service),
+                ),
+                selectedIndex = targets.indexOf(selectedTarget).coerceAtLeast(0),
+                onSelected = { index -> targets.getOrNull(index)?.let { reload(it) } },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colorScheme.surface)
+                    .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                equalWidth = true,
+            )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .scrollEndHaptic()
+                    .overScrollVertical()
+                    .padding(horizontal = 12.dp),
+                contentPadding = PaddingValues(
+                    top = 8.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 16.dp,
+                ),
+                overscrollEffect = null,
+            ) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = displayLogs.ifBlank { stringResource(R.string.logs_empty) },
+                            modifier = Modifier.padding(12.dp),
+                            style = MiuixTheme.textStyles.body2.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                            ),
+                            color = colorScheme.onSurfaceVariantActions,
+                        )
+                    }
                 }
             }
         }

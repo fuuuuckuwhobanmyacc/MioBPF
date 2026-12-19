@@ -21,6 +21,7 @@ import (
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
 	"mihomoctl/internal/redact"
+	"mihomoctl/internal/rulesx"
 	"mihomoctl/internal/store"
 	"mihomoctl/internal/subx"
 )
@@ -93,9 +94,14 @@ Subscriptions (local type:file providers; every imported subscription is mounted
 
 Rules:
   rules update <name|all> [--url URL] [--sha256 HEX]
+                          compare SHA-256 first (unchanged skips write/reload),
                           backup .bak, atomic replace; hot reload ordinary rule sets,
-                          restart core when referenced by bypass-rule-set
-  rules list
+                          restart core only when referenced by bypass-rule-set changed
+  rules update --if-due  automatic refresh when enabled, 24h due and core running
+                          (direct -> local mixed-port fallback; skipped otherwise)
+  rules auto-update [on|off]
+                          show or change the every-24h automatic rule update
+  rules list             files + auto-update status
 
 Core:
   core status
@@ -319,6 +325,26 @@ func cmdInit(args []string) (any, error) {
 		}
 		initialized = append(initialized, "config/autostart.conf")
 	}
+	// rules-auto-update.conf: missing means enabled; first init copies the
+	// template (on) without overwriting an explicit on/off choice.
+	rulesAutoDst := p.RulesAutoUpdateConf()
+	if fsx.Exists(rulesAutoDst) {
+		preserved = append(preserved, "config/rules-auto-update.conf")
+	} else {
+		content := []byte("on\n")
+		if data, rerr := os.ReadFile(filepath.Join(defaults, "rules-auto-update.conf")); rerr == nil {
+			content = data
+		}
+		if err := fsx.AtomicWriteFile(rulesAutoDst, content, 0o600); err != nil {
+			return fail(errs.Wrap(errs.CodeInternal, err, "write config/rules-auto-update.conf"))
+		}
+		initialized = append(initialized, "config/rules-auto-update.conf")
+	}
+	// Auto rule-update baseline: first automatic refresh is 24h after install.
+	rulesAutoBaseline, rbErr := rulesx.EnsureAutoBaseline(p)
+	if rbErr != nil {
+		return fail(errs.Wrap(errs.CodeInternal, rbErr, "init rules-auto-update baseline"))
+	}
 	// Offline rule baselines.
 	for _, name := range []string{"cn_ip.mrs", "cn_domain.mrs"} {
 		dst := filepath.Join(p.RulesDir(), name)
@@ -385,16 +411,17 @@ func cmdInit(args []string) (any, error) {
 		diagnosex.CleanupOldDiagnostics(p, "")
 	}
 	return obj(map[string]any{
-		"data_dir":            p.DataDir,
-		"module_dir":          p.ModuleDir,
-		"runtime_dir":         p.RuntimeDir,
-		"initialized":         initialized,
-		"preserved":           preserved,
-		"secret_generated":    secret != "",
-		"play_migration":      playMigration,
-		"sub_meta_migrated":   migratedSubs,
-		"mixed_port_added":    portAdded,
-		"unified_delay_added": unifiedDelayAdded,
+		"data_dir":                   p.DataDir,
+		"module_dir":                 p.ModuleDir,
+		"runtime_dir":                p.RuntimeDir,
+		"initialized":                initialized,
+		"preserved":                  preserved,
+		"secret_generated":           secret != "",
+		"play_migration":             playMigration,
+		"sub_meta_migrated":          migratedSubs,
+		"mixed_port_added":           portAdded,
+		"unified_delay_added":        unifiedDelayAdded,
+		"rules_auto_update_baseline": rulesAutoBaseline,
 	}), nil
 }
 
@@ -490,6 +517,7 @@ func cmdStart(args []string) (any, error) {
 	if g := oplusGmsClearOnStart(p); g != nil {
 		out["oplus_gms"] = g
 	}
+	_ = spawnRulesWatch(p)
 	return out, nil
 }
 
@@ -540,6 +568,7 @@ func cmdRestart(args []string) (any, error) {
 	if g := oplusGmsClearOnStart(p); g != nil {
 		out["oplus_gms"] = g
 	}
+	_ = spawnRulesWatch(p)
 	return out, nil
 }
 

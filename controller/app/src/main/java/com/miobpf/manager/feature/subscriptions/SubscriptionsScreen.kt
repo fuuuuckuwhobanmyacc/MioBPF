@@ -44,6 +44,7 @@ import com.miobpf.manager.R
 import com.miobpf.manager.UiState
 import com.miobpf.manager.core.SubInfo
 import com.miobpf.manager.ui.component.BlurredBar
+import com.miobpf.manager.ui.component.CircleActionButton
 import com.miobpf.manager.ui.component.SingleRowTopAppBar
 import com.miobpf.manager.ui.component.StatusTag
 import com.miobpf.manager.ui.component.UsageBar
@@ -434,20 +435,3 @@ private fun SubscriptionCard(
     }
 }
 
-/** 36dp circular icon action with a persistent soft container. */
-@Composable
-private fun CircleActionButton(
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(colorScheme.onSurface.copy(alpha = 0.07f))
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-        content = content,
-    )
-}

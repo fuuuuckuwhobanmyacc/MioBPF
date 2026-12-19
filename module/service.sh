@@ -52,6 +52,52 @@ run_logged() {
   return "$rc"
 }
 
+# --rules-watch: lightweight scheduler spawned by `mihomoctl start/restart`
+# (running or already_running). Single instance (atomic mkdir lock); exits as
+# soon as the core stops; reads the next-attempt epoch file in shell so the CLI
+# is only spawned when due. Never starts/restarts the core itself.
+if [ "${1:-}" = "--rules-watch" ]; then
+  mkdir -p "$RT" "$DATA/data/logs" 2>/dev/null
+  WATCH_LOCK="$RT/rules-watch.lock"
+  if ! mkdir "$WATCH_LOCK" 2>/dev/null; then
+    old_pid="$(cat "$WATCH_LOCK/pid" 2>/dev/null | tr -d '\r\n ')"
+    if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+      exit 0
+    fi
+    rm -rf "$WATCH_LOCK" 2>/dev/null
+    mkdir "$WATCH_LOCK" 2>/dev/null || exit 0
+  fi
+  echo "$$" > "$WATCH_LOCK/pid" 2>/dev/null
+  watch_cleanup() { rm -rf "$WATCH_LOCK" 2>/dev/null; }
+  trap 'watch_cleanup' EXIT
+  trap 'watch_cleanup; exit 0' HUP INT TERM
+  if [ ! -x "$CTL" ]; then
+    log "rules-watch: mihomoctl not executable: $CTL"
+    exit 1
+  fi
+  log "rules-watch started pid=$$"
+  while true; do
+    pid="$(cat "$RT/mihomo.pid" 2>/dev/null | tr -d '\r\n ')"
+    if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+      log "rules-watch: core stopped; exiting"
+      exit 0
+    fi
+    conf="$(cat "$DATA/config/rules-auto-update.conf" 2>/dev/null | tr 'A-Z' 'a-z' | tr -d '\r\n ')"
+    if [ "$conf" != "off" ]; then
+      next="$(cat "$DATA/data/rules-auto-update.next" 2>/dev/null | tr -d '\r\n ')"
+      now="$(date +%s 2>/dev/null)"
+      case "$next" in ''|*[!0-9]*) next="" ;; esac
+      case "$now" in ''|*[!0-9]*) now="" ;; esac
+      if [ -z "$next" ]; then
+        "$CTL" rules update --if-due >/dev/null 2>&1 || true
+      elif [ -n "$now" ] && [ "$now" -ge "$next" ]; then
+        "$CTL" rules update --if-due >/dev/null 2>&1 || true
+      fi
+    fi
+    sleep 15
+  done
+fi
+
 # 0) 开机自启动开关（由 App / `mihomoctl autostart on` 写入；文件缺失或非 on 时默认关闭）
 AUTOSTART_FILE="$DATA/config/autostart.conf"
 AUTOSTART="off"

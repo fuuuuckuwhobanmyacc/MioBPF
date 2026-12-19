@@ -313,7 +313,7 @@ class ModuleRepository {
 
     // ---- rules ----
 
-    suspend fun rulesList(): Pair<List<RuleFileInfo>, Map<String, String>> {
+    suspend fun rulesList(): Triple<List<RuleFileInfo>, Map<String, String>, RulesAutoStatus> {
         val j = RootShell.runCli("rules", "list").requireOk()
         val files = mutableListOf<RuleFileInfo>()
         val fa = j.optJSONArray("files")
@@ -327,6 +327,7 @@ class ModuleRepository {
                         sha256 = f.optString("sha256", ""),
                         size = f.optLong("size", 0),
                         valid = f.optBoolean("valid", false),
+                        missing = f.optBoolean("missing", false),
                     )
                 )
             }
@@ -348,16 +349,45 @@ class ModuleRepository {
                 }
             }
         }
-        return files to sources
+        val autoObj = j.optJSONObject("auto_update")
+        val auto = RulesAutoStatus(
+            enabled = autoObj?.optBoolean("enabled", true) ?: true,
+            lastUpdated = autoObj?.optString("last_updated", "") ?: "",
+            lastAttempt = autoObj?.optString("last_attempt", "") ?: "",
+            nextAttempt = autoObj?.optString("next_attempt", "") ?: "",
+            failCount = autoObj?.optInt("fail_count", 0) ?: 0,
+            lastError = autoObj?.optString("last_error", "") ?: "",
+        )
+        return Triple(files, sources, auto)
     }
 
-    suspend fun rulesUpdate(name: String, url: String = "") {
+    suspend fun rulesSetAutoUpdate(enabled: Boolean) {
+        val r = RootShell.runCli("rules", "auto-update", if (enabled) "on" else "off", timeoutSec = 30)
+        if (!r.ok) cliErr(r)
+    }
+
+    /** Returns "unchanged" when every targeted rule matched its on-disk SHA-256. */
+    suspend fun rulesUpdate(name: String, url: String = ""): String {
         val args = mutableListOf("rules", "update", name)
         if (url.isNotBlank()) {
             args.add("--url"); args.add(url.trim())
         }
         val r = RootShell.runCli(*args.toTypedArray(), timeoutSec = 120)
         if (!r.ok) cliErr(r)
+        val one = r.json?.optJSONObject("result")
+        if (one != null) {
+            return if (one.optBoolean("unchanged", false)) "unchanged" else "updated"
+        }
+        val arr = r.json?.optJSONArray("updated")
+        if (arr != null && arr.length() > 0) {
+            var changed = false
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                if (o.optBoolean("ok", false) && !o.optBoolean("unchanged", false)) changed = true
+            }
+            return if (changed) "updated" else "unchanged"
+        }
+        return "updated"
     }
 
     // ---- apps ----

@@ -163,6 +163,36 @@ func AcquireLock(path string) (*Lock, error) {
 	}
 }
 
+// TryAcquireLock takes an exclusive lockfile without waiting for a busy owner.
+// A lock older than stale is reclaimed. It returns (nil, nil) when another
+// fresh owner holds the lock so background callers can silently skip.
+func TryAcquireLock(path string, stale time.Duration) (*Lock, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	if stale <= 0 {
+		stale = 300 * time.Second
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			_, _ = f.WriteString(strconv.Itoa(os.Getpid()) + "\n" + time.Now().UTC().Format(time.RFC3339) + "\n")
+			_ = f.Close()
+			return &Lock{path: path}, nil
+		}
+		if !os.IsExist(err) {
+			return nil, err
+		}
+		st, serr := os.Stat(path)
+		if serr == nil && time.Since(st.ModTime()) > stale {
+			_ = os.Remove(path)
+			continue
+		}
+		return nil, nil
+	}
+	return nil, nil
+}
+
 func (l *Lock) Release() {
 	if l != nil && l.path != "" {
 		_ = os.Remove(l.path)

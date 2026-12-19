@@ -9,12 +9,11 @@ import (
 	"net/http"
 	"os"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
-	"mihomoctl/internal/configx"
 	"mihomoctl/internal/errs"
+	"mihomoctl/internal/fetchx"
 	"mihomoctl/internal/httpc"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
@@ -193,25 +192,7 @@ func fetchAttempt(p paths.Paths, src string, headers map[string]string, route fe
 }
 
 func localMixedPort(p paths.Paths) (int, error) {
-	merged, err := configx.LoadRuntimeMap(p)
-	if err != nil {
-		return 0, err
-	}
-	var port int
-	switch v := merged["mixed-port"].(type) {
-	case int:
-		port = v
-	case int64:
-		port = int(v)
-	case float64:
-		port = int(v)
-	case string:
-		port, _ = strconv.Atoi(strings.TrimSpace(v))
-	}
-	if port < 1 || port > 65535 {
-		return 0, errs.New("proxy_unavailable", "proxy update mode requires a valid mixed-port in runtime/config.yaml")
-	}
-	return port, nil
+	return fetchx.MixedPort(p)
 }
 
 func coreRunning(p paths.Paths) bool {

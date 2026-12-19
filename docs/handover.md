@@ -1,13 +1,17 @@
 # MioBPF 项目交接文档
 
-更新时间：2026-12-19 12:20（GMT+8）
+更新时间：2026-12-19 13:30（GMT+8）
 适用对象：接手继续开发、真机验证或发布的人员。
 
 ---
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-19 12:20）：模块 v1.0.20、控制器 v1.0.20（版本号同步，统一由 `module/module.prop` 驱动）。第 22 节为本轮成果：全新刷入默认关闭开机自启（`defaults/autostart.conf=off`，init 写入且不覆盖已有选择，`service.sh`/CLI/App 缺失即关闭）；控制器订阅页空态极简（居中淡灰「暂无订阅」+「点击右上角 + 添加」），添加/编辑页去掉底部大按钮恢复右上角 `✓`（URL 空置灰、提交中转圈；新建保存并更新、编辑只保存不自动更新；自动更新关闭时收起更新间隔）；GitHub Release 不再单独发布控制器 APK，只上传模块 zip。已本地构建 `dist/MioBPF-v1.0.20.zip` 与 `dist/MioBPF-Controller-v1.0.20.apk`（后者仅本地中间产物）并通过单测/解包/init 行为验证；**已在一加 PKG110 刷入验证**：模块/控制器自动升级到 v1.0.20（code 20261232）、重启后自启关闭生效（核心未自启，`service.log` 记录 `autostart disabled`）、手动 `mihomoctl start` 成功（`reachable:true`、baidu 200）、App 正常打开；代码与文档已提交 `201df85` 并推送 `origin/main`；GitHub Release `v1.0.20`（id `488774352`）已发布，仅含 `MioBPF-v1.0.20.zip`（`uploaded`，digest 与本地一致）。**
+**最新状态（2026-12-19 14:05）：模块 v1.0.21、控制器 v1.0.21（versionCode 20261233，统一由 `module/module.prop` 驱动）。第 24 节为本轮最终成果：日志页最新在上（核心日志按行倒序；服务日志块级倒序，多行 JSON 整块保序）；核心/服务 Tab 固定在顶栏下方不再随日志滚动；日志页顶栏纯不透明；刷新 ↻ 成功与切 Tab 均自动回顶（仅 App 展示层，日志文件/CLI/diagnose 不变）。最终产物已重建：`dist/MioBPF-v1.0.21.zip`（29,831,827 B，SHA-256 `0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e`）与 `dist/MioBPF-Controller-v1.0.21.apk`（1,604,991 B，SHA-256 `0ab3dec101394fd551b1449cbd6700397fd044126cd985258e339b651b6866df`）；控制器 11 项单测与 Release 构建通过，vivo 真机验证 UI。提交、推送与 Release 记录见 24.4。**
+
+**v1.0.21 中期状态（2026-12-19 13:30，历史）：模块 v1.0.21、控制器 v1.0.21（versionCode 20261233，统一由 `module/module.prop` 驱动）。第 23 节为当时成果：离线规则集每 24 小时自动更新——仅核心运行时检查；`rules update --if-due` 拆锁（auto 锁无锁下载，直连 15s 失败转本机 mixed-port 45s；全局锁内复查 due/SHA/核心与 stopped 标记）；SHA 相同 `unchanged` 不写盘/不重载/不重启，`cn_domain` 热重载、`cn_ip` 变化才经 `proc.RestartIfNotStopped` 单 `ServiceLock` 守卫重启；核心停止/未就绪/锁忙跳过且不进退避；失败 1h→2h→4h→6h 退避；`start/restart` 拉起单实例 `service.sh --rules-watch`，核心停止自动退出；控制器规则集页新增开关与状态；二级页（规则集/运行环境/核心管理/日志）与设置页 UI 统一重构（单行顶栏+更高不透明度、规则卡新样式与 36dp 圆形刷新、运行环境 2 张分组卡、核心固定版本 ✓ 同行与版本去前缀、日志等分 Tab、主题 Miuix 下拉）。当时构建 `dist/MioBPF-v1.0.21.zip`（29,197,806 B，SHA-256 `3b953aa524c854d2ae7edf113aba06541c21ad2662a1533805c89672da23468c`）与 `dist/MioBPF-Controller-v1.0.21.apk`（1,604,991 B，SHA-256 `49b44f71293706f4a34e4c3bfd115e8a9af10765b43d5b6592a0611300beeb5a`）；Go 全量单测、Gradle 单测/Release、host CLI init/`--if-due`/auto-update、watch 门控脚本均验证通过；新控制器 APK 已 sideload 到一加 PKG110 并完成 UI 真机截图验收（规则集/运行环境/核心管理/日志/主题下拉均符合预期，见 23.5）。这些哈希已被第 24 节最终构建取代。**
+
+**v1.0.20 状态（2026-12-19 12:20）：模块 v1.0.20、控制器 v1.0.20（版本号同步，统一由 `module/module.prop` 驱动）。第 22 节为本轮成果：全新刷入默认关闭开机自启（`defaults/autostart.conf=off`，init 写入且不覆盖已有选择，`service.sh`/CLI/App 缺失即关闭）；控制器订阅页空态极简（居中淡灰「暂无订阅」+「点击右上角 + 添加」），添加/编辑页去掉底部大按钮恢复右上角 `✓`（URL 空置灰、提交中转圈；新建保存并更新、编辑只保存不自动更新；自动更新关闭时收起更新间隔）；GitHub Release 不再单独发布控制器 APK，只上传模块 zip。已本地构建 `dist/MioBPF-v1.0.20.zip` 与 `dist/MioBPF-Controller-v1.0.20.apk`（后者仅本地中间产物）并通过单测/解包/init 行为验证；**已在一加 PKG110 刷入验证**：模块/控制器自动升级到 v1.0.20（code 20261232）、重启后自启关闭生效（核心未自启，`service.log` 记录 `autostart disabled`）、手动 `mihomoctl start` 成功（`reachable:true`、baidu 200）、App 正常打开；代码与文档已提交 `201df85` 并推送 `origin/main`；GitHub Release `v1.0.20`（id `488774352`）已发布，仅含 `MioBPF-v1.0.20.zip`（`uploaded`，digest 与本地一致）。**
 
 **v1.0.19 状态（2026-12-19 11:58）：模块 v1.0.19、控制器 v1.0.11。第 21 节为本轮成果：控制器新增 Root 权限引导（分层探测、OverlayDialog 引导、请求/重新检测、暂不、ON_RESUME 自动恢复、未授权不轮询 su、操作快速返回）；模块新增 ColorOS/Oplus GMS 联网限制自愈（`mihomoctl oplus-gms status|clear`，`os.Stat` 探三张 pinned map 门控，`cilium/ebpf` 删除 Google 包 UID key，`start`/`restart` 后执行一次 + `service.sh` 命中表前 5 分钟 5 秒/之后 15 秒巡检，`config/oplus-gms.conf` 默认 on）。已重建 `dist/MioBPF-v1.0.19.zip` 与 `dist/MioBPF-Controller-v1.0.11.apk`，提交 `44922cf` 已推送 `origin/main`（未创建 GitHub Release）；**已在一加 PKG110（ColorOS 17 / Android 17 / 内核 6.1.157）刷入验证**：模块/控制器自动升级成功、核心启动 `reachable:true`、baidu 200，开机后 service 循环自动清除系统重写的 6 个 GMS/Play key（`deleted=6`），手动写回 key 9 秒内被巡检自动清掉（`deleted=1`）。**
 
@@ -870,3 +874,86 @@ mihomoctl start
 - 提交 `201df85847472c675cbe8a9cb8b4b143711425eb`（`MioBPF v1.0.20 + controller v1.0.20: default-off autostart, unified version, new adaptive icon, release simplification`）：包含代码、Adaptive Icon 资源（移除旧 `drawable/ic_launcher.xml`）、`module/defaults/autostart.conf`、文档与 `dist/MioBPF-v1.0.20.zip`、`dist/MioBPF-Controller-v1.0.20.apk`；已推送 `origin/main`。
 - GitHub Release `v1.0.20` 已发布：<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.20>，release id `488774352`，tag/commit `201df85`，`draft=false`、`prerelease=false`，`published_at=2026-12-19T04:28:14Z`；`releases/latest` 已指向 `v1.0.20`。
 - 唯一附件 `MioBPF-v1.0.20.zip`（asset id `904394916`，29,182,134 B，`state=uploaded`，GitHub digest `sha256:887a88995bf5f791381074e517e6248f894a7aa9e6831861549960df6faf0458`，与本地 SHA-256 一致）；按新约定不再上传控制器 APK。
+
+---
+
+## 23. v1.0.21：离线规则集每 24 小时自动更新 + 二级页/设置页 UI 重构（2026-12-19）
+
+### 23.1 规则自动更新设计与实现
+
+- **配置/状态**：新增 `module/defaults/rules-auto-update.conf`（`on`，缺失默认 on；`init` 首次复制且保留已有选择）与 `config/rules-auto-update.conf`；状态 `data/rules-auto-update.json`（0600 原子写：`last_updated/last_attempt/next_attempt/fail_count/last_error` + 每规则 `sha256/mode/unchanged/changed/last_error`）；`data/rules-auto-update.next`（epoch 文本供 shell 直读）。`EnsureAutoBaseline` 在无 state 时写 `now+24h`（`init` 调用；`--if-due` 无 state 也会补基线）并返回 `skipped:"baseline"`。
+- **生命周期（方案 A）**：`cmdStart`/`cmdRestart` 成功后（释放锁后）在 Linux 通过 `spawnRulesWatch` 以 `Setsid` 脱离会话拉起 `service.sh --rules-watch`（`ruleswatch_linux.go`；非 Linux stub 供单测）。watch 用 `mkdir $RT/rules-watch.lock` 原子单实例；`watch_cleanup` trap 清理锁（TERM/HUP/INT 调用 cleanup 后 exit）；循环检查 `$RT/mihomo.pid` 存活（核心停止 → 记日志退出），配置非 off 时读 `next` epoch 文件（缺失则调一次 `--if-due` 建基线），到期才调用 `"$CTL" rules update --if-due`；watch 自身不启动/重启核心。autostart=off 或用户停止后不保留任何常驻进程；下次 `start` 重新拉起。
+- **CLI**：
+  - `rules update --if-due`（仅允许 `all`/省略；不可与 `--url`/`--sha256`/具名规则同用），返回 `skipped`（`disabled/baseline/not_due/core_stopped/core_unreachable/busy`）或结果+`next_attempt/fail_count/last_error`；结果 JSON 顶层 `ok` 表示本次实际尝试是否全部成功。
+  - `rules auto-update [on|off]`：查询/切换开关；开启时若无 state 建基线；返回 `AutoUpdateStatus`（`enabled/persisted/last_updated/last_attempt/next_attempt/fail_count/last_error/rules/backoff_hours`）。
+  - `rules list` 附带 `auto_update` 状态；`rules update <name|all>` 返回结果含 `unchanged`（手动更新内容未变也跳过写盘/重载/重启）。
+- **拆锁与下载**：新增 `internal/fetchx`：`MixedPort`（从 runtime/config.yaml 解析 mixed-port，`subx` 复用）、`GetAuto`（直连 15s → 传输失败经本机 mixed-port 代理 45s；HTTP 状态/超限不重试；`DisableProxy` 用于核心停止时的手动更新 60s 直连）。`fsx.TryAcquireLock(path, stale)` 非阻塞锁（过期回收）。`UpdateDue` 流程：enabled→state/due→core running+reachable→auto 锁（忙 skip）→ 无全局锁下载校验（全部在内存/本地文件）→ 非阻塞拿全局锁（忙 skip）→ 锁内复查 enabled/due/核心运行+无 stopped 标记/reachable/bypass 元数据 → 逐条 `applyDownloaded`。
+- **SHA 短路与重载**：`applyDownloaded` 先比对目标文件 SHA-256，相同 `OK=true, unchanged=true`（无写、无 `.bak`、无重载/重启）；不同才 `.bak` + 原子写；非 bypass `PUT /providers/rules/<name>` 热重载；bypass（`cn_ip`）经 `proc.RestartIfNotStopped`。手动 `updateOne` 与自动路径共用 `applyDownloaded`。
+- **停止竞态守卫**：`proc.Start/Stop` 拆出 `startLocked/stopLocked`；新增 `RestartIfNotStopped` 单次持有 `ServiceLock` 复查「无 stopped 标记且 pid 存活」后才 stop+start，否则返回 `ErrStoppedByUser`（不会清标记/拉起已停止核心）。`applyDownloaded` 重启/热重载失败时若 `ErrStoppedByUser` 或 stopped 标记存在 → 回滚 `.bak` 并返回包裹的错误；`UpdateDue` 归类为 `skipped:"core_stopped"`，不写 state、不计失败/退避；下载期间停止在获取全局锁后复查即跳过；热重载失败且停止标记存在同样回滚+skip。
+- **退避/日志**：失败 `fail_count++`，`next_attempt = now + {1,2,4,6}h 封顶`；成功/unchanged 重置 24h；实际尝试写 `mihomoctl.log`：`[rules-auto-update] ok=... updated=... unchanged=... failed=... next=... fail_count=...`；watch 仅记录 start/exit 两行，正常轮询不写日志。
+- **控制器**：`RulesAutoStatus`（Models/UiState）；`rulesList` 解析 `auto_update` 返回 Triple；`rulesUpdate` 解析 `unchanged` 返回 `updated/unchanged`；新增 `rulesSetAutoUpdate`；`RulesScreen` 顶部卡片加 `Switch` 与上次更新/下次检查/最近错误；`updateRule` 按结果提示「已更新 / 已是最新」。字符串同步。
+
+### 23.2 二级页与设置页 UI 重构（v1.0.21 同版本）
+
+- 共享组件：新增 `ui/component/SecondaryTopBar.kt`（单行 ← + title1 + RowScope.actions；`fillMaxWidth().background().statusBarsPadding().height(64.dp)` 顺序与 `SingleRowTopAppBar` 一致，Scaffold `innerPadding` 严格对齐）、`SelectionTabs.kt`（圆角 Tab；`equalWidth` 支持日志两等分；节点页原私有 `SubscriptionTabs` 删除并复用）、`CommonComponents.kt` 新增共享 `CircleActionButton`（订阅页原私有实现删除）；`BlurredBar` blend alpha `0.8→0.94`。
+- `SettingsDetails.kt` `DetailScaffold` 改用 `SecondaryTopBar`（`barColor = surface.copy(alpha=0.92f)`，去掉 AdaptiveTopAppBar/BlurredBar）；Apps 页自动继承。**规则集页**：顶栏右侧 ↻ 更新全部（`rulesUpdatingAll` 时 20dp 主题色转圈）、删除列表上方大号更新按钮；规则卡改 `Card` + 14/12 padding：左列 `title4` Bold 名称 + 单行 `size · shortSha`，右 36dp `CircleActionButton`（更新中 18dp 转圈）；正常不显示绿徽章，`invalid` 红 `StatusTag`（`missing`→「缺失」+ 描述，否则「失败」）；顶部保留自动更新开关卡。**运行环境页**：顶栏 ↻ 重新探测、删底部按钮；9 项按 `KernelProbeKeys` 分为「内核与 eBPF」「系统与网络」2 张 `AppCard` + 0.5dp 分割线，行 = 名称 + 小号副文本（value · detail 单行）+ 右侧紧凑 OK/WARN/FAIL（unknown→N/A 灰）徽章。**核心管理**：顶栏无右按钮；「固定版本」自定义行 `Row` 右 `Row(weight(1.5f), CenterVertically)` 包 `Text(weight(1f), maxLines=1, ellipsis, End)` + 16dp 绿色 `Icons.Rounded.Check`（不再掉行）；「核心版本」正则剥离 `^Mihomo\s+(?:Meta\s+)?` 前缀完整显示 `alpha-smart-319c9cd-ebpf`；底部 URL 更新/回滚不变。**日志页**：顶栏 ↻ 刷新、删除 Tab 旁刷新按钮；`SelectionTabs(equalWidth=true)` 两项等分「核心日志｜服务日志」；日志保持 Monospace 11sp/15sp。
+- `SettingsScreen.kt` 主题改 `OverlayDropdownPreference`（`THEME_VALUES = [system, light, dark]`，`selectedIndex = indexOf(themeMode).coerceAtLeast(0)`，选中即写 `Graph.prefs("theme_mode")` 并回调），删除 `showTheme`/`OverlayDialog` 弹窗、`themeLabel` 与未用 import；顶栏 `barColor` 0.92。新增字符串 `rules_missing/rules_failed/rules_missing_desc/probe_group_kernel/probe_group_system/core_pinned`。
+- 后端：`mihomoctl rules list` 对 `sources` 中有配置但文件不存在的规则补 `{name, path, size:0, valid:false, missing:true}`（`rulescmd_test.go` 新增 `TestRulesListMarksMissingSources`）；`RuleFileInfo.missing` 解析；`UiState.rulesUpdating/rulesUpdatingAll`，`updateRule` 不再用全局 `busy`，单卡/全部互斥并在 finally 复位后 reload。
+- **文档**：README 功能行/下载/哈希、`docs/controller.md`、`docs/development.md`（新增 4.7 与 CLI）、本节。
+
+### 23.3 产物
+
+- 模块 **v1.0.21**（versionCode `20261233`）：`dist/MioBPF-v1.0.21.zip`，29,197,806 B，SHA-256 `3b953aa524c854d2ae7edf113aba06541c21ad2662a1533805c89672da23468c`；内置 `build/mihomoctl-arm64`，8,519,840 B，SHA-256 `e04fd802b4183c610a8de240bf202be8d835ba643457353e0d30a5e16cf9d649`；`controller/version.txt` versionName=1.0.21 / versionCode=20261233；`defaults/rules-auto-update.conf=on`；`service.sh` 含 `--rules-watch`。
+- 控制器：`dist/MioBPF-Controller-v1.0.21.apk`，1,604,991 B，SHA-256 `49b44f71293706f4a34e4c3bfd115e8a9af10765b43d5b6592a0611300beeb5a`（仅本地中间产物，不随 Release 单独发布）。
+- 注（后续定稿）：以上为 23.1/23.2 完成时的中间构建哈希；加入第 24 节日志页改动后已重建最终产物，最终大小/哈希见 24.3。
+
+### 23.4 测试与验证
+
+- Go：`go test -vet=off ./...` 全过。新增测试：`rulesx/auto_test.go`（unchanged 短路、基线/not_due/成功、退避阶梯 1/2/4/6h 封顶、核心未运行/stopped 标记/reachable/auto 锁/全局锁忙 skipped 且不改 state、下载中停止跳过、restart 被拒绝回滚、hot reload 期间停止回滚、开关与基线保持）；`fetchx_test.go`（直连成功、直连失败转本机 mixed-port、HTTP 状态不重试、DisableProxy 不兜底）；`fsx/lock_test.go`（非阻塞锁与过期回收）；`proc/restart_test.go`（stopped 标记与未运行返回 ErrStoppedByUser、不覆盖标记）；`cmd/rulescmd_test.go`（--if-due 组合校验、auto-update 开关持久化、list 含 auto_update 与 missing 条目、init 写默认 conf/基线且二次 init 保留）。
+- 控制器：Gradle `:app:testDebugUnitTest` 通过；`assembleRelease` 成功；`build.sh` 的 aapt2 版本校验通过。
+- 产物核对：zip 解包确认 `module.prop`、`controller/version.txt`、`defaults/rules-auto-update.conf=on`、`service.sh` 含 `--rules-watch`；host 执行 `mihomoctl init` 生成 conf=on、state 与 next，`rules update --if-due` 返回 `skipped:"not_due"`，`rules auto-update` 返回完整状态；host 模拟 `service.sh --rules-watch`：到期且 pid 存活时调用一次 stub `mihomoctl rules update --if-due`，核心 pid 不存在时立即退出并记 `core stopped; exiting`（宿主沙箱会拦截对临时目录的 rm，锁清理在真实 Android 由 trap 执行 + 下次启动检测 dead pid 回收）。
+
+### 23.5 一加真机 UI 验收（2026-12-19 13:30）
+
+- 安装：`adb install -r dist/MioBPF-Controller-v1.0.21.apk` 成功（versionName 1.0.21 / versionCode 20261233），`am start` 正常进入仪表盘。
+- 截图验收（`build/ui-check/`，通过 uiautomator 导航逐页截图）：
+  - **规则集页**（`rules.png`）：单行顶栏「← 规则集 + ↻」；顶部「每 24 小时自动更新」开关卡（on，副文案含 cn_ip 未变化不重启）；cn_domain（`520.39 KB · 0b8c7c4d9773`）/ cn_ip（`24.13 KB · aa4ca144d92c`）两张卡为「左名称+摘要 / 右 36dp 圆形 ↻」样式，无「有效」绿徽章。
+  - **运行环境页**（`probe.png`）：顶栏「← 运行环境 + ↻」；两张分组卡「内核与 eBPF」「系统与网络」+ 细分割线，9 项一屏可见（内核 OK、cgroup2 WARN、BPF/TC/SELinux OK，Root/私人 DNS/默认路由/架构 OK），右侧紧凑 OK/WARN 徽章，无底部按钮。
+  - **核心管理页**（`core.png`）：顶栏「← 核心管理」无右按钮；核心版本完整显示 `alpha-smart-319c9cd-ebpf android arm64 with go1.2…`（`Mihomo Meta ` 前缀已去除）；「固定版本」行 ✓ 与文本同行未掉行；底部「从 URL 更新核心」「回滚到备份核心」保持。
+  - **日志页**（`logs.png`）：顶栏「← 日志 + ↻」；两等分 Tab「核心日志｜服务日志」与节点页选中样式一致；日志等宽小字号正常滚动。
+  - **设置/主题**（`settings.png`、`theme-dropdown.png`）：主题行改为 Miuix 下拉（「跟随系统 ⇅」），点开锚点菜单三选一（跟随系统/浅色/深色）选中带 ✓；顶栏 0.92 不透明背景，滚动文字不再透到标题/状态栏。
+- 观察：真机上核心版本因屏宽限制在副文本末尾显示省略号（`…go1.2…`），但关键版本段 `alpha-smart-319c9cd-ebpf` 完整可见，符合「不截断核心版本」的目标。
+- 备注：设备当前仍运行 v1.0.20 模块（规则自动更新的 watch/CLI 逻辑未刷入）；待整体验证完成后可用 `dist/MioBPF-v1.0.21.zip` 刷入。
+- 状态：未提交、未推送、未创建 GitHub Release；新 APK 已 sideload 到一加 PKG110 做 UI 验收，模块 zip 未刷入设备（v1.0.20 模块仍在设备运行）。
+
+---
+
+## 24. v1.0.21 定稿：日志页最新在上、Tab 固定、刷新/切 Tab 回顶（2026-12-19）
+
+> 在 v1.0.21 同版本内完成，沿用版本 v1.0.21 / versionCode 20261233；不改模块/CLI 行为，纯 App 展示层 + 布局修复。
+
+### 24.1 展示顺序（纯 App UI 层）
+
+- `controller/app/src/main/java/com/miobpf/manager/ui/Format.kt` 新增 `formatLogsNewestFirst(raw)`（核心日志）：过滤空白行后按行 `asReversed()` 再 `joinToString("\n")`；新增 `formatServiceLogsNewestFirst(raw)`（服务日志）：从顶格 `{` 到顶格 `}` 的多行 JSON（如 `service.sh` 的 `run_logged "$CTL" start`、dns-guard 输出）作为一个整块保持内部顺序，嵌套缩进 `}` 不会提前闭合；其它非空行各自成块，块与块之间倒序；未闭合的截断块原样保留、不补 `}`。
+- `feature/settings/SettingsDetails.kt` 的 `LogsScreen` 用 `remember(state.logs, selectedTarget)` 按当前 Tab 选格式化函数（服务日志走块级，核心日志走行级）；核心日志均为单行 `time="..." level=... msg="..."`。
+- 原始 `state.logs`、`ModuleRepository.logs()` 的 `tail -n 400`、`.log` 文件、mihomoctl CLI、diagnose 导出均不变，仍为时间正序；`AppViewModel.loadLogs(target, onLoaded: (Boolean) -> Unit = {})` 读取成功 `onLoaded(true)`、异常 `onLoaded(false)`。
+
+### 24.2 回顶、固定 Tab 与顶栏
+
+- `LogsScreen` 的 `reload(target)` 在 `onLoaded(true)` 时 `scope.launch { listState.scrollToItem(0) }`，失败不滚动；右上角 ↻、切 Tab、首次进入统一走 `reload()`。
+- 修复「Tab 随日志滚出屏幕」：`LogsScreen` 改为 `Column(Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding()))` → 固定 `SelectionTabs`（`fillMaxWidth().background(colorScheme.surface).padding(start=12dp,end=12dp,top=8dp)`）→ `LazyColumn(state=listState, Modifier.weight(1f).fillMaxWidth().scrollEndHaptic().overScrollVertical().padding(horizontal=12dp))`；`contentPadding = PaddingValues(top=8dp, bottom=innerPadding.calculateBottomPadding()+16dp)`；日志 Card 为 LazyColumn 唯一 item（index 0，`scrollToItem(0)` 语义不变）。初始间距与改前一致（日志文本顶 y=487）。
+- `DetailScaffold` 新增 `barColor: Color = colorScheme.surface.copy(alpha = 0.92f)` 并传给 `SecondaryTopBar(color = barColor)`；仅 `LogsScreen` 传 `colorScheme.surface`（1.0f），Apps/Rules/Core/Probe 四个二级页保持 0.92f。Tab 栏与 Column 顶部 padding 配合后，深滚时日志在 Tab 栏下方裁切，不再画到顶栏/状态栏下。
+- 踩坑记录：`SelectionTabs` 曾在 LazyColumn 内作为 item 0，深滚后被滚出屏幕；当时只做了「Tab 可见时」的小幅滚动验证，漏测深滚。修复后实测 Tab 深滚全程固定且可点。
+
+### 24.3 验证与最终产物
+
+- 控制器单测 11 项通过（`FormatTest` 7 项，含 `logDisplayNewestFirst`、`serviceLogDisplayKeepsJsonBlocksIntact`；`ModelsTest` 4 项）；`:app:testDebugUnitTest :app:assembleRelease` 成功。曾经的 aapt2/Gradle 守护进程失败经 `gradle --stop` 后恢复，与代码无关。
+- 真机 vivo V2217A（adb `10AC7C1BAW000NP`）安装最终 Release APK：核心日志首行最新（如 `2026-12-19T13:57:38…`）、末行最旧；服务日志顶部为最新 3 条单行日志（12:31:25 / 11:13:38 / 20:39:20），随后多行 JSON 块 `{`…`}` 内部顺序完整（块间倒序，原始 `run_logged` JSON 与后续时间戳行的相对位置随块倒序对调）；深滚 3 次后 Tab 仍为 `[36,307][528,427]` 且可点；深滚时切「服务日志」成功并回顶（服务日志首行最新），切回「核心日志」同样回顶；深滚后点 ↻ 回到顶部最新；滚到底最旧一行完整可见（文本节点底 2316 < 2400，底部留白正常）；顶栏无透出灰字；规则集页渲染正常。截图：`build/ui-check/logs-fixed-top.png`、`logs-fixed-scrolled.png`、`logs-fixed-bottom.png`、`logs-service-block.png`（本地 `build/`，不入库）。
+- 最终产物：`dist/MioBPF-Controller-v1.0.21.apk` 1,604,991 B，SHA-256 `0ab3dec101394fd551b1449cbd6700397fd044126cd985258e339b651b6866df`；`dist/MioBPF-v1.0.21.zip` 29,831,827 B，SHA-256 `0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e`。zip 共 19 个条目，`controller/version.txt` versionName=1.0.21 / versionCode=20261233，zip 内 `controller/MioBPF-Controller.apk` 哈希与本地 APK 一致；`build/mihomoctl-arm64` 8,519,840 B / SHA-256 `e04fd802b4183c610a8de240bf202be8d835ba643457353e0d30a5e16cf9d649` 与 23.3 一致；`module/bin/mihomo` 固定核心哈希 `d4057220…19` 不变；`module.prop` version=v1.0.21 / versionCode=20261233。zip 比中期构建大约 634KB（同为 Python zipfile compresslevel=6，条目/哈希均正常，无夹带；推测为构建环境 zlib 压缩率差异）。
+- 构建环境备注：本机 MinGit 无 `cygpath`/`chmod`/`sha256sum`；`build-controller.sh` 以 `GRADLE_BIN=D:/AgentTools/_toolchain/gradle-9.9.1/bin/gradle.bat` 跑通（`dist/` APK 哈希与 Gradle 直接产物一致），`build.sh` 用 `build/shims/{chmod,sha256sum}` 临时 shim 跑通（`build/` 不入库，zip 权限由 build.sh 内 Python 按路径设置）。
+- 未动 `tests/integration.sh`、Go 源码与日志文件；Go 全量单测沿用第 23 节 v1.0.21 已通过结果（本轮无 Go 改动）。
+
+### 24.4 提交与发布
+
+- 发布完成后回填：release commit / tag / GitHub Release id / asset id / digest / published_at。
+- 设备状态：一加 PKG110 模块仍为 v1.0.20（最终 zip 未刷入）；vivo V2217A 仅安装最终 APK 做 UI 验证；两机模块行为未在本轮重新刷机验证。

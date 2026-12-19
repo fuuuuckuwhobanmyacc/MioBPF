@@ -99,3 +99,33 @@ fun formatPercent(part: Long, total: Long): String {
     if (total <= 0) return "—"
     return String.format(Locale.US, "%.1f%%", part * 100.0 / total)
 }
+
+/** Logs UI only: newest line first, blank lines dropped; raw log text/files stay chronological. */
+fun formatLogsNewestFirst(raw: String): String {
+    if (raw.isBlank()) return ""
+    return raw.lines().filter { it.isNotBlank() }.asReversed().joinToString("\n")
+}
+
+/**
+ * Service logs UI only: newest block first. A multi-line JSON object (as written by
+ * run_logged) stays one block with its internal order intact; every other non-blank
+ * line is its own block. Raw log text/files stay chronological.
+ */
+fun formatServiceLogsNewestFirst(raw: String): String {
+    if (raw.isBlank()) return ""
+    val blocks = mutableListOf<String>()
+    val json = mutableListOf<String>()
+    for (line in raw.lines()) {
+        if (json.isNotEmpty()) {
+            if (line.isNotBlank()) json.add(line)
+            if (line.trimEnd() == "}") {
+                blocks.add(json.joinToString("\n"))
+                json.clear()
+            }
+        } else if (line.isNotBlank()) {
+            if (line.trimEnd() == "{") json.add(line) else blocks.add(line)
+        }
+    }
+    if (json.isNotEmpty()) blocks.add(json.joinToString("\n"))
+    return blocks.asReversed().joinToString("\n")
+}

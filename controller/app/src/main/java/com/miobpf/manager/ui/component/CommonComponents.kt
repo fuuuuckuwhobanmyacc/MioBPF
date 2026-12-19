@@ -1,11 +1,17 @@
 package com.miobpf.manager.ui.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -71,7 +77,7 @@ fun BlurredBar(
                 blurRadius = 25f,
                 colors = BlurColors(
                     blendColors = listOf(
-                        BlendColorEntry(color = surfaceColor.copy(alpha = 0.8f)),
+                        BlendColorEntry(color = surfaceColor.copy(alpha = 0.94f)),
                     ),
                 ),
             )
@@ -109,4 +115,22 @@ fun StatusTag(
             softWrap = false,
         )
     }
+}
+
+/** 36dp circular icon action with a persistent soft container. */
+@Composable
+fun CircleActionButton(
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(colorScheme.onSurface.copy(alpha = 0.07f))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
 }

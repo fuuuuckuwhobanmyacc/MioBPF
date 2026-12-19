@@ -18,11 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,13 +43,11 @@ import com.miobpf.manager.ui.theme.THEME_DARK
 import com.miobpf.manager.ui.theme.THEME_LIGHT
 import com.miobpf.manager.ui.theme.THEME_SYSTEM
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -62,6 +56,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 private val SHARED_MODE_VALUES = listOf("local", "shared", "both")
+private val THEME_VALUES = listOf(THEME_SYSTEM, THEME_LIGHT, THEME_DARK)
 
 @Composable
 fun SettingsScreen(
@@ -77,10 +72,9 @@ fun SettingsScreen(
     onOpenCore: () -> Unit,
     onOpenLogs: () -> Unit,
 ) {
-    val barColor = if (blurBackdrop != null) Color.Transparent else colorScheme.surface
+    val barColor = if (blurBackdrop != null) colorScheme.surface.copy(alpha = 0.92f) else colorScheme.surface
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var showTheme by remember { mutableStateOf(false) }
     val secProxy = stringResource(R.string.settings_section_proxy)
     val secCore = stringResource(R.string.settings_section_core)
     val secGeneral = stringResource(R.string.settings_section_general)
@@ -199,10 +193,20 @@ fun SettingsScreen(
                 title = secGeneral,
                 items = listOf(
                     CardItem("theme") {
-                        ArrowPreference(
+                        OverlayDropdownPreference(
                             title = stringResource(R.string.settings_theme),
-                            summary = themeLabel(themeMode),
-                            onClick = { showTheme = true },
+                            items = listOf(
+                                stringResource(R.string.theme_system),
+                                stringResource(R.string.theme_light),
+                                stringResource(R.string.theme_dark),
+                            ),
+                            selectedIndex = THEME_VALUES.indexOf(themeMode).coerceAtLeast(0),
+                            onSelectedIndexChange = { index ->
+                                THEME_VALUES.getOrNull(index)?.let { value ->
+                                    Graph.prefs.edit().putString("theme_mode", value).apply()
+                                    onThemeChange(value)
+                                }
+                            },
                         )
                     },
                     CardItem("logs") {
@@ -282,46 +286,6 @@ fun SettingsScreen(
             )
         }
     }
-
-    if (showTheme) {
-        val options = listOf(
-            THEME_SYSTEM to R.string.theme_system,
-            THEME_LIGHT to R.string.theme_light,
-            THEME_DARK to R.string.theme_dark,
-        )
-        OverlayDialog(
-            show = true,
-            title = stringResource(R.string.settings_theme),
-            onDismissRequest = { showTheme = false },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                options.forEach { (value, labelRes) ->
-                    TextButton(
-                        text = stringResource(labelRes) + if (value == themeMode) "  ✓" else "",
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = if (value == themeMode) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
-                        onClick = {
-                            showTheme = false
-                            Graph.prefs.edit().putString("theme_mode", value).apply()
-                            onThemeChange(value)
-                        },
-                    )
-                }
-                TextButton(
-                    text = stringResource(R.string.common_cancel),
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { showTheme = false },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun themeLabel(mode: String): String = when (mode) {
-    THEME_LIGHT -> stringResource(R.string.theme_light)
-    THEME_DARK -> stringResource(R.string.theme_dark)
-    else -> stringResource(R.string.theme_system)
 }
 
 private fun shareDiagnose(context: Context, file: java.io.File) {

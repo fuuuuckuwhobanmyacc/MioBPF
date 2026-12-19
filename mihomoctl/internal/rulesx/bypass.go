@@ -84,13 +84,10 @@ func loadBypassRuleSets(p paths.Paths) (map[string]bool, error) {
 	return out, nil
 }
 
-// restartCore restarts the running core. Runtime-config rollback is intentionally not
-// requested here: rule updater has its own .bak rollback and needs the first start
-// failure to be visible so it can restore the old rule and start the core again.
+// restartCore restarts the running core through the guarded restart primitive:
+// it never revives a core the user stopped (proc.ErrStoppedByUser), and it
+// rechecks the stop marker and running state atomically under ServiceLock.
 func restartCore(p paths.Paths) error {
-	if _, err := proc.Stop(p); err != nil {
-		return err
-	}
-	_, err := proc.Start(p, proc.StartOptions{Timeout: 20 * time.Second})
+	_, err := proc.RestartIfNotStopped(p, proc.StartOptions{Timeout: 20 * time.Second})
 	return err
 }

@@ -178,6 +178,16 @@ data class RuleFileInfo(
     val size: Long = 0,
     val valid: Boolean = false,
     val url: String = "",
+    val missing: Boolean = false,
+)
+
+data class RulesAutoStatus(
+    val enabled: Boolean = true,
+    val lastUpdated: String = "",
+    val lastAttempt: String = "",
+    val nextAttempt: String = "",
+    val failCount: Int = 0,
+    val lastError: String = "",
 )
 
 data class AppPolicyEntry(

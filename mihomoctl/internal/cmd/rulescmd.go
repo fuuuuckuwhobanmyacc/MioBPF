@@ -16,7 +16,7 @@ import (
 
 func cmdRules(args []string) (any, error) {
 	if len(args) == 0 {
-		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl rules update <name|all> [--url URL] [--sha256 HEX] | rules list"))
+		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl rules update <name|all> [--if-due] [--url URL] [--sha256 HEX] | rules list | rules auto-update [on|off]"))
 	}
 	p := paths.Load()
 	switch args[0] {
@@ -43,6 +43,7 @@ func cmdRules(args []string) (any, error) {
 			})
 		}
 		fileOut := []map[string]any{}
+		present := map[string]bool{}
 		if matches, gerr := filepath.Glob(filepath.Join(p.RulesDir(), "*.mrs")); gerr == nil {
 			sort.Strings(matches)
 			for _, f := range matches {
@@ -50,7 +51,9 @@ func cmdRules(args []string) (any, error) {
 				if serr != nil {
 					continue
 				}
-				item := map[string]any{"name": strings.TrimSuffix(filepath.Base(f), ".mrs"), "path": f, "size": st.Size()}
+				ruleName := strings.TrimSuffix(filepath.Base(f), ".mrs")
+				present[ruleName] = true
+				item := map[string]any{"name": ruleName, "path": f, "size": st.Size()}
 				if sha, herr := fsx.SHA256File(f); herr == nil {
 					item["sha256"] = sha
 				}
@@ -66,18 +69,63 @@ func cmdRules(args []string) (any, error) {
 				fileOut = append(fileOut, item)
 			}
 		}
-		return obj(map[string]any{"sources": srcOut, "files": fileOut}), nil
-	case "update":
+		// Configured sources without an on-disk .mrs are surfaced as missing cards.
+		for _, n := range names {
+			if present[n] {
+				continue
+			}
+			fileOut = append(fileOut, map[string]any{
+				"name":    n,
+				"path":    p.RuleFile(n),
+				"size":    int64(0),
+				"valid":   false,
+				"missing": true,
+			})
+		}
+		return obj(map[string]any{"sources": srcOut, "files": fileOut, "auto_update": rulesx.AutoUpdateStatus(p)}), nil
+	case "auto-update":
 		a, err := nest.Parse(args[1:], "quiet")
 		if err != nil {
+			return fail(errs.Wrap(errs.CodeUsage, err, "rules auto-update"))
+		}
+		if len(a.Pos) == 0 {
+			return obj(rulesx.AutoUpdateStatus(p)), nil
+		}
+		if len(a.Pos) != 1 {
+			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl rules auto-update [on|off]"))
+		}
+		want := strings.ToLower(strings.TrimSpace(a.Pos[0]))
+		if want != "on" && want != "off" {
+			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl rules auto-update [on|off]"))
+		}
+		changed, serr := rulesx.SetAutoUpdateEnabled(p, want == "on")
+		if serr != nil {
+			return fail(errs.Wrap(errs.CodeInternal, serr, "write rules-auto-update.conf"))
+		}
+		st := rulesx.AutoUpdateStatus(p)
+		st["changed"] = changed
+		return obj(st), nil
+	case "update":
+		a, err := nest.Parse(args[1:], "quiet", "if-due")
+		if err != nil {
 			return fail(errs.Wrap(errs.CodeUsage, err, "rules update"))
+		}
+		urlOverride := a.Get("url", "")
+		shaOverride := a.Get("sha256", "")
+		if a.Has("if-due") {
+			if len(a.Pos) > 1 || (len(a.Pos) == 1 && a.Pos[0] != "all") || urlOverride != "" || shaOverride != "" {
+				return fail(errs.New(errs.CodeUsage, "usage: mihomoctl rules update --if-due (cannot be combined with a rule name, --url or --sha256)"))
+			}
+			out, derr := rulesx.UpdateDue(p)
+			if derr != nil {
+				return nil, derr
+			}
+			return out, nil
 		}
 		if len(a.Pos) != 1 {
 			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl rules update <name|all> [--url URL] [--sha256 HEX]"))
 		}
 		target := a.Pos[0]
-		urlOverride := a.Get("url", "")
-		shaOverride := a.Get("sha256", "")
 		if target == "all" {
 			if urlOverride != "" || shaOverride != "" {
 				return fail(errs.New(errs.CodeUsage, "--url/--sha256 cannot be combined with `all`"))

@@ -54,6 +54,10 @@ type StopResult struct {
 	PID            int  `json:"pid,omitempty"`
 }
 
+// ErrStoppedByUser is returned by RestartIfNotStopped when the core was
+// stopped by the user (stop marker present or process not running).
+var ErrStoppedByUser = errors.New("core stopped by user")
+
 func ReadPID(p paths.Paths) int {
 	data, err := os.ReadFile(p.PidFile())
 	if err != nil {
@@ -188,7 +192,12 @@ func Start(p paths.Paths, opts StartOptions) (*StartResult, error) {
 		return nil, errs.Wrap(errs.CodeInternal, err, "acquire service lock")
 	}
 	defer lock.Release()
+	return startLocked(p, opts)
+}
 
+// startLocked implements Start without acquiring ServiceLock; callers must
+// hold it. opts.Timeout must be positive.
+func startLocked(p paths.Paths, opts StartOptions) (*StartResult, error) {
 	if running, pid := IsRunning(p); running {
 		return &StartResult{Running: true, PID: pid, AlreadyRunning: true, Started: false, LogFile: p.CoreLog()}, nil
 	}
@@ -260,7 +269,11 @@ func Stop(p paths.Paths) (*StopResult, error) {
 		return nil, errs.Wrap(errs.CodeInternal, err, "acquire service lock")
 	}
 	defer lock.Release()
+	return stopLocked(p)
+}
 
+// stopLocked implements Stop without acquiring ServiceLock; callers must hold it.
+func stopLocked(p paths.Paths) (*StopResult, error) {
 	pid := ReadPID(p)
 	if pid <= 0 || !Alive(pid) {
 		_ = os.Remove(p.PidFile())
@@ -301,6 +314,35 @@ func Stop(p paths.Paths) (*StopResult, error) {
 		return nil, errs.New("stop_failed", "core pid %d did not exit after SIGKILL", pid)
 	}
 	return &StopResult{Stopped: true, PID: pid}, nil
+}
+
+// RestartIfNotStopped atomically guards and restarts the running core under a
+// single ServiceLock hold. It returns ErrStoppedByUser when a stop marker is
+// present or the core is not running, so background rule updates never revive
+// a user-stopped core and cannot race with `mihomoctl stop`.
+func RestartIfNotStopped(p paths.Paths, opts StartOptions) (*StartResult, error) {
+	if opts.Timeout <= 0 {
+		opts.Timeout = 20 * time.Second
+	}
+	if err := p.EnsureDataDirs(); err != nil {
+		return nil, errs.Wrap(errs.CodeInternal, err, "create data dirs")
+	}
+	lock, err := fsx.AcquireLock(p.ServiceLock())
+	if err != nil {
+		return nil, errs.Wrap(errs.CodeInternal, err, "acquire service lock")
+	}
+	defer lock.Release()
+
+	if fsx.Exists(p.StoppedMarker()) {
+		return nil, ErrStoppedByUser
+	}
+	if running, _ := IsRunning(p); !running {
+		return nil, ErrStoppedByUser
+	}
+	if _, err := stopLocked(p); err != nil {
+		return nil, err
+	}
+	return startLocked(p, opts)
 }
 
 // APIStatus returns controller version and eBPF summary when the core is running.

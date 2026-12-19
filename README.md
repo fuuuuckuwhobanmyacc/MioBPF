@@ -5,7 +5,7 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.0.20**（内置控制器 v1.0.20，与模块同版本号）
+- 当前版本：**模块 v1.0.21**（内置控制器 v1.0.21，与模块同版本号）
 - 适用：Android arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
@@ -38,13 +38,14 @@
 | **节点切换** | 节点页顶部按订阅切换；每订阅专属 `Smart · <sub_name>` + 节点列表；运行时一次本机 `PUT /proxies/PROXY`（真机实测约 7–16ms，核心 PID 不变） |
 | **Smart 过滤** | 每个 Smart 组使用原生 `exclude-filter` 过滤流量/到期/官网/TG群/占位分隔标题等假信息节点，订阅级补充过滤支持 |
 | **统一延迟** | 默认 `unified-delay: true`：测速按 RTT 口径，消除 TCP/TLS/WS 握手差异；不影响正常转发。旧配置由 `mihomoctl init` 幂等补写 |
-| **日志与体积** | `mihomo.log` 4MiB 硬上限、最多 3 份，`service.log` 同样轮转；自动清理旧诊断包；Release 已启用 R8/资源收缩，APK 从 12.75MB 降至 1.50MB |
+| **日志与体积** | 日志页最新在上：核心日志按行倒序、服务日志按块倒序（多行 JSON 整块保序）；「核心日志｜服务日志」等分 Tab 固定顶部，刷新或切 Tab 后自动回顶；日志页顶栏纯不透明；`mihomo.log` 4MiB 硬上限、最多 3 份，`service.log` 同样轮转；自动清理旧诊断包；Release 已启用 R8/资源收缩，APK 从 12.75MB 降至 1.50MB |
 | **分应用代理** | 按应用（含多用户/分身）选择走代理或直连 |
 | **出站模式** | 规则 / 全局 / 直连，下拉切换并即时生效 |
 | **控制器 App** | NetProxy 同款 Miuix 界面：仪表盘、节点、订阅、设置四页 |
 | **状态栏磁贴** | 下拉一键启停代理；状态缓存防闪烁，长按打开 App |
 | **通话 / 应用兼容** | 默认豁免电话与 IMS；Google Play 下载已修复可完整安装 APK |
 | **ColorOS / Oplus 兼容** | 自动探测 Oplus netd 的 pinned UID 限制表；命中时清除 GMS / Play 商店 / GSF / ConfigUpdater 的限制 key，开机前 5 分钟 5 秒节奏自愈；其他机型零开销跳过（`config/oplus-gms.conf` 写 `off` 可关闭） |
+| **规则集自动更新** | 离线 `cn_ip` / `cn_domain` 每 24 小时自动检查一次（仅核心运行时；`cn_domain` 热重载，`cn_ip` 内容变化才重启核心，未变化零重启）；「设置 → 规则集」可开关并查看最近/下次时间 |
 | **开机自启** | 默认关闭（全新刷入后重启不会自动拉起核心）；可在设置页随时开启 |
 | **安全与脱敏** | 订阅/诊断输出自动脱敏；配置校验失败自动回滚 |
 
@@ -68,7 +69,7 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.20.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.21.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
@@ -170,6 +171,7 @@ mihomoctl sub edit "订阅名" --exclude-filter "广告|试用"
 mihomoctl sub update "订阅名" --mode proxy    # 单次覆盖，不改 update_mode
 mihomoctl nodes preselect PROXY "[订阅名] 节点名"
 mihomoctl oplus-gms status | clear             # ColorOS/Oplus GMS 联网限制排查 / 立即清理
+mihomoctl rules update --if-due                 # 离线规则自动更新入口（到期且核心运行时才执行）
 ```
 
 完整命令见 [docs/development.md](docs/development.md)。
@@ -180,12 +182,12 @@ mihomoctl oplus-gms status | clear             # ColorOS/Oplus GMS 联网限制�
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.0.20.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件 |
+| [MioBPF-v1.0.21.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件 |
 
 校验（当前版本）：
 
-- `MioBPF-v1.0.20.zip`
-  `887a88995bf5f791381074e517e6248f894a7aa9e6831861549960df6faf0458`
+- `MioBPF-v1.0.21.zip`
+  `0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e`
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 

@@ -1,5 +1,7 @@
 # MioBPF 开发与工程说明
 
+> **v1.0.21 更新（2026-12-19，控制器 v1.0.21）**：离线规则集每 24 小时自动更新：`config/rules-auto-update.conf`（默认 on）+ `data/rules-auto-update.json` + `data/rules-auto-update.next`（epoch）；`mihomoctl start/restart` 成功后单实例拉起 `service.sh --rules-watch`（核心停止自动退出）；仅当核心运行且可达、到期才调 `rules update --if-due`；自动任务拆锁（独立 auto 锁无锁下载，直连 15s 失败转本机 mixed-port 45s，再拿全局锁复查 due/SHA/核心状态），SHA-256 相同 `unchanged` 不写盘/不重载/不重启，`cn_ip` 变化才经 `proc.RestartIfNotStopped` 单锁守卫重启；核心被用户停止则回滚并跳过、不计失败；失败 1h→2h→4h→6h 退避。CLI 新增 `rules update --if-due`、`rules auto-update [on|off]`、`rules list` 附 `auto_update`；控制器规则集页新增开关与状态。同版本二级页/设置页 UI 重构：新增共享 `SecondaryTopBar`（单行 ←+标题+actions，`statusBarsPadding` 在 `height(64.dp)` 前保证 `innerPadding` 对齐）、`SelectionTabs`（节点订阅切换与日志等分 Tab 复用）、`CircleActionButton`（订阅与规则卡复用）；`BlurredBar` blend alpha 0.8→0.94、设置/二级页顶栏 `surface.copy(alpha=0.92f)`；`rules list` 对缺失源补 `missing:true`；控制器 `UiState.rulesUpdating/rulesUpdatingAll` 驱动顶栏与卡片转圈。详见第 4.7 节与 [handover.md](handover.md) 第 23 节；日志页定稿（最新在上、核心按行倒序、服务日志块级倒序且多行 JSON 整块保序、`formatLogsNewestFirst` / `formatServiceLogsNewestFirst`、`loadLogs` 成功回调回顶、Tab 固定在 `Column` 顶部、`DetailScaffold(barColor=…)` 日志页不透明顶栏）与最终产物/发布记录见 [handover.md](handover.md) 第 24 节。
+>
 > **v1.0.20 更新（2026-12-19，模块与控制器同号 v1.0.20）**：全新刷入默认关闭开机自启（`defaults/autostart.conf=off`，`mihomoctl init` 首次写入且不覆盖已有 on/off；`service.sh` / CLI / App 均按「缺失或非 on = 关闭」）；`module/module.prop` 成为模块与控制器唯一版本源（控制器 `build.gradle.kts` 动态读取 versionName/versionCode，`build.sh` 去掉按日期改写 versionCode，并用 `aapt2` 校验内置 APK 实际版本）；GitHub Release 不再单独发布控制器 APK，只上传模块 zip；控制器订阅页空态极简（居中淡灰「暂无订阅」+「点击右上角 + 添加」），编辑页去掉底部大按钮恢复右上角 `✓`（URL 空置灰、提交中转圈），编辑保存只 `sub edit` 不再自动更新；应用图标改为 Adaptive Icon（纯色背景 `#EFF6F6` + 居中透明前景 M 图形 54dp，各密度 `mipmap-*/ic_launcher_foreground.png`，`mipmap-anydpi-v26/ic_launcher(.xml|_round)`，旧 `drawable/ic_launcher.xml` 移除）。详见 [handover.md](handover.md) 第 22 节。
 >
 > **v1.0.16 更新（2026-12-18）**：修复 v1.0.15 在核心停止时的系统 DNS 回退——Android 无 `/etc/resolv.conf`，纯 Go `net.DefaultResolver` 会误连 `[::1]:53`；现读取 Android 当前网络的系统 DNS 服务器并直接解析。详见第 8.10 节与 [handover.md](handover.md) 第 18 节。
@@ -17,8 +19,8 @@
 
 | 路径 | 说明 |
 |---|---|
-| `dist/MioBPF-v1.0.20.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集与内置控制器 APK；GitHub Release 唯一附件 |
-| `dist/MioBPF-Controller-v1.0.20.apk` | Android 控制器 App 本地构建中间产物（同时已内置于模块包，不随 Release 单独发布） |
+| `dist/MioBPF-v1.0.21.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集与内置控制器 APK；GitHub Release 唯一附件 |
+| `dist/MioBPF-Controller-v1.0.21.apk` | Android 控制器 App 本地构建中间产物（同时已内置于模块包，不随 Release 单独发布） |
 | `controller/` | 控制器 App 源码（Kotlin + Jetpack Compose + Miuix 0.9.4） |
 | `module/` | 模块源目录（`module.prop`、`defaults/`、`bin/mihomo`、脚本） |
 | `mihomoctl/` | Go 控制 CLI 源码（`gopkg.in/yaml.v3` Node API、单元测试） |
@@ -32,10 +34,10 @@
 
 当前构建哈希：
 
-- `dist/MioBPF-v1.0.20.zip`：`887a88995bf5f791381074e517e6248f894a7aa9e6831861549960df6faf0458`（29,182,134 字节）
-- `dist/MioBPF-Controller-v1.0.20.apk`：`1b1c741153b118a929cb29a1f53bf384f62a4dd8d072199bc496d5e27a300390`（1,600,487 字节）
+- `dist/MioBPF-v1.0.21.zip`：`0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e`（29,831,827 字节）
+- `dist/MioBPF-Controller-v1.0.21.apk`：`0ab3dec101394fd551b1449cbd6700397fd044126cd985258e339b651b6866df`（1,604,991 字节）
 - `module/bin/mihomo`（固定核心）：`d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`
-- `build/mihomoctl-arm64`：`38b5a3a27964033a123610cf0fa33710bad79478357395dc1d7825525c079cac`
+- `build/mihomoctl-arm64`：`e04fd802b4183c610a8de240bf202be8d835ba643457353e0d30a5e16cf9d649`
 - 离线规则：`cn_ip.mrs` `aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7`；`cn_domain.mrs` `0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6`
 
 命名约定：模块显示名与仓库名为 **MioBPF**；Magisk 模块 id 与持久数据路径仍为 `mihomo-ebpf`（`/data/adb/modules/mihomo-ebpf/`、`/data/adb/mihomo-ebpf/`），以兼容既有安装与覆盖升级。
@@ -222,6 +224,15 @@ Oplus netd 在 ColorOS / OxygenOS / realmeUI 内核里通过 pinned map 按 UID 
 - 代码：`internal/oplusgms/{oplusgms.go,linux.go,stub.go,oplusgms_test.go}`（Linux 真实实现 + 其它平台 stub，Windows 主机可跑逻辑单测）、`internal/cmd/oplusc.go`；`go.mod` 依赖 `github.com/cilium/ebpf`（go 1.26+、`x/sys`、`x/sync`）。
 - 一加 PKG110（ColorOS 17 / Android 17 / 内核 6.1.157）实测：两张表各 3 个 key（10094 vending / 10097 configupdater / 10113 gms）；`clear` 删除 6 个 key 后 `bpftool map dump` 为空；手动写回 key 后再次 `clear` 删除 1 个；`off` 时跳过；删除 12s 后系统未立即重写（空闲期）。
 
+### 4.7 离线规则自动更新（v1.0.21）
+
+- 文件：`config/rules-auto-update.conf`（`on/off`，缺失默认 on；`init` 首次复制模板且保留已有选择）、`data/rules-auto-update.json`（0600 原子写：`last_updated/last_attempt/next_attempt/fail_count/last_error` + 每规则状态）、`data/rules-auto-update.next`（epoch 文本，仅供 `service.sh` 低成本判断）。
+- 基线：首次安装/升级无 state 时 `init` 写入 `next_attempt = now + 24h`；`--if-due` 发现无 state 亦补基线并返回 `skipped:"baseline"`。
+- watch 生命周期：`mihomoctl start`/`restart` 成功后（释放锁后）以 `Setsid` 拉起 `service.sh --rules-watch`；watch 用 `mkdir $RT/rules-watch.lock` 单实例，循环检查 `$RT/mihomo.pid` 存活（核心停止即退出清理锁），读 `next` epoch 文件，到期才调 `rules update --if-due`。`stop` 后循环自然退出，下次 `start` 重新拉起；不改动现有“崩溃重启 vs 手动停止”的主循环判断。
+- `--if-due` 流程：enabled/due/core running+reachable 预检 → `TryAcquireLock` 自动锁（忙→`skipped:"busy"`）→ 无全局锁下载校验（直连 15s，传输失败转本机 mixed-port 代理 45s；HTTP 状态/校验错误不重试）→ 非阻塞拿全局锁（忙→`skipped:"busy"`）→ 锁内复查 enabled/due/核心运行+无 stopped 标记/reachable → 逐条比对 SHA-256 应用。
+- 应用：相同 SHA → `unchanged:true`，不写文件/不建 `.bak`/不重载/不重启；不同则 `.bak` + 原子写；非 bypass 规则 `PUT /providers/rules/<name>` 热重载；bypass 引用规则（`cn_ip`）经 `proc.RestartIfNotStopped`（单次持有 `ServiceLock` 复查无 stopped 标记且仍在运行后 stop+start）。
+- 竞态保护：下载/apply 期间用户点停止 → 预检或守卫重启/热重载失败时回滚旧文件并返回 `skipped:"core_stopped"`，不改 state、不计失败/退避；下次 `start` 后 watch 首轮立即重试。
+- 退避：失败 `fail_count++`，`next_attempt = now + {1,2,4,6,6...}h`；成功/unchanged 重置 `fail_count=0`、`last_updated=now`、`next_attempt = now + 24h`；实际运行结果写 `mihomoctl.log`（`[rules-auto-update] ok=... updated=... unchanged=... failed=... next=...`）。CLI：`rules update --if-due`（仅允许 `all`/省略，不可与 `--url/--sha256`/具名规则同用）、`rules auto-update [on|off]`、`rules list` 返回 `auto_update`。
 ---
 
 ## 5. CLI 全量命令
@@ -252,8 +263,10 @@ $CTL sub update <name>|all
 $CTL sub remove "订阅名"
 
 # 规则
-$CTL rules list
+$CTL rules list                        # files/sources + auto_update 状态
 $CTL rules update cn_ip|cn_domain|all [--url URL] [--sha256 HEX]
+$CTL rules update --if-due              # 到期且核心运行时自动更新（watch 调用）
+$CTL rules auto-update [on|off]         # 每 24 小时自动更新开关/查询
 
 # 测速 / Smart
 $CTL delay proxy "节点名" [--url URL] [--timeout MS]

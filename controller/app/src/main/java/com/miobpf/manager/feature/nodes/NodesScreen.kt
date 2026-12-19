@@ -47,6 +47,7 @@ import com.miobpf.manager.core.nodeDisplayName
 import com.miobpf.manager.core.smartGroupName
 import com.miobpf.manager.ui.component.BlurredBar
 import com.miobpf.manager.ui.component.HintCard
+import com.miobpf.manager.ui.component.SelectionTabs
 import com.miobpf.manager.ui.component.SingleRowTopAppBar
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -197,8 +198,8 @@ fun NodesScreen(
         ) {
             if (subNames.isNotEmpty()) {
                 val selectedIndex = subNames.indexOf(displaySub).coerceAtLeast(0)
-                SubscriptionTabs(
-                    names = subNames,
+                SelectionTabs(
+                    labels = subNames,
                     selectedIndex = selectedIndex,
                     onSelected = { idx ->
                         val chosen = subNames.getOrNull(idx)
@@ -207,7 +208,7 @@ fun NodesScreen(
                             if (activeSub != chosen) viewModel.selectProxy(smartGroupName(chosen))
                         }
                     },
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -269,46 +270,3 @@ fun NodesScreen(
     }
 }
 
-/**
- * Subscription switcher: Miuix TabRow's selected style (thick outline) cannot be
- * restyled, so this is a lightweight horizontal scroll row with the selected
- * item highlighted in the theme primary color and unselected items in a soft
- * neutral container.
- */
-@Composable
-private fun SubscriptionTabs(
-    names: List<String>,
-    selectedIndex: Int,
-    onSelected: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        names.forEachIndexed { index, name ->
-            val selected = index == selectedIndex
-            Text(
-                text = name,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (selected) colorScheme.primary.copy(alpha = 0.16f)
-                        else colorScheme.onSurface.copy(alpha = 0.06f)
-                    )
-                    .clickable { onSelected(index) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                style = MiuixTheme.textStyles.body2.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                ),
-                color = if (selected) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}

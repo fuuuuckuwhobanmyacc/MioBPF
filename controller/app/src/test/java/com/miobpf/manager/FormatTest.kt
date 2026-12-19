@@ -4,7 +4,9 @@ import com.miobpf.manager.ui.daysUntil
 import com.miobpf.manager.ui.formatBytes
 import com.miobpf.manager.ui.formatExpire
 import com.miobpf.manager.ui.formatIso
+import com.miobpf.manager.ui.formatLogsNewestFirst
 import com.miobpf.manager.ui.formatPercent
+import com.miobpf.manager.ui.formatServiceLogsNewestFirst
 import com.miobpf.manager.ui.formatUptime
 import com.miobpf.manager.ui.shortSha
 import org.junit.Assert.assertEquals
@@ -43,5 +45,35 @@ class FormatTest {
         assertEquals("2026-12-18 04:38", formatIso("2026-12-17T20:38:13Z").take(16))
         val e = formatExpire(1799910981)
         assertEquals(true, e != null && e.startsWith("2027-01-14"))
+    }
+
+    @Test fun logDisplayNewestFirst() {
+        assertEquals("", formatLogsNewestFirst(""))
+        assertEquals("", formatLogsNewestFirst(" \n\t\n"))
+        assertEquals("only line", formatLogsNewestFirst("only line\n"))
+        assertEquals("new\nold", formatLogsNewestFirst("old\nnew\n"))
+        assertEquals("new\nold", formatLogsNewestFirst("old\n\n \nnew\r\n"))
+        assertEquals("3\n2\n1", formatLogsNewestFirst("1\r\n2\r3\n"))
+    }
+
+    @Test fun serviceLogDisplayKeepsJsonBlocksIntact() {
+        assertEquals("", formatServiceLogsNewestFirst(""))
+        assertEquals("", formatServiceLogsNewestFirst(" \n\t\n"))
+        val raw = "{\n  \"ok\": true,\n  \"nested\": {\n    \"a\": 1\n  }\n}\n" +
+            "2026-12-19 12:31:25 boot\n" +
+            "\n" +
+            "{\n  \"running\": true,\n  \"pid\": 7\n}\n" +
+            "2026-12-19 12:32:00 stop\n" +
+            "dns-guard: disabled\n"
+        val expected = "dns-guard: disabled\n" +
+            "2026-12-19 12:32:00 stop\n" +
+            "{\n  \"running\": true,\n  \"pid\": 7\n}\n" +
+            "2026-12-19 12:31:25 boot\n" +
+            "{\n  \"ok\": true,\n  \"nested\": {\n    \"a\": 1\n  }\n}"
+        assertEquals(expected, formatServiceLogsNewestFirst(raw))
+        assertEquals("2026-12-19 12:31:25 boot\n{\n  \"state\": \"disabled\"\n}",
+            formatServiceLogsNewestFirst("{\n  \"state\": \"disabled\"\n}\n2026-12-19 12:31:25 boot\n"))
+        assertEquals("{\n  \"truncated\": true",
+            formatServiceLogsNewestFirst("{\n  \"truncated\": true\n"))
     }
 }

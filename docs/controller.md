@@ -1,5 +1,7 @@
 # MioBPF 控制器（Android App）
 
+> **v1.0.21 更新（控制器 v1.0.21，2026-12-19）**：规则集页新增「每 24 小时自动更新」开关与状态：仅在核心运行且 API 可达、距上次成功满 24 小时时自动检查；下载走直连→本机 mixed-port 兜底，先比对 SHA-256（未变化不写盘、不重载、不重启；手动更新也提示「已是最新」）；`cn_domain` 变化走热重载，`cn_ip` 被 `bypass-rule-set` 引用且内容变化才重启核心；失败按 1h→2h→4h→6h 退避；核心停止/未就绪/锁繁忙静默跳过；全新安装/升级首个自动检查在 24 小时后（`init` 写基线）。同版本二级页 UI 统一：规则集/运行环境/核心管理/日志改用单行顶栏（← + 标题 + 右侧操作）并提高顶栏不透明度；规则集页顶栏 ↻ 更新全部、规则卡改为左标题+摘要/右 36dp 圆形 ↻（18dp 转圈）、隐藏「有效」徽章仅缺失/失败显示红徽章；运行环境改为 2 张分组卡 + 细分割线、取消底部按钮、顶栏 ↻ 重新探测；核心管理固定版本 ✓ 与文本同行、核心版本去掉 `Mihomo Meta ` 前缀完整展示；日志页 2 等分 Tab（核心/服务）与顶栏 ↻（最终改为最新在上：核心日志按行倒序、服务日志按块倒序且多行 JSON 整块保序；等分 Tab 固定在顶栏下方不再随日志滚动，日志页顶栏改纯不透明 surface，刷新 ↻ 成功或切 Tab 后自动回顶）；设置页主题改为与代理范围同款 Miuix 下拉；设置/二级页顶栏滚动不再透字（其它二级页仍为 0.92f，仅日志页 1.0f）。
+>
 > **v1.0.20 更新（控制器 v1.0.20，与模块同版本号，2026-12-19）**：订阅页空态极简——去掉浅灰卡片与主色按钮，内容区居中略偏上仅显示「暂无订阅」淡灰文字与更小副文案「点击右上角 + 添加」，顶栏右上角 `+` 常驻（无订阅时仍隐藏 `↻`）；添加/编辑订阅页去掉底部全宽「保存并更新」按钮，恢复右上角 `✓` 作为唯一确认入口——URL 为空 / 载入中 / 提交中置灰禁用，提交时同位置换成 20dp 主题色 `InfiniteProgressIndicator`；新建订阅 `✓` 走 `sub add` 直接保存并下载首份快照（提示「已添加并更新」），编辑订阅 `✓` 只保存（`sub edit`，不再自动拉取更新，提示「已保存」返回列表，更新由卡片 `↻` 触发）；自动更新关闭时「更新间隔」行收起不渲染；开机自启动默认关闭（全新刷入不再自启核心）；控制器版本号改为读取 `module/module.prop`，与模块同号；应用图标改为 Adaptive Icon：纯色背景 `#EFF6F6` + 居中透明前景 M 图形（54dp，位于 66dp 安全区内，不再整张方图硬塞导致双重裁切）；GitHub Release 不再单独发布控制器 APK（随模块内置）。
 >
 > **v1.0.19 更新（控制器 v1.0.11，2026-12-19）**：新增 Root 权限引导：首次探测分层区分「未获得 Root（含 KernelSU/APatch 需手动授权与设备无 su）」和「已有 Root 但模块未就绪」；未授权时 `MainActivity` 顶层弹出 `OverlayDialog`（说明 KernelSU/APatch 与 Magisk 差异），提供「请求 / 重新检测」（60s 超时兼容 Magisk 授权弹窗，期间忽略外点误关）与「暂不」（仅本次会话有效）；未授权期间不每 2 秒探测 `su`、读取类接口静默返回、写操作快速提示；回到前台自动重测，授权成功后自动收起弹窗并补拉订阅/节点；仪表盘未授权提示条可点击重新检测。
@@ -12,9 +14,9 @@
 
 面向 MioBPF（mihomo eBPF 模块）的图形化控制器，界面与布局参照 NetProxy（`Fanju6/NetProxy-Magisk`，用户设备上的 v8.6.2）的仪表盘 / 节点 / 订阅 / 设置四页结构，并支持状态栏快捷磁贴。
 
-- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.0.20`（versionCode 20261232，与模块同号，统一由 `module/module.prop` 驱动）
-- 产物：`dist/MioBPF-Controller-v1.0.20.apk`（debug 签名，SHA-256 `1b1c741153b118a929cb29a1f53bf384f62a4dd8d072199bc496d5e27a300390`）；仅为 `build.sh` 打包的本地中间产物，**不随 GitHub Release 单独发布**。
-- 已内置于模块：`dist/MioBPF-v1.0.20.zip` 内含 `controller/MioBPF-Controller.apk` 与 `controller/version.txt`；刷入/升级模块时自动安装或升级控制器，已安装同版本或更高版本则跳过。
+- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.0.21`（versionCode 20261233，与模块同号，统一由 `module/module.prop` 驱动）
+- 产物：`dist/MioBPF-Controller-v1.0.21.apk`（debug 签名，1,604,991 B，SHA-256 `0ab3dec101394fd551b1449cbd6700397fd044126cd985258e339b651b6866df`）；仅为 `build.sh` 打包的本地中间产物，**不随 GitHub Release 单独发布**。
+- 已内置于模块：`dist/MioBPF-v1.0.21.zip` 内含 `controller/MioBPF-Controller.apk` 与 `controller/version.txt`；刷入/升级模块时自动安装或升级控制器，已安装同版本或更高版本则跳过。
 - 源码：`controller/`（Kotlin + Jetpack Compose + Miuix 0.9.4，与 NetProxy 同款组件库）
 - 最低系统：Android 8.0（API 26）；targetSdk 37；arm64 设备通用（纯 Kotlin，无 native 库）
 
@@ -23,11 +25,11 @@
 ```sh
 # 常规方式：直接刷入模块，控制器会随模块自动安装/升级，无需单独下载 APK
 # 仅本地开发时手动安装（从模块 zip 解压或使用本地构建产物）：
-adb install -r dist/MioBPF-Controller-v1.0.20.apk
+adb install -r dist/MioBPF-Controller-v1.0.21.apk
 # 或把 APK 拷到手机点击安装
 ```
 
-1. 先刷入 `dist/MioBPF-v1.0.20.zip`（Magisk / KernelSU / APatch）并重启；安装日志会显示控制器安装/跳过状态。
+1. 先刷入 `dist/MioBPF-v1.0.21.zip`（Magisk / KernelSU / APatch）并重启；安装日志会显示控制器安装/跳过状态。
 2. 打开 **MioBPF**，首次会通过 KernelSU / Magisk 申请一次 Root 授权，点允许即可（所有管理动作都是 `su -c /data/adb/modules/mihomo-ebpf/bin/mihomoctl ...`）。若未授权会弹出 Root 权限引导对话框：KernelSU / APatch 需在管理器「超级用户」中手动开启，Magisk 点「请求 / 重新检测」触发系统授权框；可先点「暂不」查看界面，授权后切回 App 会自动恢复。
 3. **Android 设置 → 网络 → 私人 DNS 设为“关闭”**；若此前是“自动”，修改后建议开关一次 Wi-Fi 让解析器立即切回 53 端口劫持（否则可能出现 DoT 泄露或解析到 IPv6 后首包失败）。App「设置 → 运行环境探测」里 `私人 DNS` 显示 `off` 即为正确。
 4. 在「订阅」页点右上角 `+` 添加订阅，或在「节点」页直接选择已有节点。
@@ -43,7 +45,7 @@ adb install -r dist/MioBPF-Controller-v1.0.20.apk
 | 仪表盘 | 服务状态开关（启动/停止，显示运行时长、实时速率与折线）、CPU/内存占用（核心进程 pid / RSS）、内网 IP 与累计流量、出站模式（原版 Miuix `OverlayDropdownPreference` 下拉菜单：规则/全局/直连，持久化到 `config/base.yaml` 并在运行中热重载）、当前节点（`ArrowPreference`，点击跳到节点页）。无订阅卡（订阅信息只在订阅页）、顶栏无刷新按钮（2 秒轮询自动更新） |
 | 节点 | `PROXY` / `SMART` 组标签切换；双列节点卡（协议、延迟按阈值绿/橙/红着色、选中青色描边且始终只有一个选中框）；**点击延迟数字或“测速”标签执行 `delay proxy <节点>` 单节点测速**（不切换选中），右上文字按钮「测速」执行 `delay group` 整组测速；`PROXY` 标签含 `SMART` / `DIRECT` 特殊卡与订阅节点，点击即快速 `nodes preselect PROXY <node>` + 运行中 API 立即切换（约 0.2s 生效）；`SMART` 标签展示自动选路结果与实际节点延迟 |
 | 订阅 | 卡片显示 使用中/已停用、`Profile-Title`、已用/总量、到期日、更新时间与节点数、最近错误；右上仅 `+` 添加，多于 1 个订阅时列表顶部出现「更新全部」；卡片操作：更新 / 启停 / 删除；**名称留空自动使用机场名称**（`Profile-Title`（含 `base64:`）→ `Content-Disposition` 文件名 → URL 主机名 → “订阅”，重名自动追加 ` (2)`） |
-| 设置 | 代理：代理范围（同款 `OverlayDropdownPreference` 下拉：仅本机网络 / 仅热点与共享网络 / 本机网络与共享网络，对应 CLI `shared mode local/shared/both`）、分应用代理（黑/白名单模式说明、策略条目、应用选择器 → `apps set/remove`；子页无顶栏刷新）、规则集（查看/更新 `cn_ip` / `cn_domain`，失败保留旧文件；多于 1 个时列表上方「更新全部」）、运行环境探测（内核/cgroup2/BPF/TC/SELinux/私人 DNS/默认路由/架构；底部「重新探测」）；核心：核心管理（版本、SHA-256、固定版本校验、备份、从 URL 更新、回滚到 `bin/mihomo.bak`；无顶栏刷新）；通用：状态栏磁贴（Android 13+ 直接唤起系统添加面板）、主题（跟随系统/浅色/深色）、日志（核心/服务日志标签 + 行内「刷新」）、生成诊断包（脱敏后分享）；关于：控制器/模块/核心版本与项目地址 |
+| 设置 | 代理：代理范围（同款 `OverlayDropdownPreference` 下拉：仅本机网络 / 仅热点与共享网络 / 本机网络与共享网络，对应 CLI `shared mode local/shared/both`）、分应用代理（黑/白名单模式说明、策略条目、应用选择器 → `apps set/remove`；子页无顶栏刷新）、规则集（顶部「每 24 小时自动更新」开关与上次更新/下次检查/最近错误；查看/更新 `cn_ip` / `cn_domain`，未变化提示已是最新，失败保留旧文件；多于 1 个时列表上方「更新全部」）、运行环境探测（内核/cgroup2/BPF/TC/SELinux/私人 DNS/默认路由/架构；底部「重新探测」）；核心：核心管理（版本、SHA-256、固定版本校验、备份、从 URL 更新、回滚到 `bin/mihomo.bak`；无顶栏刷新）；通用：状态栏磁贴（Android 13+ 直接唤起系统添加面板）、主题（跟随系统/浅色/深色）、日志（核心/服务两等分 Tab 固定在顶部；最新在上，刷新/切 Tab 后回顶；顶栏 ↻）、生成诊断包（脱敏后分享）；关于：控制器/模块/核心版本与项目地址 |
 
 ## 状态栏磁贴
 
