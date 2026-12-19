@@ -85,7 +85,8 @@
     <string name="subs_enable">启用</string>
     <string name="subs_in_use">使用中</string>
     <string name="subs_disabled">未启用</string>
-    <string name="subs_empty">还没有订阅</string>
+    <string name="subs_empty">暂无订阅</string>
+    <string name="subs_empty_hint">点击右上角 + 添加</string>
     <string name="subs_more">更多</string>
     <string name="subs_quota_nodes">%1$s / %2$s · %3$d 节点</string>
     <string name="subs_used_nodes">已用 %1$s · %2$d 节点</string>
@@ -143,7 +144,7 @@
     <string name="settings_core">核心管理</string>
     <string name="settings_core_summary">查看版本与 SHA，支持更新与自动回滚</string>
     <string name="settings_autostart">开机自启动</string>
-    <string name="settings_autostart_summary">关闭后重启设备不会自动启动服务，可随时手动开启</string>
+    <string name="settings_autostart_summary">默认关闭；开启后重启设备会自动启动服务</string>
     <string name="settings_theme">主题</string>
     <string name="settings_logs">日志</string>
     <string name="settings_logs_summary">查看核心日志与服务日志</string>

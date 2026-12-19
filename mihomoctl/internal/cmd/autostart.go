@@ -10,17 +10,18 @@ import (
 	"mihomoctl/internal/paths"
 )
 
-// readAutostart reports the persisted boot behavior. A missing file means the
-// historical default: start the core at boot. Only an explicit "off" disables it.
+// readAutostart reports the persisted boot behavior. A missing file (or any
+// value other than "on") means the core is not started at boot; only an
+// explicit "on" enables autostart.
 func readAutostart(p paths.Paths) (enabled, persisted bool, err error) {
 	data, err := os.ReadFile(p.AutostartFile())
 	if err != nil {
 		if os.IsNotExist(err) {
-			return true, false, nil
+			return false, false, nil
 		}
-		return true, false, err
+		return false, false, err
 	}
-	return !strings.EqualFold(strings.TrimSpace(string(data)), "off"), true, nil
+	return strings.EqualFold(strings.TrimSpace(string(data)), "on"), true, nil
 }
 
 func autostartInfo(p paths.Paths) map[string]any {

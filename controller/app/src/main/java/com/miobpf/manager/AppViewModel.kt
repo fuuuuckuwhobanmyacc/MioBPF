@@ -728,13 +728,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Save the subscription editor form and always refresh its nodes.
-     * - New subscription: sub add already downloads/validates the first snapshot.
-     * - Existing subscription: sub edit saves settings, then sub update runs so
-     *   the freshly saved settings/headers/metadata are applied immediately.
-     * onResult(savedName, completed): onResult(savedName, false) means settings
-     * were persisted but the follow-up update failed; the editor stays open and
-     * syncs its current name so a retry renames/updates the right record.
+     * Save the subscription editor form.
+     * - New subscription: `sub add` downloads/validates the first snapshot, so
+     *   confirming the editor effectively saves and updates in one step.
+     * - Existing subscription: `sub edit` only persists settings (URL, filters,
+     *   headers, metadata); refreshing stays an explicit card action (`↻`).
+     * onResult(savedName, completed): success returns the persisted name and
+     * true so the editor can close; failure returns null/false and keeps it open.
      */
     fun saveSubscription(
         originalName: String?,
@@ -743,12 +743,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         if (_state.value.busy) return
         if (!readyOrHint()) return
+        val isNew = originalName == null
         viewModelScope.launch {
             update { it.copy(busy = true) }
             var savedName: String? = originalName
             try {
                 flushPendingSelection()
-                val result = if (originalName == null) repo.subAdd(draft) else repo.subEdit(originalName, draft)
+                val result = if (isNew) repo.subAdd(draft) else repo.subEdit(originalName, draft)
                 savedName = result.optJSONObject("subscription")?.optString("name")?.takeIf { it.isNotBlank() }
                     ?: originalName?.takeIf { it.isNotBlank() }
                     ?: draft.name.trim().takeIf { it.isNotBlank() }
@@ -764,22 +765,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 onResult(null, false)
                 return@launch
             }
-            var updateError: String? = null
-            if (originalName != null) {
-                try {
-                    repo.subUpdate(savedName)
-                } catch (e: Exception) {
-                    updateError = e.message ?: "更新失败"
-                }
-            }
             update { it.copy(busy = false) }
-            if (originalName != null && updateError != null) {
-                notify("已保存，但更新失败：$updateError")
-                onResult(savedName, false)
-            } else {
-                notify("已保存并更新：$savedName")
-                onResult(savedName, true)
-            }
+            notify(if (isNew) "已添加并更新：$savedName" else "已保存：$savedName")
+            onResult(savedName, true)
             runCatching { doRefresh(true) }
             loadSubscriptions(true)
             loadNodes()

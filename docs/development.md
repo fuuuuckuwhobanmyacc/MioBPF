@@ -1,5 +1,7 @@
 # MioBPF 开发与工程说明
 
+> **v1.0.20 更新（2026-12-19，模块与控制器同号 v1.0.20）**：全新刷入默认关闭开机自启（`defaults/autostart.conf=off`，`mihomoctl init` 首次写入且不覆盖已有 on/off；`service.sh` / CLI / App 均按「缺失或非 on = 关闭」）；`module/module.prop` 成为模块与控制器唯一版本源（控制器 `build.gradle.kts` 动态读取 versionName/versionCode，`build.sh` 去掉按日期改写 versionCode，并用 `aapt2` 校验内置 APK 实际版本）；GitHub Release 不再单独发布控制器 APK，只上传模块 zip；控制器订阅页空态极简（居中淡灰「暂无订阅」+「点击右上角 + 添加」），编辑页去掉底部大按钮恢复右上角 `✓`（URL 空置灰、提交中转圈），编辑保存只 `sub edit` 不再自动更新；应用图标改为 Adaptive Icon（纯色背景 `#EFF6F6` + 居中透明前景 M 图形 54dp，各密度 `mipmap-*/ic_launcher_foreground.png`，`mipmap-anydpi-v26/ic_launcher(.xml|_round)`，旧 `drawable/ic_launcher.xml` 移除）。详见 [handover.md](handover.md) 第 22 节。
+>
 > **v1.0.16 更新（2026-12-18）**：修复 v1.0.15 在核心停止时的系统 DNS 回退——Android 无 `/etc/resolv.conf`，纯 Go `net.DefaultResolver` 会误连 `[::1]:53`；现读取 Android 当前网络的系统 DNS 服务器并直接解析。详见第 8.10 节与 [handover.md](handover.md) 第 18 节。
 
 > **v1.0.15 更新（2026-12-18）**：修复核心运行时 direct 订阅命中 FakeIP 后仍被代理的问题，以及真正卸载后旧订阅残留的问题；README 补充 Root、内核 eBPF/cgroup v2、私人 DNS、冲突软件等使用要求。详见第 8.9 节与 [handover.md](handover.md) 第 17 节。
@@ -15,8 +17,8 @@
 
 | 路径 | 说明 |
 |---|---|
-| `dist/MioBPF-v1.0.11.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集与内置控制器 APK |
-| `dist/MioBPF-Controller-v1.0.6.apk` | Android 控制器 App（同时已内置于模块包） |
+| `dist/MioBPF-v1.0.20.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集与内置控制器 APK；GitHub Release 唯一附件 |
+| `dist/MioBPF-Controller-v1.0.20.apk` | Android 控制器 App 本地构建中间产物（同时已内置于模块包，不随 Release 单独发布） |
 | `controller/` | 控制器 App 源码（Kotlin + Jetpack Compose + Miuix 0.9.4） |
 | `module/` | 模块源目录（`module.prop`、`defaults/`、`bin/mihomo`、脚本） |
 | `mihomoctl/` | Go 控制 CLI 源码（`gopkg.in/yaml.v3` Node API、单元测试） |
@@ -30,10 +32,10 @@
 
 当前构建哈希：
 
-- `dist/MioBPF-v1.0.11.zip`：`b1261b4a3b461c381e31c7f68614e39f93903e75aec107ba9551b372a4bf1b08`（39,719,223 字节）
-- `dist/MioBPF-Controller-v1.0.6.apk`：`1b3d5f8ea49f4ceed72eee38c24ed34b347912bec2ed53db36ba700b6cf334c2`（12,749,969 字节）
+- `dist/MioBPF-v1.0.20.zip`：`887a88995bf5f791381074e517e6248f894a7aa9e6831861549960df6faf0458`（29,182,134 字节）
+- `dist/MioBPF-Controller-v1.0.20.apk`：`1b1c741153b118a929cb29a1f53bf384f62a4dd8d072199bc496d5e27a300390`（1,600,487 字节）
 - `module/bin/mihomo`（固定核心）：`d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`
-- `build/mihomoctl-arm64`：`4c267502224a458cdf2ee5a8d881e6cd3753d8a9121a4826022b9c5213a1ea5d`
+- `build/mihomoctl-arm64`：`38b5a3a27964033a123610cf0fa33710bad79478357395dc1d7825525c079cac`
 - 离线规则：`cn_ip.mrs` `aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7`；`cn_domain.mrs` `0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6`
 
 命名约定：模块显示名与仓库名为 **MioBPF**；Magisk 模块 id 与持久数据路径仍为 `mihomo-ebpf`（`/data/adb/modules/mihomo-ebpf/`、`/data/adb/mihomo-ebpf/`），以兼容既有安装与覆盖升级。
@@ -128,7 +130,7 @@ listeners:
 2. **持久数据目录** `/data/adb/mihomo-ebpf/`（覆盖升级不触碰；真正卸载时由 `uninstall.sh` 在停服和清理 BPF/TC 后默认整体删除，重新安装会得到全新的配置与订阅）
    - `config/*.yaml`：唯一事实源（base / inbound / dns / proxy-groups / rules / 可选 custom）  
    - `config/app-policy.conf`：分应用策略  
-   - `config/autostart.conf`：开机自启开关（缺失=开启）  
+   - `config/autostart.conf`：开机自启开关（默认关闭：全新安装由 `init` 写入 `off`；缺失或非 `on` 一律按关闭处理，只有显式 `on` 才在开机拉起核心）  
    - `subscriptions/meta.json`（0600）与 `subscriptions/providers/<name>.yaml`  
    - `rules/*.mrs`、可选 `rules/sources.json`  
    - `cache/nodes-index.json`、`cache/revisions.json`（字段级 revision 乐观锁）  
@@ -215,7 +217,7 @@ Oplus netd 在 ColorOS / OxygenOS / realmeUI 内核里通过 pinned map 按 UID 
 - 门控只看表是否存在（`os.Stat`），不看品牌/机型；三张表都不存在时 `status` 返回 `applicable:false`、`clear` 零操作（不起协程、不解析包名、不写日志）。
 - 清理：运行时按包名解析 UID（`/data/user_de/0/<pkg>` → `/data/data/<pkg>`），对存在的表逐个 `cilium/ebpf` `LoadPinnedMap` + `Delete(uint32(uid))`，`ErrKeyNotExist` 静默忽略；只有真实删除/失败才写 `mihomoctl.log`。四个包：`com.google.android.gms`、`com.android.vending`、`com.google.android.gsf`、`com.google.android.configupdater`。
 - 触发：`mihomoctl start`/`restart` 成功后 best-effort 调一次；`service.sh` 巡检循环在命中限制表时调用 `oplus-gms clear`，首次检测到表后的 5 分钟内每 5 秒一次，之后恢复 15 秒。非 Oplus 机型仅 3 次 `[ -e ]` shell 判断，不 spawn CLI。
-- 开关：`config/oplus-gms.conf`（`off` 关闭，缺失默认 on，风格同 `autostart.conf`）；`status` 仍照常汇报检测结果，`clear` 在关闭时返回 `skipped`。
+- 开关：`config/oplus-gms.conf`（`off` 关闭，缺失默认 on；仅该功能默认开启，与默认关闭的 `autostart.conf` 不同）；`status` 仍照常汇报检测结果，`clear` 在关闭时返回 `skipped`。
 - 排查：`mihomoctl oplus-gms status`（`pins` / 各表 `count` 与 `keys` / 包 UID）；`probe` 输出含 `oplus_gms`；`status` 仅在存在限制表的设备上附带 `oplus_gms.pins_present`。
 - 代码：`internal/oplusgms/{oplusgms.go,linux.go,stub.go,oplusgms_test.go}`（Linux 真实实现 + 其它平台 stub，Windows 主机可跑逻辑单测）、`internal/cmd/oplusc.go`；`go.mod` 依赖 `github.com/cilium/ebpf`（go 1.26+、`x/sys`、`x/sync`）。
 - 一加 PKG110（ColorOS 17 / Android 17 / 内核 6.1.157）实测：两张表各 3 个 key（10094 vending / 10097 configupdater / 10113 gms）；`clear` 删除 6 个 key 后 `bpftool map dump` 为空；手动写回 key 后再次 `clear` 删除 1 个；`off` 时跳过；删除 12s 后系统未立即重写（空闲期）。
@@ -297,12 +299,13 @@ $CTL oplus-gms clear
 
 ```bash
 bash build-controller.sh
-VERSION_CODE=20261223 bash build.sh
+bash build.sh
 ```
 
 - 构建环境：Go 1.22+（纯 Go、`CGO_ENABLED=0`）；`build.sh` 优先使用 `GO_BIN` 环境变量或 PATH 中的 `go`。
-- `versionCode` 默认 `YYYYMMDD`，可用环境变量覆盖；`version` 手动维护在 `module/module.prop`。
-- 内置控制器：`build.sh` 从 `controller/app/build.gradle.kts` 读版本，默认打包 `dist/MioBPF-Controller-v<versionName>.apk`；`CONTROLLER_APK` 可覆盖。模块内路径 `controller/MioBPF-Controller.apk`，由 `customize.sh` 安装。
+- 版本号：`module/module.prop` 是唯一版本源（`version=vX.Y.Z`、`versionCode=YYYYMMDD` 手工维护，每次升版改这两行）；控制器 `build.gradle.kts` 动态读取同一文件，控制器 versionName = 去掉 `v` 的 version、versionCode = module versionCode；`build.sh` 不再按日期改写 versionCode，也不支持 `VERSION_CODE` 覆盖。
+- 内置控制器：`build-controller.sh` 从 `module/module.prop` 取版本输出 `dist/MioBPF-Controller-v<versionName>.apk`（仅本地中间产物，不随 GitHub Release 单独发布）；`build.sh` 先运行 `aapt2 dump badging` 校验该 APK 实际 versionName/versionCode 与 `module/module.prop` 一致（不一致直接报错，需重跑 `build-controller.sh`），再打包到模块内 `controller/MioBPF-Controller.apk` 并写 `controller/version.txt`，由 `customize.sh` 安装。可用 `CONTROLLER_APK` 指定待校验的 APK 路径。
+- GitHub Release 附件约定：只上传 `dist/MioBPF-v<version>.zip`，不再单独上传控制器 APK。
 - Go 单测：`cd mihomoctl && go test ./...`
 - 控制器单测：Gradle `:app:testDebugUnitTest`
 - 集成测试：

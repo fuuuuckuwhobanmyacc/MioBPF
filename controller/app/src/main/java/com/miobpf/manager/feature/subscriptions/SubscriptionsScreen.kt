@@ -43,7 +43,6 @@ import com.miobpf.manager.AppViewModel
 import com.miobpf.manager.R
 import com.miobpf.manager.UiState
 import com.miobpf.manager.core.SubInfo
-import com.miobpf.manager.ui.component.AppCard
 import com.miobpf.manager.ui.component.BlurredBar
 import com.miobpf.manager.ui.component.SingleRowTopAppBar
 import com.miobpf.manager.ui.component.StatusTag
@@ -125,52 +124,55 @@ fun SubscriptionsScreen(
         },
         contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .scrollEndHaptic()
-                .overScrollVertical()
-                .padding(horizontal = 12.dp),
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + bottomPadding + 16.dp,
-            ),
-            overscrollEffect = null,
-        ) {
-            if (state.subs.isEmpty()) {
-                item {
-                    AppCard(modifier = Modifier.padding(top = 4.dp)) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.subs_empty),
-                                style = MiuixTheme.textStyles.body2,
-                                color = colorScheme.onSurfaceVariantSummary,
-                                textAlign = TextAlign.Center,
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            TextButton(
-                                text = stringResource(R.string.subs_add),
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
-                                onClick = { onOpenSubscriptionEditor(null) },
-                            )
-                        }
-                    }
+        if (state.subs.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        top = innerPadding.calculateTopPadding(),
+                        bottom = innerPadding.calculateBottomPadding() + bottomPadding + 72.dp,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = stringResource(R.string.subs_empty),
+                        style = MiuixTheme.textStyles.body2,
+                        color = colorScheme.onSurfaceVariantSummary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.subs_empty_hint),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
-            items(state.subs, key = { it.name }) { sub ->
-                SubscriptionCard(
-                    sub = sub,
-                    updating = sub.name in state.updatingIds,
-                    onEdit = { onOpenSubscriptionEditor(sub.name) },
-                    onUpdate = { viewModel.updateSubscription(sub.name) },
-                    onMore = { menuTarget = sub },
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollEndHaptic()
+                    .overScrollVertical()
+                    .padding(horizontal = 12.dp),
+                contentPadding = PaddingValues(
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    bottom = innerPadding.calculateBottomPadding() + bottomPadding + 16.dp,
+                ),
+                overscrollEffect = null,
+            ) {
+                items(state.subs, key = { it.name }) { sub ->
+                    SubscriptionCard(
+                        sub = sub,
+                        updating = sub.name in state.updatingIds,
+                        onEdit = { onOpenSubscriptionEditor(sub.name) },
+                        onUpdate = { viewModel.updateSubscription(sub.name) },
+                        onMore = { menuTarget = sub },
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
             }
         }
     }

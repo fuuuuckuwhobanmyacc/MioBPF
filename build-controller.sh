@@ -4,7 +4,11 @@
 # Optional env overrides: JAVA_HOME, GRADLE_BIN, GRADLE_USER_HOME, ANDROID_SDK_ROOT, APP_VERSION
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-APP_VERSION="${APP_VERSION:-$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' "$ROOT/controller/app/build.gradle.kts" | head -1)}"
+APP_VERSION="${APP_VERSION:-$(sed -n 's/^version=//p' "$ROOT/module/module.prop" | head -1 | tr -d '\r\n' | sed 's/^v//')}"
+if [ -z "$APP_VERSION" ]; then
+  echo "ERROR: failed to read version from module/module.prop" >&2
+  exit 1
+fi
 
 first_dir() { for d in "$@"; do [ -d "$d" ] && { echo "$d"; return 0; }; done; return 1; }
 

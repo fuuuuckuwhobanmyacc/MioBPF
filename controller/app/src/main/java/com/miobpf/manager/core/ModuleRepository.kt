@@ -20,7 +20,7 @@ class ModuleRepository {
         val es = eff.optJSONObject("effective_state") ?: JSONObject()
         val ebpf = eff.optJSONObject("ebpf")
         val shared = j.optJSONObject("shared") ?: JSONObject()
-        val autostart = cfg.optJSONObject("autostart")?.optBoolean("enabled", true) ?: true
+        val autostart = cfg.optJSONObject("autostart")?.optBoolean("enabled", false) ?: false
         return ServiceStatus(
             running = eff.optBoolean("running", false),
             reachable = eff.optBoolean("reachable", false),

@@ -5,6 +5,19 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// module/module.prop is the single source of truth for both the module and the
+// bundled controller: versionName mirrors module version (without the leading
+// "v") and versionCode mirrors module versionCode.
+val modulePropFile = rootProject.projectDir.parentFile.resolve("module/module.prop")
+val moduleProps: Map<String, String> = modulePropFile.readLines(Charsets.UTF_8)
+    .map { it.trim() }
+    .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains('=') }
+    .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+val moduleVersionName: String = moduleProps["version"]?.removePrefix("v")
+    ?: throw GradleException("module/module.prop is missing version: $modulePropFile")
+val moduleVersionCode: Int = moduleProps["versionCode"]?.toIntOrNull()
+    ?: throw GradleException("module/module.prop is missing numeric versionCode: $modulePropFile")
+
 android {
     namespace = "com.miobpf.manager"
     compileSdk = 37
@@ -13,8 +26,8 @@ android {
         applicationId = "com.miobpf.manager"
         minSdk = 26
         targetSdk = 37
-        versionCode = 12
-        versionName = "1.0.11"
+        versionCode = moduleVersionCode
+        versionName = moduleVersionName
         ndk {
             abiFilters.clear()
             abiFilters += "arm64-v8a"

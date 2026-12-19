@@ -1,6 +1,5 @@
 package com.miobpf.manager.feature.subscriptions
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,12 +12,15 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,10 +43,9 @@ import com.miobpf.manager.ui.component.BackIconButton
 import com.miobpf.manager.ui.component.BlurredBar
 import com.miobpf.manager.ui.component.HintCard
 import com.miobpf.manager.ui.component.rememberBlurBackdrop
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
@@ -87,9 +88,10 @@ private fun editorFormOf(sub: SubInfo) = SubscriptionEditorForm(
 )
 
 /**
- * NetProxy-style full-screen subscription editor.
- * The only action is the bottom "保存并更新" button; the top bar is a compact
- * secondary-page title with just a back button.
+ * Full-screen subscription editor.
+ * The only confirmation action is the top-right ✓ (disabled while the URL is
+ * empty / loading, replaced by a 20dp spinner while submitting). Adding a new
+ * subscription saves and downloads the first snapshot; editing only saves.
  */
 @Composable
 fun SubscriptionEditorScreen(
@@ -122,7 +124,7 @@ fun SubscriptionEditorScreen(
     }
 
     val saving = state.busy
-    val canSubmit = !loading && !loadFailed && !saving
+    val canSubmit = !loading && !loadFailed && !saving && form.url.isNotBlank()
     val urlRequired = stringResource(R.string.subs_form_url_required)
     val intervalError = stringResource(R.string.subs_form_interval_error)
     val modeLabels = listOf(
@@ -149,7 +151,7 @@ fun SubscriptionEditorScreen(
             errorText = urlRequired
             return
         }
-        if (form.updateIntervalHours !in 1..720) {
+        if (form.autoUpdate && form.updateIntervalHours !in 1..720) {
             errorText = intervalError
             return
         }
@@ -178,48 +180,43 @@ fun SubscriptionEditorScreen(
                     title = stringResource(if (isNew) R.string.subs_add else R.string.subs_edit_title),
                     color = barColor,
                     navigationIcon = { BackIconButton(onClick = onBack) },
-                )
-            }
-        },
-        bottomBar = {
-            BlurredBar(backdrop) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(barColor)
-                        .navigationBarsPadding()
-                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
-                ) {
-                    Button(
-                        onClick = { submit() },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = canSubmit,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        if (saving) {
-                            InfiniteProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = colorScheme.primary,
-                            )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.subs_save_and_update),
-                                style = MiuixTheme.textStyles.button,
-                            )
+                    actions = {
+                        IconButton(onClick = { submit() }, enabled = canSubmit) {
+                            if (saving) {
+                                InfiniteProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = colorScheme.primary,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = stringResource(
+                                        if (isNew) R.string.subs_add else R.string.common_save,
+                                    ),
+                                    tint = if (canSubmit) {
+                                        colorScheme.onSurface
+                                    } else {
+                                        colorScheme.onSurfaceVariantSummary.copy(alpha = 0.38f)
+                                    },
+                                )
+                            }
                         }
-                    }
-                }
+                    },
+                )
             }
         },
         contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .imePadding(),
             contentPadding = PaddingValues(
                 start = 12.dp,
                 end = 12.dp,
                 top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 16.dp,
+                bottom = innerPadding.calculateBottomPadding() + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -289,22 +286,27 @@ fun SubscriptionEditorScreen(
                                 )
                                 Switch(
                                     checked = form.autoUpdate,
-                                    onCheckedChange = { form = form.copy(autoUpdate = it) },
+                                    onCheckedChange = {
+                                        form = form.copy(autoUpdate = it)
+                                        errorText = null
+                                    },
                                     enabled = !saving,
                                 )
                             }
-                            OverlayDropdownPreference(
-                                title = stringResource(R.string.subs_interval_short),
-                                items = intervalLabels,
-                                selectedIndex = intervalOptions.indexOf(form.updateIntervalHours).coerceAtLeast(0),
-                                enabled = form.autoUpdate && !saving,
-                                onSelectedIndexChange = { index ->
-                                    intervalOptions.getOrNull(index)?.let { hours ->
-                                        form = form.copy(updateIntervalHours = hours)
-                                        errorText = null
-                                    }
-                                },
-                            )
+                            if (form.autoUpdate) {
+                                OverlayDropdownPreference(
+                                    title = stringResource(R.string.subs_interval_short),
+                                    items = intervalLabels,
+                                    selectedIndex = intervalOptions.indexOf(form.updateIntervalHours).coerceAtLeast(0),
+                                    enabled = !saving,
+                                    onSelectedIndexChange = { index ->
+                                        intervalOptions.getOrNull(index)?.let { hours ->
+                                            form = form.copy(updateIntervalHours = hours)
+                                            errorText = null
+                                        }
+                                    },
+                                )
+                            }
                             OverlayDropdownPreference(
                                 title = stringResource(R.string.subs_update_mode),
                                 items = modeLabels,

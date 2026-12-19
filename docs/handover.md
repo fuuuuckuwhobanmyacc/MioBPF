@@ -1,13 +1,15 @@
 # MioBPF 项目交接文档
 
-更新时间：2026-12-19 11:58（GMT+8）
+更新时间：2026-12-19 12:20（GMT+8）
 适用对象：接手继续开发、真机验证或发布的人员。
 
 ---
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-19 11:58）：模块 v1.0.19、控制器 v1.0.11。第 21 节为本轮成果：控制器新增 Root 权限引导（分层探测、OverlayDialog 引导、请求/重新检测、暂不、ON_RESUME 自动恢复、未授权不轮询 su、操作快速返回）；模块新增 ColorOS/Oplus GMS 联网限制自愈（`mihomoctl oplus-gms status|clear`，`os.Stat` 探三张 pinned map 门控，`cilium/ebpf` 删除 Google 包 UID key，`start`/`restart` 后执行一次 + `service.sh` 命中表前 5 分钟 5 秒/之后 15 秒巡检，`config/oplus-gms.conf` 默认 on）。已重建 `dist/MioBPF-v1.0.19.zip` 与 `dist/MioBPF-Controller-v1.0.11.apk`，提交 `44922cf` 已推送 `origin/main`（未创建 GitHub Release）；**已在一加 PKG110（ColorOS 17 / Android 17 / 内核 6.1.157）刷入验证**：模块/控制器自动升级成功、核心启动 `reachable:true`、baidu 200，开机后 service 循环自动清除系统重写的 6 个 GMS/Play key（`deleted=6`），手动写回 key 9 秒内被巡检自动清掉（`deleted=1`）。**
+**最新状态（2026-12-19 12:20）：模块 v1.0.20、控制器 v1.0.20（版本号同步，统一由 `module/module.prop` 驱动）。第 22 节为本轮成果：全新刷入默认关闭开机自启（`defaults/autostart.conf=off`，init 写入且不覆盖已有选择，`service.sh`/CLI/App 缺失即关闭）；控制器订阅页空态极简（居中淡灰「暂无订阅」+「点击右上角 + 添加」），添加/编辑页去掉底部大按钮恢复右上角 `✓`（URL 空置灰、提交中转圈；新建保存并更新、编辑只保存不自动更新；自动更新关闭时收起更新间隔）；GitHub Release 不再单独发布控制器 APK，只上传模块 zip。已本地构建 `dist/MioBPF-v1.0.20.zip` 与 `dist/MioBPF-Controller-v1.0.20.apk`（后者仅本地中间产物）并通过单测/解包/init 行为验证；**已在一加 PKG110 刷入验证**：模块/控制器自动升级到 v1.0.20（code 20261232）、重启后自启关闭生效（核心未自启，`service.log` 记录 `autostart disabled`）、手动 `mihomoctl start` 成功（`reachable:true`、baidu 200）、App 正常打开；未提交、未推送、未发 Release。**
+
+**v1.0.19 状态（2026-12-19 11:58）：模块 v1.0.19、控制器 v1.0.11。第 21 节为本轮成果：控制器新增 Root 权限引导（分层探测、OverlayDialog 引导、请求/重新检测、暂不、ON_RESUME 自动恢复、未授权不轮询 su、操作快速返回）；模块新增 ColorOS/Oplus GMS 联网限制自愈（`mihomoctl oplus-gms status|clear`，`os.Stat` 探三张 pinned map 门控，`cilium/ebpf` 删除 Google 包 UID key，`start`/`restart` 后执行一次 + `service.sh` 命中表前 5 分钟 5 秒/之后 15 秒巡检，`config/oplus-gms.conf` 默认 on）。已重建 `dist/MioBPF-v1.0.19.zip` 与 `dist/MioBPF-Controller-v1.0.11.apk`，提交 `44922cf` 已推送 `origin/main`（未创建 GitHub Release）；**已在一加 PKG110（ColorOS 17 / Android 17 / 内核 6.1.157）刷入验证**：模块/控制器自动升级成功、核心启动 `reachable:true`、baidu 200，开机后 service 循环自动清除系统重写的 6 个 GMS/Play key（`deleted=6`），手动写回 key 9 秒内被巡检自动清掉（`deleted=1`）。**
 
 **v1.0.18 状态（2026-12-19）：模块 v1.0.18、控制器 v1.0.10。统一延迟 `unified-delay: true` 默认开启（新装默认 + `mihomoctl init` 幂等补写）；控制器四主 Tab 单行顶层大标题（`SingleRowTopAppBar`）、节点页测速图标/自定义订阅切换栏/Smart 活跃节点副文案/延迟阈值、设置页去磁贴入口并重做关于页、订阅卡片图标操作方案 A（`↻` + `⋯` 面板/复制链接/整卡进编辑）、订阅编辑页改版。提交 `c0ae642` 推送 `origin/main`，GitHub Release `v1.0.18`（id `488731230`）已发布；vivo 真机刷入并启动核心 `ebpf hybrid`、`g204=204`。**
 
@@ -819,3 +821,46 @@ mihomoctl start
 - 控制器：`dist/MioBPF-Controller-v1.0.11.apk`，1,523,843 B，SHA-256 `a7c8becf8fbd5b07f407c12ab5a8c122c6c2d2e3241d54dfdeb7a2b91763af14`。
 - 校验：`go test -vet=off ./...` 全过、`gofmt` 干净、arm64 交叉编译通过；模块 zip 完整性通过（内含 controller v1.0.11、`service.sh` 含 oplus、`defaults/base.yaml` 含 `unified-delay`、无 `webroot`）。
 - 发布：提交 `44922cf665b617481d00eaf3520a0b7f51f53d1c` 已推送 `origin/main`；GitHub Release 尚未创建（按本轮要求仅提交/打包/刷机验证）。一加模块已刷入 v1.0.19，核心运行中（`pid 8275`、`reachable:true`），GMS 限制表保持清空。
+
+---
+
+## 22. v1.0.20：默认关闭自启、版本号统一、Release 仅发模块 zip、订阅页空态与编辑页 ✓（2026-12-19）
+
+### 22.1 模块 / CLI / 控制器行为
+
+- **默认关闭开机自启**：
+  - 新增 `module/defaults/autostart.conf`（内容 `off`）；`customize.sh` 调用的 `mihomoctl init` 首次初始化时写入 `config/autostart.conf`（0600；模板缺失回退 `off`），已有 on/off 值记入 `preserved` 不覆盖。
+  - `service.sh`：`AUTOSTART` 默认 `off`，仅当文件内容（忽略大小写与空白）为 `on` 才继续拉起核心，否则写日志并退出；`mihomoctl autostart`（`readAutostart`）缺失或非 `on` 返回 `enabled=false, persisted=false`。
+  - 控制器 `ServiceStatus.autostart` 与 `ModuleRepository` 兜底默认值改为 `false`；设置页文案改为「默认关闭；开启后重启设备会自动启动服务」。
+  - 兼容说明：已有 `autostart.conf=on` 的覆盖升级保留开启；从未写过该文件的老设备升级后也变为关闭（未显式开启即关闭）。
+- **版本号同步（单一来源 `module/module.prop`）**：
+  - `module.prop` 升至 `v1.0.20` / `versionCode=20261232`；`controller/app/build.gradle.kts` 动态解析 `../module/module.prop`（`version` 去 `v` 作 versionName、`versionCode` 直接取 versionCode，读不到抛 `GradleException`）。
+  - `build-controller.sh` 从 `module.prop` 取版本，输出 `dist/MioBPF-Controller-v1.0.20.apk`。
+  - `build.sh` 从 `module.prop` 读 version/versionCode，删除按 `date +%Y%m%d` 改写 versionCode 的 python 步骤与 `VERSION_CODE` 覆盖；打包前用 `aapt2 dump badging` 校验 APK 实际 versionName/versionCode 与 `module.prop` 一致（找不到 aapt2 时 WARN 跳过）。
+- **控制器订阅 UI**：
+  - 订阅页空态：去掉 `AppCard` 与主色按钮；`state.subs.isEmpty()` 时整页 `Box` 居中略偏上（底部留 72dp 偏移）仅显示淡灰「暂无订阅」+ 更小更淡的「点击右上角 + 添加」；顶栏 `+` 常驻，`↻` 仅在有订阅时显示。
+  - 编辑页：删除底部 `bottomBar` 全宽「保存并更新」按钮；`SmallTopAppBar` 右上角 `✓`（`Icons.Rounded.Check`）为唯一确认入口；`canSubmit = !loading && !loadFailed && !saving && form.url.isNotBlank()`（URL 为空/载入中/载入失败/提交中置灰禁用），`saving` 时同位置显示 20dp 主题色 `InfiniteProgressIndicator`；列表加 `navigationBarsPadding + imePadding`。
+  - `AppViewModel.saveSubscription`：新建走 `subAdd`（下载校验并保存，提示「已添加并更新：name」）；编辑只走 `subEdit`（移除后续 `subUpdate`，提示「已保存：name」后返回列表，更新由卡片 `↻` 触发）。
+  - 自动更新关闭时「更新间隔」行不渲染（值保留，重新开启恢复原值）；间隔范围校验仅在自动更新开启时执行。
+- **应用图标（Adaptive Icon）**：以 `#EFF6F6` 为纯色背景（`values/colors.xml` 的 `ic_launcher_background`），从提供图片抠出透明底 M 图形并居中置于 108dp 画布（图形宽 54dp、最大半径 32.78dp，位于 66dp 安全区内），输出 `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher_foreground.png`（108/162/216/324/432px）；`mipmap-anydpi-v26/ic_launcher.xml` 与 `ic_launcher_round.xml` 引用背景色 + 前景；`AndroidManifest.xml` 改用 `@mipmap/ic_launcher` / `@mipmap/ic_launcher_round`；删除旧 `drawable/ic_launcher.xml`。
+- **GitHub Release**：只上传 `MioBPF-v1.0.20.zip`，不再单独上传控制器 APK（README 与 docs 同步；历史 Release 不追溯修改）。
+
+### 22.2 产物与验证
+
+- 模块 **v1.0.20**（versionCode 20261232）：`dist/MioBPF-v1.0.20.zip`，SHA-256 `887a88995bf5f791381074e517e6248f894a7aa9e6831861549960df6faf0458`（29,182,134 B，含新自适应图标控制器）；内置 `build/mihomoctl-arm64` SHA-256 `38b5a3a27964033a123610cf0fa33710bad79478357395dc1d7825525c079cac`；`controller/version.txt` versionName=1.0.20 / versionCode=20261232。
+- 控制器：`dist/MioBPF-Controller-v1.0.20.apk`，1,600,487 B，SHA-256 `1b1c741153b118a929cb29a1f53bf384f62a4dd8d072199bc496d5e27a300390`（`aapt2 dump badging`：`versionCode='20261232' versionName='1.0.20'`；仅本地中间产物，不随 Release 发布）。
+- 验证：
+  - `go test -vet=off ./...` 全过（`autostart_test.go` 覆盖默认 off、on/off 切换、status 反映、init 首次写 off 且二次 init 保留 on；`go test ./...` 的 vet 会因 `subcmd.go:154/158` 既有 non-constant format string 报错，与本次无关）。
+  - 控制器 `:app:testDebugUnitTest` 通过、`assembleRelease` 成功、`aapt2 dump badging` 版本为 1.0.20 / 20261232。
+  - `build.sh` 成功（aapt2 版本校验通过）；解包核对 `module.prop`、`controller/version.txt`、`defaults/autostart.conf=off`、`service.sh` 自启判断均正确。
+  - 临时 data 目录执行 host `mihomoctl init`：生成 `config/autostart.conf=off`；写为 `on` 后再 init 保持 `on`；全新 data 下 `mihomoctl autostart` 返回 `enabled:false`。
+- 状态：本地改动、构建与验证完成，并已刷入一加真机（见 22.3）；未提交、未推送、未创建 GitHub Release。设备上已有 `autostart.conf` 的值（若有）不受影响。
+
+### 22.3 一加刷入 v1.0.20 验证（2026-12-19 12:20）
+
+- `adb push dist/MioBPF-v1.0.20.zip /sdcard/Download/` + `su -c /data/adb/ksu/bin/ksud module install /sdcard/Download/MioBPF-v1.0.20.zip` 成功；安装日志显示内置控制器 v1.0.20（code 20261232）自动安装完成。
+- 重启后（`sys.boot_completed=1`）：模块 `version=v1.0.20` / `versionCode=20261232`；App `versionName=1.0.20` / `versionCode=20261232`；`config/autostart.conf=off` 保留未被覆盖。
+- 默认关闭自启生效：重启后 `status` 为 `running:false / pid:0`，`service.log` 记录 `12:20:55 autostart disabled (config/autostart.conf=off); leaving core stopped`，核心未被 `service.sh` 自动拉起。
+- 手动 `mihomoctl start --timeout 30` 成功：`started:true`、`pid 9154`、`running:true`；随后 `status` 为 `running:true / reachable:true`、`ebpf_mode hybrid`、`shared mode both`；`curl https://www.baidu.com` 返回 `200`。
+- 控制器 App `am start` 正常打开（`topResumedActivity=com.miobpf.manager/.MainActivity`，进程存活）。
+- 新图标 APK 更新：重建控制器 `dist/MioBPF-Controller-v1.0.20.apk`（1,600,487 B，versionName 1.0.20 / versionCode 20261232，`aapt2 dump resources` 含 `mipmap/ic_launcher`、`mipmap/ic_launcher_foreground`、`mipmap/ic_launcher_round`）；`adb push` 后在设备 `su -c pm install -r` 成功（`lastUpdateTime=2026-12-19 12:25:34`），并同步覆盖模块目录内 `controller/MioBPF-Controller.apk`；同步重建了 `dist/MioBPF-v1.0.20.zip`（29,182,134 B）。

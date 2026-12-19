@@ -52,14 +52,14 @@ run_logged() {
   return "$rc"
 }
 
-# 0) 开机自启动开关（由 App / `mihomoctl autostart off` 写入；文件缺失时默认开启）
+# 0) 开机自启动开关（由 App / `mihomoctl autostart on` 写入；文件缺失或非 on 时默认关闭）
 AUTOSTART_FILE="$DATA/config/autostart.conf"
-AUTOSTART="on"
+AUTOSTART="off"
 if [ -f "$AUTOSTART_FILE" ]; then
-  AUTOSTART="$(cat "$AUTOSTART_FILE" 2>/dev/null | tr -d '\r\n')"
+  AUTOSTART="$(cat "$AUTOSTART_FILE" 2>/dev/null | tr 'A-Z' 'a-z' | tr -d '\r\n ')"
 fi
-if [ "$AUTOSTART" = "off" ]; then
-  log "autostart disabled by config/autostart.conf; leaving core stopped"
+if [ "$AUTOSTART" != "on" ]; then
+  log "autostart disabled (config/autostart.conf=${AUTOSTART:-missing}); leaving core stopped"
   exit 0
 fi
 

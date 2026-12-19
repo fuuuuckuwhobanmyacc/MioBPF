@@ -5,7 +5,7 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.0.18**（内置控制器 v1.0.10）
+- 当前版本：**模块 v1.0.20**（内置控制器 v1.0.20，与模块同版本号）
 - 适用：Android arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
@@ -45,7 +45,7 @@
 | **状态栏磁贴** | 下拉一键启停代理；状态缓存防闪烁，长按打开 App |
 | **通话 / 应用兼容** | 默认豁免电话与 IMS；Google Play 下载已修复可完整安装 APK |
 | **ColorOS / Oplus 兼容** | 自动探测 Oplus netd 的 pinned UID 限制表；命中时清除 GMS / Play 商店 / GSF / ConfigUpdater 的限制 key，开机前 5 分钟 5 秒节奏自愈；其他机型零开销跳过（`config/oplus-gms.conf` 写 `off` 可关闭） |
-| **开机自启** | 可开关；关闭后重启不会自动拉起核心 |
+| **开机自启** | 默认关闭（全新刷入后重启不会自动拉起核心）；可在设置页随时开启 |
 | **安全与脱敏** | 订阅/诊断输出自动脱敏；配置校验失败自动回滚 |
 
 ---
@@ -68,11 +68,11 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.18.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.20.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
-   模块会自动安装/升级控制器 App（也可手动安装 `MioBPF-Controller-v1.0.10.apk`）。
+   控制器 App 已内置在模块包中，刷入时自动安装/升级，无需单独下载 APK。
 
 3. **打开 App**  
    启动 **MioBPF**，在 Root 管理器中允许一次 Root 权限。
@@ -180,15 +180,14 @@ mihomoctl oplus-gms status | clear             # ColorOS/Oplus GMS 联网限制�
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.0.19.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、控制器 APK） |
-| [MioBPF-Controller-v1.0.11.apk](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 控制器 App（模块已内置，可选手动安装） |
+| [MioBPF-v1.0.20.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件 |
 
 校验（当前版本）：
 
-- `MioBPF-v1.0.19.zip`
-  `f3f16f8ba3f41d9a9ed84890d3783700e4cd8f39b627c9a344305ca4109daaaa`
-- `MioBPF-Controller-v1.0.11.apk`  
-  `a7c8becf8fbd5b07f407c12ab5a8c122c6c2d2e3241d54dfdeb7a2b91763af14`
+- `MioBPF-v1.0.20.zip`
+  `887a88995bf5f791381074e517e6248f894a7aa9e6831861549960df6faf0458`
+
+控制器 App 已内置于模块包，不再单独发布 APK。
 
 历史版本见 [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases)。
 
@@ -212,11 +211,11 @@ mihomoctl oplus-gms status | clear             # ColorOS/Oplus GMS 联网限制�
 ## 构建（开发者）
 
 ```bash
-bash build-controller.sh            # 产出控制器 APK
-VERSION_CODE=20261228 bash build.sh  # 产出模块 zip（内置控制器）
+bash build-controller.sh            # 产出本地控制器 APK（作为模块内置输入，不随 Release 单独发布）
+bash build.sh                       # 产出模块 zip（版本号取自 module/module.prop）
 ```
 
-依赖 Go 1.22+ 与 Android 构建环境。架构、CLI、测试与安全说明见 **[docs/development.md](docs/development.md)**。
+模块与控制器版本号统一由 `module/module.prop` 驱动（`version` / `versionCode` 同号）。依赖 Go 1.22+ 与 Android 构建环境。架构、CLI、测试与安全说明见 **[docs/development.md](docs/development.md)**。
 
 ---
 

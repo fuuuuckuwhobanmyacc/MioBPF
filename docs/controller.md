@@ -1,5 +1,7 @@
 # MioBPF 控制器（Android App）
 
+> **v1.0.20 更新（控制器 v1.0.20，与模块同版本号，2026-12-19）**：订阅页空态极简——去掉浅灰卡片与主色按钮，内容区居中略偏上仅显示「暂无订阅」淡灰文字与更小副文案「点击右上角 + 添加」，顶栏右上角 `+` 常驻（无订阅时仍隐藏 `↻`）；添加/编辑订阅页去掉底部全宽「保存并更新」按钮，恢复右上角 `✓` 作为唯一确认入口——URL 为空 / 载入中 / 提交中置灰禁用，提交时同位置换成 20dp 主题色 `InfiniteProgressIndicator`；新建订阅 `✓` 走 `sub add` 直接保存并下载首份快照（提示「已添加并更新」），编辑订阅 `✓` 只保存（`sub edit`，不再自动拉取更新，提示「已保存」返回列表，更新由卡片 `↻` 触发）；自动更新关闭时「更新间隔」行收起不渲染；开机自启动默认关闭（全新刷入不再自启核心）；控制器版本号改为读取 `module/module.prop`，与模块同号；应用图标改为 Adaptive Icon：纯色背景 `#EFF6F6` + 居中透明前景 M 图形（54dp，位于 66dp 安全区内，不再整张方图硬塞导致双重裁切）；GitHub Release 不再单独发布控制器 APK（随模块内置）。
+>
 > **v1.0.19 更新（控制器 v1.0.11，2026-12-19）**：新增 Root 权限引导：首次探测分层区分「未获得 Root（含 KernelSU/APatch 需手动授权与设备无 su）」和「已有 Root 但模块未就绪」；未授权时 `MainActivity` 顶层弹出 `OverlayDialog`（说明 KernelSU/APatch 与 Magisk 差异），提供「请求 / 重新检测」（60s 超时兼容 Magisk 授权弹窗，期间忽略外点误关）与「暂不」（仅本次会话有效）；未授权期间不每 2 秒探测 `su`、读取类接口静默返回、写操作快速提示；回到前台自动重测，授权成功后自动收起弹窗并补拉订阅/节点；仪表盘未授权提示条可点击重新检测。
 >
 > **v1.0.14 更新（控制器 v1.0.9，2026-12-18）**：编辑页压缩纵向布局：自定义请求头框 `minLines=1, maxLines=6`（空/单行只占一行，按内容展开、最多 6 行），标签缩短为「自定义请求头（每行 Name: Value）」，并收紧区块间距与底部留白；1080×2400 设备首屏完整显示「高级请求设置」输入框，无需滚动。订阅页把「更新全部」从单独一行文字按钮改为顶栏 `+` 左侧的刷新图标按钮；列表为空时仅显示 `+`，操作中禁用。
@@ -10,22 +12,22 @@
 
 面向 MioBPF（mihomo eBPF 模块）的图形化控制器，界面与布局参照 NetProxy（`Fanju6/NetProxy-Magisk`，用户设备上的 v8.6.2）的仪表盘 / 节点 / 订阅 / 设置四页结构，并支持状态栏快捷磁贴。
 
-- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.0.11`（versionCode 12）
-- 产物：`dist/MioBPF-Controller-v1.0.11.apk`（debug 签名，可直接 `adb install` 或手机上安装；SHA-256 `a7c8becf8fbd5b07f407c12ab5a8c122c6c2d2e3241d54dfdeb7a2b91763af14`）
-- 已内置于模块：`dist/MioBPF-v1.0.19.zip` 内含 `controller/MioBPF-Controller.apk` 与 `controller/version.txt`；刷入/升级模块时自动安装或升级控制器，已安装同版本或更高版本则跳过。
+- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.0.20`（versionCode 20261232，与模块同号，统一由 `module/module.prop` 驱动）
+- 产物：`dist/MioBPF-Controller-v1.0.20.apk`（debug 签名，SHA-256 `1b1c741153b118a929cb29a1f53bf384f62a4dd8d072199bc496d5e27a300390`）；仅为 `build.sh` 打包的本地中间产物，**不随 GitHub Release 单独发布**。
+- 已内置于模块：`dist/MioBPF-v1.0.20.zip` 内含 `controller/MioBPF-Controller.apk` 与 `controller/version.txt`；刷入/升级模块时自动安装或升级控制器，已安装同版本或更高版本则跳过。
 - 源码：`controller/`（Kotlin + Jetpack Compose + Miuix 0.9.4，与 NetProxy 同款组件库）
 - 最低系统：Android 8.0（API 26）；targetSdk 37；arm64 设备通用（纯 Kotlin，无 native 库）
 
 ## 安装与首次使用
 
 ```sh
-# 常规方式：直接刷入模块，控制器会随模块自动安装/升级
-# 手动安装方式：
-adb install -r dist/MioBPF-Controller-v1.0.11.apk
+# 常规方式：直接刷入模块，控制器会随模块自动安装/升级，无需单独下载 APK
+# 仅本地开发时手动安装（从模块 zip 解压或使用本地构建产物）：
+adb install -r dist/MioBPF-Controller-v1.0.20.apk
 # 或把 APK 拷到手机点击安装
 ```
 
-1. 先刷入 `dist/MioBPF-v1.0.19.zip`（Magisk / KernelSU / APatch）并重启；安装日志会显示控制器安装/跳过状态。
+1. 先刷入 `dist/MioBPF-v1.0.20.zip`（Magisk / KernelSU / APatch）并重启；安装日志会显示控制器安装/跳过状态。
 2. 打开 **MioBPF**，首次会通过 KernelSU / Magisk 申请一次 Root 授权，点允许即可（所有管理动作都是 `su -c /data/adb/modules/mihomo-ebpf/bin/mihomoctl ...`）。若未授权会弹出 Root 权限引导对话框：KernelSU / APatch 需在管理器「超级用户」中手动开启，Magisk 点「请求 / 重新检测」触发系统授权框；可先点「暂不」查看界面，授权后切回 App 会自动恢复。
 3. **Android 设置 → 网络 → 私人 DNS 设为“关闭”**；若此前是“自动”，修改后建议开关一次 Wi-Fi 让解析器立即切回 53 端口劫持（否则可能出现 DoT 泄露或解析到 IPv6 后首包失败）。App「设置 → 运行环境探测」里 `私人 DNS` 显示 `off` 即为正确。
 4. 在「订阅」页点右上角 `+` 添加订阅，或在「节点」页直接选择已有节点。

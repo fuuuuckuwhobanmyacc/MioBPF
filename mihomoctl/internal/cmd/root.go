@@ -304,6 +304,21 @@ func cmdInit(args []string) (any, error) {
 			initialized = append(initialized, "config/app-policy.conf")
 		}
 	}
+	// autostart.conf: fresh installs default to off (core stays stopped after
+	// boot until the user enables it). An existing on/off choice is preserved.
+	autoDst := p.AutostartFile()
+	if fsx.Exists(autoDst) {
+		preserved = append(preserved, "config/autostart.conf")
+	} else {
+		content := []byte("off\n")
+		if data, rerr := os.ReadFile(filepath.Join(defaults, "autostart.conf")); rerr == nil {
+			content = data
+		}
+		if err := fsx.AtomicWriteFile(autoDst, content, 0o600); err != nil {
+			return fail(errs.Wrap(errs.CodeInternal, err, "write config/autostart.conf"))
+		}
+		initialized = append(initialized, "config/autostart.conf")
+	}
 	// Offline rule baselines.
 	for _, name := range []string{"cn_ip.mrs", "cn_domain.mrs"} {
 		dst := filepath.Join(p.RulesDir(), name)
