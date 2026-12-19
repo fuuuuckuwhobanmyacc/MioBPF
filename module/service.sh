@@ -55,7 +55,10 @@ run_logged() {
 # --rules-watch: lightweight scheduler spawned by `mihomoctl start/restart`
 # (running or already_running). Single instance (atomic mkdir lock); exits as
 # soon as the core stops; reads the next-attempt epoch file in shell so the CLI
-# is only spawned when due. Never starts/restarts the core itself.
+# is only spawned when due. Each tick it also reconciles downstream tethering
+# interfaces (`shared sync`) because hotspot/USB interfaces may appear after the
+# core started (and the boot-only main loop may not be running when autostart is
+# off). Never starts/restarts the core itself.
 if [ "${1:-}" = "--rules-watch" ]; then
   mkdir -p "$RT" "$DATA/data/logs" 2>/dev/null
   WATCH_LOCK="$RT/rules-watch.lock"
@@ -94,6 +97,10 @@ if [ "${1:-}" = "--rules-watch" ]; then
         "$CTL" rules update --if-due >/dev/null 2>&1 || true
       fi
     fi
+    # Always reconcile: mihomoctl itself checks the eBPF listener mode (fast
+    # no-op for local; no YAML text parsing here) and rebuilds/reloads only when
+    # a detected downstream interface is missing from the runtime config.
+    "$CTL" shared sync >/dev/null 2>&1 || true
     sleep 15
   done
 fi

@@ -81,41 +81,44 @@ func cmdShared(args []string) (any, error) {
 			sharedNode := yamlutil.MapEnsure(listener, "shared")
 			ifaceSeq := yamlutil.SeqEnsure(sharedNode, "interface")
 			declared := yamlutil.SeqToStr(ifaceSeq)
-			added := []string{}
-			for _, n := range det.Downstream {
-				if yamlutil.SeqAppendUnique(ifaceSeq, n) {
-					added = append(added, n)
-				}
-			}
 			runtimeIfaces := iface.StringList(runtimeShared["interface"])
+			added, missingRuntime := sharedSyncDelta(declared, runtimeIfaces, det.Downstream)
+			for _, n := range added {
+				yamlutil.SeqAppendUnique(ifaceSeq, n)
+			}
 			out := obj(map[string]any{
 				"changed":            false,
-				"added":              []string{},
+				"added":              added,
 				"state":              state,
 				"declared":           declared,
 				"declared_after":     yamlutil.SeqToStr(ifaceSeq),
 				"detected":           det.Downstream,
 				"runtime_interfaces": runtimeIfaces,
+				"missing_runtime":    missingRuntime,
 				"upstream":           det.Upstream,
-				"note":               "When no downstream interface is detected the runtime config is left unchanged; attached interfaces detach via mihomo's own interface monitor.",
+				"note":               "When no detected downstream interface is missing from the declared and runtime lists the runtime config is left unchanged; attached interfaces detach via mihomo's own interface monitor.",
 			})
-			if len(added) == 0 {
+			if len(added) == 0 && len(missingRuntime) == 0 {
 				return out, nil
 			}
-			revs, verr := store.LoadRevisions(p.RevisionsFile())
-			if verr != nil {
-				return nil, verr
-			}
-			if cerr := revs.Check("inbound.yaml", fsx.SHA256Bytes(data)); cerr != nil {
-				return nil, cerr
+			if len(added) > 0 {
+				revs, verr := store.LoadRevisions(p.RevisionsFile())
+				if verr != nil {
+					return nil, verr
+				}
+				if cerr := revs.Check("inbound.yaml", fsx.SHA256Bytes(data)); cerr != nil {
+					return nil, cerr
+				}
 			}
 			snap := txn.Capture(path, p.RuntimeConfig(), p.RuntimeConfigBak(), p.NodesIndex(), p.RevisionsFile())
-			outBytes, merr := yamlutil.Marshal(doc)
-			if merr != nil {
-				return nil, errs.Wrap(errs.CodeInternal, merr, "marshal inbound.yaml")
-			}
-			if werr := fsx.AtomicWriteFile(path, outBytes, 0o600); werr != nil {
-				return nil, errs.Wrap(errs.CodeInternal, werr, "write inbound.yaml")
+			if len(added) > 0 {
+				outBytes, merr := yamlutil.Marshal(doc)
+				if merr != nil {
+					return nil, errs.Wrap(errs.CodeInternal, merr, "marshal inbound.yaml")
+				}
+				if werr := fsx.AtomicWriteFile(path, outBytes, 0o600); werr != nil {
+					return nil, errs.Wrap(errs.CodeInternal, werr, "write inbound.yaml")
+				}
 			}
 			b, berr := configx.Build(p)
 			if berr != nil {
@@ -127,7 +130,6 @@ func cmdShared(args []string) (any, error) {
 				return nil, cerr
 			}
 			out["changed"] = true
-			out["added"] = added
 			out["runtime_sha256"] = b.SHA256
 			out["hot_reloaded"] = false
 			if running, _ := proc.IsRunning(p); running {
@@ -146,6 +148,34 @@ func cmdShared(args []string) (any, error) {
 	default:
 		return fail(errs.New(errs.CodeUsage, "unknown shared subcommand %q", args[0]))
 	}
+}
+
+// sharedSyncDelta compares detected downstream interfaces against the declared
+// inbound fragment list and the runtime shared.interface list. added are names
+// to persist into the fragment; missingRuntime are names absent from the runtime
+// config and therefore need a rebuild + hot reload even when already declared.
+func sharedSyncDelta(declared, runtimeIfaces, detected []string) (added, missingRuntime []string) {
+	added = []string{}
+	missingRuntime = []string{}
+	inDeclared := make(map[string]bool, len(declared))
+	for _, n := range declared {
+		inDeclared[n] = true
+	}
+	inRuntime := make(map[string]bool, len(runtimeIfaces))
+	for _, n := range runtimeIfaces {
+		inRuntime[n] = true
+	}
+	for _, n := range detected {
+		if !inDeclared[n] {
+			inDeclared[n] = true
+			added = append(added, n)
+		}
+		if !inRuntime[n] {
+			inRuntime[n] = true
+			missingRuntime = append(missingRuntime, n)
+		}
+	}
+	return added, missingRuntime
 }
 
 // cmdSharedMode reads or changes the user-facing proxy scope. The on-disk

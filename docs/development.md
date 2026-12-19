@@ -1,5 +1,7 @@
 # MioBPF 开发与工程说明
 
+> **v1.0.22 更新（2026-12-19，模块/控制器 v1.0.22）**：修复全新安装默认关闭自启时，手动启动核心后热点/USB 下联网卡晚出现不自动挂载的问题。`module/service.sh` 的 `--rules-watch` 循环每 15 秒在规则检查后无条件执行 `"$CTL" shared sync >/dev/null 2>&1 || true`（不 grep YAML，不依赖开机主循环；是否共享模式由 `iface.ModeOf(cfg)` 判断 eBPF listener，local 为快速 no-op）；`mihomoctl shared sync` 新增 `sharedSyncDelta`：同时比对 detected、inbound fragment declared 与 runtime `shared.interface`，`added` 或 `missing_runtime` 非空即 `Build→Commit→ReloadConfig` 热重载（不重启核心），输出新增 `missing_runtime`；其余不变。详见 [handover.md](handover.md) 第 25 节。
+>
 > **v1.0.21 更新（2026-12-19，控制器 v1.0.21）**：离线规则集每 24 小时自动更新：`config/rules-auto-update.conf`（默认 on）+ `data/rules-auto-update.json` + `data/rules-auto-update.next`（epoch）；`mihomoctl start/restart` 成功后单实例拉起 `service.sh --rules-watch`（核心停止自动退出）；仅当核心运行且可达、到期才调 `rules update --if-due`；自动任务拆锁（独立 auto 锁无锁下载，直连 15s 失败转本机 mixed-port 45s，再拿全局锁复查 due/SHA/核心状态），SHA-256 相同 `unchanged` 不写盘/不重载/不重启，`cn_ip` 变化才经 `proc.RestartIfNotStopped` 单锁守卫重启；核心被用户停止则回滚并跳过、不计失败；失败 1h→2h→4h→6h 退避。CLI 新增 `rules update --if-due`、`rules auto-update [on|off]`、`rules list` 附 `auto_update`；控制器规则集页新增开关与状态。同版本二级页/设置页 UI 重构：新增共享 `SecondaryTopBar`（单行 ←+标题+actions，`statusBarsPadding` 在 `height(64.dp)` 前保证 `innerPadding` 对齐）、`SelectionTabs`（节点订阅切换与日志等分 Tab 复用）、`CircleActionButton`（订阅与规则卡复用）；`BlurredBar` blend alpha 0.8→0.94、设置/二级页顶栏 `surface.copy(alpha=0.92f)`；`rules list` 对缺失源补 `missing:true`；控制器 `UiState.rulesUpdating/rulesUpdatingAll` 驱动顶栏与卡片转圈。详见第 4.7 节与 [handover.md](handover.md) 第 23 节；日志页定稿（最新在上、核心按行倒序、服务日志块级倒序且多行 JSON 整块保序、`formatLogsNewestFirst` / `formatServiceLogsNewestFirst`、`loadLogs` 成功回调回顶、Tab 固定在 `Column` 顶部、`DetailScaffold(barColor=…)` 日志页不透明顶栏）与最终产物/发布记录见 [handover.md](handover.md) 第 24 节。
 >
 > **v1.0.20 更新（2026-12-19，模块与控制器同号 v1.0.20）**：全新刷入默认关闭开机自启（`defaults/autostart.conf=off`，`mihomoctl init` 首次写入且不覆盖已有 on/off；`service.sh` / CLI / App 均按「缺失或非 on = 关闭」）；`module/module.prop` 成为模块与控制器唯一版本源（控制器 `build.gradle.kts` 动态读取 versionName/versionCode，`build.sh` 去掉按日期改写 versionCode，并用 `aapt2` 校验内置 APK 实际版本）；GitHub Release 不再单独发布控制器 APK，只上传模块 zip；控制器订阅页空态极简（居中淡灰「暂无订阅」+「点击右上角 + 添加」），编辑页去掉底部大按钮恢复右上角 `✓`（URL 空置灰、提交中转圈），编辑保存只 `sub edit` 不再自动更新；应用图标改为 Adaptive Icon（纯色背景 `#EFF6F6` + 居中透明前景 M 图形 54dp，各密度 `mipmap-*/ic_launcher_foreground.png`，`mipmap-anydpi-v26/ic_launcher(.xml|_round)`，旧 `drawable/ic_launcher.xml` 移除）。详见 [handover.md](handover.md) 第 22 节。
@@ -19,8 +21,8 @@
 
 | 路径 | 说明 |
 |---|---|
-| `dist/MioBPF-v1.0.21.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集与内置控制器 APK；GitHub Release 唯一附件 |
-| `dist/MioBPF-Controller-v1.0.21.apk` | Android 控制器 App 本地构建中间产物（同时已内置于模块包，不随 Release 单独发布） |
+| `dist/MioBPF-v1.0.22.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集与内置控制器 APK；GitHub Release 唯一附件 |
+| `dist/MioBPF-Controller-v1.0.22.apk` | Android 控制器 App 本地构建中间产物（同时已内置于模块包，不随 Release 单独发布） |
 | `controller/` | 控制器 App 源码（Kotlin + Jetpack Compose + Miuix 0.9.4） |
 | `module/` | 模块源目录（`module.prop`、`defaults/`、`bin/mihomo`、脚本） |
 | `mihomoctl/` | Go 控制 CLI 源码（`gopkg.in/yaml.v3` Node API、单元测试） |
@@ -34,8 +36,8 @@
 
 当前构建哈希：
 
-- `dist/MioBPF-v1.0.21.zip`：`0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e`（29,831,827 字节）
-- `dist/MioBPF-Controller-v1.0.21.apk`：`0ab3dec101394fd551b1449cbd6700397fd044126cd985258e339b651b6866df`（1,604,991 字节）
+- `dist/MioBPF-v1.0.22.zip`：`45892b76a0bea3485290f7fc8f4ea28d4b46dff7bef5889583318ba041f9d5d2`（29,832,454 字节）
+- `dist/MioBPF-Controller-v1.0.22.apk`：`159513a51ae4ba1a676f6f67c4542b327e333a2fb42b02d972b8622754f66e5b`（1,604,991 字节）
 - `module/bin/mihomo`（固定核心）：`d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`
 - `build/mihomoctl-arm64`：`e04fd802b4183c610a8de240bf202be8d835ba643457353e0d30a5e16cf9d649`
 - 离线规则：`cn_ip.mrs` `aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7`；`cn_domain.mrs` `0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6`
@@ -183,7 +185,8 @@ listeners:
 ### 4.2 热点 / USB 共享
 
 - App：「设置 → 代理 → 代理范围」；CLI：`mihomoctl shared mode [local|shared|both]`。
-- `shared/both` 自动补齐 `shared.data-plane: packet_rewrite`、候选下联网卡；`service.sh` 每 15 秒 `shared sync`。
+- `shared/both` 自动补齐 `shared.data-plane: packet_rewrite`、候选下联网卡；`service.sh` 开机主循环与常驻 `--rules-watch` 每 15 秒各调一次 `shared sync`（watcher 静默且不 grep YAML，由 mihomoctl 判断 eBPF listener 模式，local 为快速 no-op；v1.0.22 起）。
+- `shared sync`（v1.0.22）：`sharedSyncDelta(declared, runtimeIfaces, detected)` 同时找出要写入 inbound 的 `added` 与 runtime `shared.interface` 缺失的 `missing_runtime`；任一非空 → 必要时重写 inbound（仅 added 时）→ `configx.Build` → `Commit` → 运行中 `ReloadConfig`（不重启核心）；都为空则无操作。输出含 `missing_runtime`，`changed=true` 表示触发过重建。
 - 候选接口示例：`[swlan0, ap0, rndis0, ncm0, usb0]`，**不要写 wlan0**。
 - 热点/USB 客户端经代理访问互联网已手动验证可用（2026-12-18）。
 
@@ -228,7 +231,7 @@ Oplus netd 在 ColorOS / OxygenOS / realmeUI 内核里通过 pinned map 按 UID 
 
 - 文件：`config/rules-auto-update.conf`（`on/off`，缺失默认 on；`init` 首次复制模板且保留已有选择）、`data/rules-auto-update.json`（0600 原子写：`last_updated/last_attempt/next_attempt/fail_count/last_error` + 每规则状态）、`data/rules-auto-update.next`（epoch 文本，仅供 `service.sh` 低成本判断）。
 - 基线：首次安装/升级无 state 时 `init` 写入 `next_attempt = now + 24h`；`--if-due` 发现无 state 亦补基线并返回 `skipped:"baseline"`。
-- watch 生命周期：`mihomoctl start`/`restart` 成功后（释放锁后）以 `Setsid` 拉起 `service.sh --rules-watch`；watch 用 `mkdir $RT/rules-watch.lock` 单实例，循环检查 `$RT/mihomo.pid` 存活（核心停止即退出清理锁），读 `next` epoch 文件，到期才调 `rules update --if-due`。`stop` 后循环自然退出，下次 `start` 重新拉起；不改动现有“崩溃重启 vs 手动停止”的主循环判断。
+- watch 生命周期：`mihomoctl start`/`restart` 成功后（释放锁后）以 `Setsid` 拉起 `service.sh --rules-watch`；watch 用 `mkdir $RT/rules-watch.lock` 单实例，循环检查 `$RT/mihomo.pid` 存活（核心停止即退出清理锁），读 `next` epoch 文件，到期才调 `rules update --if-due`。`stop` 后循环自然退出，下次 `start` 重新拉起；不改动现有“崩溃重启 vs 手动停止”的主循环判断。v1.0.22 起每个 tick 同时无条件静默执行 `"$CTL" shared sync >/dev/null 2>&1 || true`，使默认关闭自启（或主循环已退出）时热点/USB 网卡晚出现也能在 ≤15 秒内自动同步并热重载。
 - `--if-due` 流程：enabled/due/core running+reachable 预检 → `TryAcquireLock` 自动锁（忙→`skipped:"busy"`）→ 无全局锁下载校验（直连 15s，传输失败转本机 mixed-port 代理 45s；HTTP 状态/校验错误不重试）→ 非阻塞拿全局锁（忙→`skipped:"busy"`）→ 锁内复查 enabled/due/核心运行+无 stopped 标记/reachable → 逐条比对 SHA-256 应用。
 - 应用：相同 SHA → `unchanged:true`，不写文件/不建 `.bak`/不重载/不重启；不同则 `.bak` + 原子写；非 bypass 规则 `PUT /providers/rules/<name>` 热重载；bypass 引用规则（`cn_ip`）经 `proc.RestartIfNotStopped`（单次持有 `ServiceLock` 复查无 stopped 标记且仍在运行后 stop+start）。
 - 竞态保护：下载/apply 期间用户点停止 → 预检或守卫重启/热重载失败时回滚旧文件并返回 `skipped:"core_stopped"`，不改 state、不计失败/退避；下次 `start` 后 watch 首轮立即重试。

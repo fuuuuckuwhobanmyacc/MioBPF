@@ -5,7 +5,7 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.0.21**（内置控制器 v1.0.21，与模块同版本号）
+- 当前版本：**模块 v1.0.22**（内置控制器 v1.0.22，与模块同版本号）
 - 适用：Android arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
@@ -33,7 +33,7 @@
 |---|---|
 | **eBPF 透明代理** | 内核层接管 TCP/UDP 与 DNS，不依赖 VPN 图标与 TUN 设备；国内 IP 自动旁路 |
 | **智能分流** | 内置 `cn_ip` / `cn_domain` 离线规则集；可选 Smart 自动选路或手动指定节点 |
-| **代理范围三档** | 仅本机网络 / 仅热点与共享网络 / 本机网络与共享网络（热点、USB 共享可代理） |
+| **代理范围三档** | 仅本机网络 / 仅热点与共享网络 / 本机网络与共享网络（热点、USB 共享可代理；热点/USB 网卡在核心启动后才出现也会自动同步挂载，不依赖切模式） |
 | **订阅管理** | 所有已导入订阅默认挂载；名称留空自动识别机场名；用量/到期/状态/更新模式；新增/编辑共用全屏页；更新方式 自动 / 直连 / 代理；顶栏刷新图标一键更新全部；不保留更新历史 |
 | **节点切换** | 节点页顶部按订阅切换；每订阅专属 `Smart · <sub_name>` + 节点列表；运行时一次本机 `PUT /proxies/PROXY`（真机实测约 7–16ms，核心 PID 不变） |
 | **Smart 过滤** | 每个 Smart 组使用原生 `exclude-filter` 过滤流量/到期/官网/TG群/占位分隔标题等假信息节点，订阅级补充过滤支持 |
@@ -69,7 +69,7 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.21.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.22.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
@@ -182,12 +182,12 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.0.21.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件 |
+| [MioBPF-v1.0.22.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件 |
 
 校验（当前版本）：
 
-- `MioBPF-v1.0.21.zip`
-  `0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e`
+- `MioBPF-v1.0.22.zip`
+  `45892b76a0bea3485290f7fc8f4ea28d4b46dff7bef5889583318ba041f9d5d2`
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 

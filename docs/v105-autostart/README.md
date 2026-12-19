@@ -13,7 +13,7 @@
 - 持久化文件：`/data/adb/mihomo-ebpf/config/autostart.conf`，内容 `on` / `off`；文件缺失或非 `off` 时视为开启。
 - 关闭时：`service.sh` 在开机早期读取文件并退出，不启动核心，也不进入巡检循环。
 - 切换仅影响下次开机；当前运行中的核心不会被停止。
-- 关闭后，`service.sh` 的后台巡检、崩溃自动重启与 `shared sync` 不运行；App 内手动“开启服务”仍可正常启动核心并加载 eBPF。
+- 关闭后，`service.sh` 的开机后台巡检、崩溃自动重启不运行；App 内手动“开启服务”仍可正常启动核心并加载 eBPF。（v1.0.22 起：`mihomoctl start/restart` 拉起的常驻 `service.sh --rules-watch` 每个 tick 无条件静默执行 `mihomoctl shared sync`，热点/USB 网卡自动同步不再依赖开机主循环；主循环的其它巡检/崩溃重启仍不运行。）
 - 不使用模块的 `disable` 文件；覆盖升级/重启保留该设置。
 
 ## 代码改动

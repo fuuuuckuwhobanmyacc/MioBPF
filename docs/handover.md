@@ -7,7 +7,9 @@
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-19 14:05）：模块 v1.0.21、控制器 v1.0.21（versionCode 20261233，统一由 `module/module.prop` 驱动）。第 24 节为本轮最终成果：日志页最新在上（核心日志按行倒序；服务日志块级倒序，多行 JSON 整块保序）；核心/服务 Tab 固定在顶栏下方不再随日志滚动；日志页顶栏纯不透明；刷新 ↻ 成功与切 Tab 均自动回顶（仅 App 展示层，日志文件/CLI/diagnose 不变）。最终产物已重建：`dist/MioBPF-v1.0.21.zip`（29,831,827 B，SHA-256 `0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e`）与 `dist/MioBPF-Controller-v1.0.21.apk`（1,604,991 B，SHA-256 `0ab3dec101394fd551b1449cbd6700397fd044126cd985258e339b651b6866df`）；控制器 11 项单测与 Release 构建通过，vivo 真机验证 UI。已提交 `be0e6fb310471a99ba89b9abecddc269f5fb7b1a` 并推送 `origin/main`，附注标签 `v1.0.21`（tag 对象 `4f669603f6eb0a1aa9a233edb05d251ddbda3fd6`）；GitHub Release `v1.0.21` 已发布（id `488828515`，<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.21>），唯一附件 `MioBPF-v1.0.21.zip`（asset id `904668693`，`state=uploaded`，digest `sha256:0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e` 与本地一致）；API `releases/latest` 已指向 `v1.0.21`。**
+**最新状态（2026-12-19 14:57）：模块 v1.0.22、控制器 v1.0.22（versionCode 20261234，统一由 `module/module.prop` 驱动）。第 25 节为本轮成果：修复全新安装默认关闭自启时热点/USB 下联网卡晚出现无法自动代理的问题——常驻 `service.sh --rules-watch` 每 15 秒无条件静默调用 `mihomoctl shared sync`（不 grep YAML，由 `iface.ModeOf(cfg)` 判断 eBPF listener 模式，local 快速 no-op）；`shared sync` 新增 `missing_runtime` 检测（同时比对 detected、inbound declared、runtime `shared.interface`），`added` 或 `missing_runtime` 非空即 `Build→Commit→ReloadConfig` 热重载、不重启核心。vivo 真机复现故障态：热点打开后 wlan2 出现时 runtime/inbound 尚无它，约 13 秒内自动挂上 `sb_share_in/out`，无需切模式。Go 全量单测（含新增 `TestSharedSyncDelta`）通过；最终产物 `dist/MioBPF-v1.0.22.zip`（29,832,454 B，SHA-256 `45892b76a0bea3485290f7fc8f4ea28d4b46dff7bef5889583318ba041f9d5d2`）与 `dist/MioBPF-Controller-v1.0.22.apk`（1,604,991 B，SHA-256 `159513a51ae4ba1a676f6f67c4542b327e333a2fb42b02d972b8622754f66e5b`）；提交、推送与 Release 记录见 25.4。热点客户端实际代理访问需另一台手机重连后确认。**
+
+**v1.0.21 状态（2026-12-19 14:05，历史）：模块 v1.0.21、控制器 v1.0.21（versionCode 20261233，统一由 `module/module.prop` 驱动）。第 24 节为当时最终成果：日志页最新在上（核心日志按行倒序；服务日志块级倒序，多行 JSON 整块保序）；核心/服务 Tab 固定在顶栏下方不再随日志滚动；日志页顶栏纯不透明；刷新 ↻ 成功与切 Tab 均自动回顶（仅 App 展示层，日志文件/CLI/diagnose 不变）。最终产物已重建：`dist/MioBPF-v1.0.21.zip`（29,831,827 B，SHA-256 `0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e`）与 `dist/MioBPF-Controller-v1.0.21.apk`（1,604,991 B，SHA-256 `0ab3dec101394fd551b1449cbd6700397fd044126cd985258e339b651b6866df`）；控制器 11 项单测与 Release 构建通过，vivo 真机验证 UI。已提交 `be0e6fb310471a99ba89b9abecddc269f5fb7b1a` 并推送 `origin/main`，附注标签 `v1.0.21`（tag 对象 `4f669603f6eb0a1aa9a233edb05d251ddbda3fd6`）；GitHub Release `v1.0.21` 已发布（id `488828515`，<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.21>），唯一附件 `MioBPF-v1.0.21.zip`（asset id `904668693`，`state=uploaded`，digest `sha256:0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e` 与本地一致）；API `releases/latest` 已指向 `v1.0.21`。**
 
 **v1.0.21 中期状态（2026-12-19 13:30，历史）：模块 v1.0.21、控制器 v1.0.21（versionCode 20261233，统一由 `module/module.prop` 驱动）。第 23 节为当时成果：离线规则集每 24 小时自动更新——仅核心运行时检查；`rules update --if-due` 拆锁（auto 锁无锁下载，直连 15s 失败转本机 mixed-port 45s；全局锁内复查 due/SHA/核心与 stopped 标记）；SHA 相同 `unchanged` 不写盘/不重载/不重启，`cn_domain` 热重载、`cn_ip` 变化才经 `proc.RestartIfNotStopped` 单 `ServiceLock` 守卫重启；核心停止/未就绪/锁忙跳过且不进退避；失败 1h→2h→4h→6h 退避；`start/restart` 拉起单实例 `service.sh --rules-watch`，核心停止自动退出；控制器规则集页新增开关与状态；二级页（规则集/运行环境/核心管理/日志）与设置页 UI 统一重构（单行顶栏+更高不透明度、规则卡新样式与 36dp 圆形刷新、运行环境 2 张分组卡、核心固定版本 ✓ 同行与版本去前缀、日志等分 Tab、主题 Miuix 下拉）。当时构建 `dist/MioBPF-v1.0.21.zip`（29,197,806 B，SHA-256 `3b953aa524c854d2ae7edf113aba06541c21ad2662a1533805c89672da23468c`）与 `dist/MioBPF-Controller-v1.0.21.apk`（1,604,991 B，SHA-256 `49b44f71293706f4a34e4c3bfd115e8a9af10765b43d5b6592a0611300beeb5a`）；Go 全量单测、Gradle 单测/Release、host CLI init/`--if-due`/auto-update、watch 门控脚本均验证通过；新控制器 APK 已 sideload 到一加 PKG110 并完成 UI 真机截图验收（规则集/运行环境/核心管理/日志/主题下拉均符合预期，见 23.5）。这些哈希已被第 24 节最终构建取代。**
 
@@ -961,3 +963,42 @@ mihomoctl start
 - 信息回填后另作一次 docs 提交并推送 `origin/main`，tag 仍指向 release 提交 `be0e6fb`。
 - 推送备注：首次 `git push` 在 14:02 挂起于到 github.com 的旧 TCP 连接；终止后网络恢复，带 `GIT_HTTP_LOW_SPEED_TIME=20` 重试推送成功。
 - 设备状态：一加 PKG110 模块仍为 v1.0.20（最终 zip 未刷入）；vivo V2217A 仅安装最终 APK 做 UI 验证；两机模块行为未在本轮重新刷机验证。
+
+---
+
+## 25. v1.0.22：修复热点/USB 下联网卡晚出现不自动挂载（全新安装默认自启 off）
+
+### 25.1 根因（源码 + 真机日志）
+
+- v1.0.20 起全新安装默认 `config/autostart.conf=off`。手动启动核心（App / `mihomoctl start`）只经 `cmdStart` 的 `spawnRulesWatch(p)` 拉起 `service.sh --rules-watch`；该循环原先只做规则自动更新，**没有 `shared sync`**。
+- `shared sync` 原先只在 `service.sh` 开机主巡检循环里（[module/service.sh](../module/service.sh) 的 while 循环；自启 on 且开机后未被用户停止才运行）。全新安装默认自启 off 时主循环在 [service.sh](../module/service.sh) 开头 `autostart disabled` 处直接退出；用户停过核心再手动启动后主循环也已退出，同样缺失。
+- vivo V2217A v1.0.21 真机证据：`autostart=off`，进程只有 `service.sh --rules-watch`、没有主 `service.sh`；`inbound.yaml` 的 `shared.interface` 只有默认 `[swlan0, ap0, rndis0, ncm0, usb0]`；`mihomo.log` 时间线：14:09:35 全新安装启动 `shared_interfaces=[swlan0, ap0, rndis0, ncm0, usb0]`（无 wlan1/2）→ 14:11:40 / 14:18:08 启动时检测到 wlan1，runtime 只有 `[..., wlan1]` → 热点继续启动后 `wlan2` 出现但无任何巡检把它写入 runtime，无新 `TC active` → 14:34 用户切「仅共享」再切「本机与共享」后，`ApplyMerge` 检测到 wlan1、wlan2 并热重载，两个 TC hook 都出现，热点客户端恢复。
+- 不是 shared/hybrid 分支配置差异，也不涉及 `ip_forward`/nftables。`ensureSharedDefaults` 对两模式一致；`wlan1`、`wlan2` 是设备实际下游名，不能硬编码进默认候选（不同机型可能是上游 Wi‑Fi）；`iface.Detect()` 用正则动态探测。
+- 次生问题：`shared sync` 原先只在检测到的网卡不在 inbound declared 列表时才重建/重载；若网卡名已在 declared（默认候选）但 runtime `shared.interface` 缺失，也会漏同步。v1.0.22 一并修复。
+
+### 25.2 改动
+
+- `module/service.sh`：`--rules-watch` 的 `while true` 循环每轮（15 秒）在规则检查后无条件执行 `"$CTL" shared sync >/dev/null 2>&1 || true`；**不 grep 任何 YAML**，是否处于 shared/hybrid 由 mihomoctl 内部 `iface.ModeOf(cfg)` 判断（local 时快速 no-op）；失败不退出 watcher。主循环原有 `run_logged "$CTL" shared sync` 保留作兜底（幂等）。watcher 头部注释同步更新。
+- `mihomoctl/internal/cmd/sharedcmd.go`：新增纯函数 `sharedSyncDelta(declared, runtimeIfaces, detected) (added, missingRuntime)`；`shared sync` 同时比对 inbound fragment declared 与 runtime `shared.interface`。仅当 `len(added) > 0 || len(missingRuntime) > 0` 才进入 `Build → Commit → ReloadConfig`；只有 `added` 才重写 inbound 并做 revisions 校验；输出新增 `missing_runtime`，`changed=true` 表示触发过重建（即使只缺 runtime）。
+- `mihomoctl/internal/cmd/sharedcmd_test.go`：新增 `TestSharedSyncDelta` 5 个 case（新网卡；已 declared 但 runtime 缺失；已同步；无下游；重复检测只记一次）。
+- `module/module.prop`：`version=v1.0.22`、`versionCode=20261234`（控制器版本自动跟随）。
+- 不改控制器 UI、不改 `iface.Detect()` / `ensureSharedDefaults` / `cmdSharedMode`；共享同步只热重载、不重启核心。
+- 关于 grep 守卫：曾拟在 watcher 里用 `grep -Eq '^[[:space:]]+mode:[[:space:]]*(hybrid|shared)[[:space:]]*$'` 只对共享模式调用；经真机 runtime 实测该正则当时只命中 ebpf listener 的 `mode: hybrid` 第 85 行（另一处 `mode: rule` 是顶格出站模式），但为避免日后 YAML 缩进/引号变化漏触发，最终按用户确认去掉 grep，统一无条件静默调用，由 `iface.ModeOf(cfg)` 做单一事实源判断。
+
+### 25.3 验证与产物
+
+- Go：`go test -vet=off ./...` 全过（含新增测试），`gofmt -l` 无输出；`:app:testDebugUnitTest :app:assembleRelease` 经 `build-controller.sh` / `build.sh` 成功（版本 1.0.22 / 20261234）。
+- vivo V2217A（adb `10AC7C1BAW000NP`，KernelSU）：`ksud module install` v1.0.22 zip 后 App 自动升级到 1.0.22 / 20261234；`modules_update` 暂存新文件，测试时手动把新 `service.sh` / `mihomoctl` 同步到活动模块目录以便立即验证，随后重启完成正式应用（重启后模块/App 均 v1.0.22；`ip -br link` 只剩 wlan0 UP、wlan1 DOWN，**wlan2 不存在**；`service.log` 显示 `autostart disabled`、核心未启动）。
+- 故障态复现与自动恢复：
+  1. 手动 `start`（inbound mode 仍为 hybrid）：核心 pid 10340、`mihomoctl __logpipe` pid 10335、只有 `service.sh --rules-watch` pid 10516，无主循环；启动时 runtime `shared_interfaces=[swlan0, ap0, rndis0, ncm0, usb0, wlan1]`（无 wlan2）。启动后 20 秒内 watcher 已自动把 `wlan1` 追加进 `inbound.yaml` 的 declared（旧版不会）。
+  2. 打开系统热点开关（无任何模式切换）：约 0.9 秒后 `wlan2` 出现（`DOWN→UP`），立即检查 `shared status`：`detected=[wlan1,wlan2]`，inbound/runtime 仍无 wlan2（故障态）；约 13 秒后 `tc filter show dev wlan2 ingress/egress` 出现 `sb_share_in` / `sb_share_out`；随后 inbound declared、runtime `shared.interface` 均自动包含 `wlan2`；mihomo 日志 `14:54:53.904642575 [EBPF] TC active: mode=hybrid, … shared_interfaces=[swlan0, ap0, rndis0, ncm0, usb0, wlan1, wlan2]`。
+  3. 热重载期间核心 pid 10340、watcher pid 10516 不变（未重启核心）；随后多轮 watcher 无新 `TC active`，手动 `shared sync` 返回 `missing_runtime: []`（幂等 no-op）。
+  4. 本机联网正常：`cp.cloudflare.com/generate_204`=204、`www.gstatic.com/generate_204`=204、`https://www.cloudflare.com/`=200、`https://www.baidu.com`=200（`http://www.google.com/generate_204` 返回 000/无响应，与本次无关）。
+  5. 热点客户端在这一轮重启后未自动重连（`ip neigh show dev wlan2` 为空），**连接热点手机的实际代理访问待用户重连后确认**；内核侧自动挂 hook 证据已具备。
+  6. 测试中热点曾短暂关闭，结束后已恢复：热点 ON、mode both、核心运行中、watcher 运行中。
+- 最终产物：`dist/MioBPF-v1.0.22.zip` 29,832,454 B，SHA-256 `45892b76a0bea3485290f7fc8f4ea28d4b46dff7bef5889583318ba041f9d5d2`；`dist/MioBPF-Controller-v1.0.22.apk` 1,604,991 B，SHA-256 `159513a51ae4ba1a676f6f67c4542b327e333a2fb42b02d972b8622754f66e5b`；`build/mihomoctl-arm64` 8,519,840 B，SHA-256 `f45b323c367b23f8b7c210e4c35a7df7ff30a5fda64a213fe24f32030e267eb5`；zip 19 条目，`controller/version.txt` 1.0.22 / 20261234，内置 APK/CLI 哈希与本地一致，`service.sh` 含无条件 `shared sync` 行；`module/bin/mihomo` 哈希 `d4057220…19` 不变。
+- 构建备注：MinGit 缺 `chmod`/`sha256sum`，`build-controller.sh` 用 `GRADLE_BIN=…gradle.bat`（尾部 sha256sum 报 127 不影响产物），`build.sh` 用 `build/shims` 临时 shim 跑通（`build/` 不入库）。
+
+### 25.4 提交与发布
+
+- （发布完成后回填：release commit / tag / GitHub Release id / asset id / digest / published_at）

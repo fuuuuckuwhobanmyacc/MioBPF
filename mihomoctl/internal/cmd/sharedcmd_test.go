@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -48,6 +49,29 @@ func TestEnsureSharedDefaults(t *testing.T) {
 	for _, want := range []string{"shared:", "packet_rewrite", "hijack", "swlan0", "ap0", "rndis0"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("marshal output missing %q:\n%s", want, s)
+		}
+	}
+}
+
+func TestSharedSyncDelta(t *testing.T) {
+	cases := []struct {
+		name             string
+		declared         []string
+		runtime          []string
+		detected         []string
+		wantAdded        []string
+		wantMissingInRun []string
+	}{
+		{"new hotspot iface", []string{"swlan0", "ap0"}, []string{"swlan0", "ap0"}, []string{"ap0", "wlan2"}, []string{"wlan2"}, []string{"wlan2"}},
+		{"declared but absent from runtime", []string{"ap0", "wlan2"}, []string{"ap0"}, []string{"wlan2"}, []string{}, []string{"wlan2"}},
+		{"already reconciled", []string{"ap0", "wlan2"}, []string{"ap0", "wlan2"}, []string{"wlan2"}, []string{}, []string{}},
+		{"no downstream detected", []string{"ap0"}, []string{"ap0"}, []string{}, []string{}, []string{}},
+		{"duplicate detection once", []string{"ap0"}, []string{"ap0"}, []string{"wlan2", "wlan2"}, []string{"wlan2"}, []string{"wlan2"}},
+	}
+	for _, c := range cases {
+		added, missing := sharedSyncDelta(c.declared, c.runtime, c.detected)
+		if !reflect.DeepEqual(added, c.wantAdded) || !reflect.DeepEqual(missing, c.wantMissingInRun) {
+			t.Errorf("%s: sharedSyncDelta=%v,%v want %v,%v", c.name, added, missing, c.wantAdded, c.wantMissingInRun)
 		}
 	}
 }
