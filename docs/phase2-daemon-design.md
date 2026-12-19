@@ -289,4 +289,17 @@ RPC 层错误码（不走 `ErrorInfo`）：`bad_frame`、`frame_too_large`、`ba
   `repo.status()` running=true pid=28805；`MihomoApi.traffic()` true，12 conns。
   清理临时 Activity 后重装干净 2c APK，启动 MainActivity 正常，仪表盘显示运行中（截图
   `D:\deepseek\phase2c-device\screen-main.png`，本地）。
-- 未在 vivo V2217A 上复测 SELinux/连接（设备未连接）。
+- **vivo V2217A 复测**（Android 16 / SDK 36 / KernelSU / SELinux Enforcing）：
+  - 部署 2c 的 module 三件（`mihomoctl`、`service.sh`、`uninstall.sh`）并启动 daemon：
+    daemon pid 536、supervisor 535，context 均为 `u:r:ksu:s0`；root `daemon ping` 正常；
+    shell UID 2000 使用可访问二进制连接仍被断连（connection reset）。
+  - App（`com.miobpf.manager`，packages.list UID 10311，domain
+    `u:r:untrusted_app:s0:c55,c257,c512,c768`）经临时探测 Activity 调真实 DaemonClient：
+    `isAvailable=true`；`exec status` ok=true（pid 20708）；`api.request GET /version` 200；
+    `logs.tail` 327 字符；`file.read module.prop` 249 字符；`probeRoot()` root=true/module=true；
+    `repo.status()` running=true pid=20708；`MihomoApi.traffic()` true（58 conns）。
+  - logcat 最近 2000 行中无涉及 `unix_stream`/`miobpf`/`ksu` 的 `avc: denied`；vivo 上也**不需要**
+    `sepolicy.rule` 即通过（Android 16 + vivo 策略）。其余 avc 行是 launcher/lmkd 无关拒绝。
+  - 清理临时 probe APK 后重装干净 2c APK（hash `1ca9f2ac…2ab1`）；MainActivity 冷启动正常，
+    仪表盘显示运行中（截图 `D:\deepseek\phase2c-vivo\screen-main.png`，本地）。删除
+    `/data/local/tmp/phase2c-vivo`；最终 vivo 状态：daemon 536、supervisor 535、mihomo pid 20708。
