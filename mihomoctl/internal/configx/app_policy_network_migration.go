@@ -102,9 +102,13 @@ func migrateAppPolicyDNS(data []byte) ([]byte, []string, error) {
 	proxyAAAAFiltered := false
 	// Route-aware AAAA: dns.ipv6=true lets direct/cn_domain/3gpp queries return
 	// AAAA, while the proxy-routed DoH upstreams disable type 28 with mihomo's
-	// native per-upstream parameter. Only add the marker to #PROXY entries so a
-	// user can still toggle dns.ipv6 off later without migration re-enabling it.
+	// native per-upstream parameter. Only migrate the legacy ipv6=false default:
+	// once ipv6=true is present, the per-upstream filter is controlled by the
+	// dual-stack switch, so init must not re-add filters after the user turns it on.
 	filterNode := func(n *yaml.Node) {
+		if strings.TrimSpace(yamlutil.ScalarValue(yamlutil.MapGet(dns, "ipv6"))) == "true" {
+			return
+		}
 		if n == nil || n.Kind != yaml.ScalarNode || !strings.Contains(n.Value, "://") {
 			return
 		}

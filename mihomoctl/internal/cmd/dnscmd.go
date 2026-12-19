@@ -20,46 +20,140 @@ import (
 	"mihomoctl/internal/yamlutil"
 )
 
-func readDNSIPv6(p paths.Paths) (bool, error) {
+func dnsMapFromFragment(p paths.Paths) (*yaml.Node, error) {
 	data, err := os.ReadFile(p.ConfigFragment("dns.yaml"))
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	doc, err := yamlutil.Parse(data)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	root, err := yamlutil.Root(doc)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	dns := yamlutil.MapGet(root, "dns")
 	if dns == nil || dns.Kind != yaml.MappingNode {
-		return false, errs.New(errs.CodeCorrupt, "config/dns.yaml has no dns mapping")
+		return nil, errs.New(errs.CodeCorrupt, "config/dns.yaml has no dns mapping")
 	}
-	v := yamlutil.ScalarValue(yamlutil.MapGet(dns, "ipv6"))
-	if strings.TrimSpace(v) == "" {
-		return false, nil
+	return dns, nil
+}
+
+// proxyNameserverNodes returns the scalar nameserver entries routed through
+// #PROXY. These are the only entries that should suppress AAAA in the default
+// (domestic dual-stack, overseas IPv4) mode.
+func proxyNameserverNodes(dns *yaml.Node) []*yaml.Node {
+	var out []*yaml.Node
+	appendSeq := func(seq *yaml.Node) {
+		if seq == nil || seq.Kind != yaml.SequenceNode {
+			return
+		}
+		for _, item := range seq.Content {
+			if item.Kind != yaml.ScalarNode {
+				continue
+			}
+			at := strings.Index(item.Value, "#")
+			if at < 0 || !strings.Contains(item.Value, "://") {
+				continue
+			}
+			for _, token := range strings.Split(item.Value[at+1:], "&") {
+				if token == "PROXY" {
+					out = append(out, item)
+					break
+				}
+			}
+		}
 	}
-	enabled, err := strconv.ParseBool(strings.ToLower(strings.TrimSpace(v)))
+	appendSeq(yamlutil.MapGet(dns, "nameserver"))
+	if policy := yamlutil.MapGet(dns, "nameserver-policy"); policy != nil && policy.Kind == yaml.MappingNode {
+		for i := 1; i < len(policy.Content); i += 2 {
+			appendSeq(policy.Content[i])
+		}
+	}
+	return out
+}
+
+func hasProxyAAAAFilter(value string) bool {
+	for _, token := range strings.Split(value, "&") {
+		if token == "disable-qtype-28=true" || token == "disable-ipv6=true" {
+			return true
+		}
+	}
+	return false
+}
+
+// readDNSState reads both the underlying dns.ipv6 bool and the dual-stack
+// switch. The switch is ON when proxy-routed DoH entries retain AAAA;
+// otherwise the default is domestic/cn direct dual-stack and overseas IPv4.
+func readDNSState(p paths.Paths) (dualStack bool, ipv6 bool, err error) {
+	dns, err := dnsMapFromFragment(p)
 	if err != nil {
-		return false, errs.New(errs.CodeCorrupt, "config/dns.yaml dns.ipv6 is not a boolean: %q", v)
+		return false, false, err
 	}
-	return enabled, nil
+	v := strings.TrimSpace(yamlutil.ScalarValue(yamlutil.MapGet(dns, "ipv6")))
+	if v != "" {
+		ipv6, err = strconv.ParseBool(strings.ToLower(v))
+		if err != nil {
+			return false, false, errs.New(errs.CodeCorrupt, "config/dns.yaml dns.ipv6 is not a boolean: %q", v)
+		}
+	}
+	hasFilter := false
+	for _, n := range proxyNameserverNodes(dns) {
+		if hasProxyAAAAFilter(n.Value) {
+			hasFilter = true
+			break
+		}
+	}
+	return ipv6 && !hasFilter, ipv6, nil
 }
 
 func dnsIPv6Info(p paths.Paths) map[string]any {
-	enabled, err := readDNSIPv6(p)
-	info := map[string]any{"enabled": enabled, "path": p.ConfigFragment("dns.yaml")}
+	dualStack, ipv6, err := readDNSState(p)
+	info := map[string]any{"enabled": dualStack, "ipv6": ipv6, "path": p.ConfigFragment("dns.yaml")}
 	if err != nil {
 		info["warning"] = err.Error()
 	}
 	return info
 }
 
-// cmdDNS implements the explicit dual-stack switch. dns.ipv6=false keeps local
-// clients on A records (safe for IPv4-only proxy exits). Turning it on returns
-// AAAA as well; users should enable it only for a dual-stack node/group.
+// setDualStack changes only the proxy-DoH AAAA filters and keeps dns.ipv6=true.
+// OFF: cn_domain/direct get AAAA, #PROXY overseas DoH gets empty AAAA replies.
+// ON: remove those filters so every resolver path can return AAAA.
+func setDualStack(dns *yaml.Node, wantOn bool) bool {
+	changed := false
+	if strings.TrimSpace(yamlutil.ScalarValue(yamlutil.MapGet(dns, "ipv6"))) != "true" {
+		yamlutil.MapSet(dns, "ipv6", yamlutil.BoolNode(true))
+		changed = true
+	}
+	for _, n := range proxyNameserverNodes(dns) {
+		at := strings.Index(n.Value, "#")
+		if at < 0 {
+			continue
+		}
+		prefix, tokens := n.Value[:at+1], strings.Split(n.Value[at+1:], "&")
+		if wantOn {
+			filtered := tokens[:0]
+			removed := false
+			for _, token := range tokens {
+				if token == "disable-qtype-28=true" || token == "disable-ipv6=true" {
+					removed = true
+					continue
+				}
+				filtered = append(filtered, token)
+			}
+			if removed {
+				n.Value = prefix + strings.Join(filtered, "&")
+				changed = true
+			}
+		} else if !hasProxyAAAAFilter(n.Value) {
+			n.Value += "&disable-qtype-28=true"
+			changed = true
+		}
+	}
+	return changed
+}
+
 func cmdDNS(args []string) (any, error) {
 	if len(args) == 0 || args[0] != "ipv6" {
 		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl dns ipv6 [on|off]"))
@@ -84,15 +178,15 @@ func cmdDNS(args []string) (any, error) {
 	}
 	wantOn := want == "on"
 	res, err := withLock(p, func() (any, error) {
-		prev, rerr := readDNSIPv6(p)
+		prev, ipv6On, rerr := readDNSState(p)
 		if rerr != nil {
 			return nil, errs.Wrap(errs.CodeCorrupt, rerr, "read config/dns.yaml")
 		}
 		running, _ := proc.IsRunning(p)
-		if prev == wantOn {
+		if prev == wantOn && ipv6On {
 			return obj(map[string]any{
-				"ipv6":           wantOn,
-				"previous":       prev,
+				"ipv6":           ipv6On,
+				"dual_stack":     prev,
 				"changed":        false,
 				"validated":      true,
 				"hot_reloaded":   false,
@@ -114,7 +208,7 @@ func cmdDNS(args []string) (any, error) {
 			return nil, errs.Wrap(errs.CodeCorrupt, rterr, "config/dns.yaml is corrupt")
 		}
 		dns := yamlutil.MapEnsure(root, "dns")
-		yamlutil.MapSet(dns, "ipv6", yamlutil.BoolNode(wantOn))
+		setDualStack(dns, wantOn)
 		out, merr := yamlutil.Marshal(doc)
 		if merr != nil {
 			return nil, errs.Wrap(errs.CodeInternal, merr, "marshal config/dns.yaml")
@@ -139,12 +233,13 @@ func cmdDNS(args []string) (any, error) {
 			cancel()
 			if herr != nil {
 				_ = snap.Restore()
-				return nil, errs.New("reload_failed", "hot reload failed, DNS IPv6 change rolled back: %s", redact.String(herr.Error()))
+				return nil, errs.New("reload_failed", "hot reload failed, DNS dual-stack change rolled back: %s", redact.String(herr.Error()))
 			}
 			hotReloaded = true
 		}
 		return obj(map[string]any{
-			"ipv6":           wantOn,
+			"ipv6":           true,
+			"dual_stack":     wantOn,
 			"previous":       prev,
 			"changed":        true,
 			"validated":      true,

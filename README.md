@@ -5,13 +5,13 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.0.26**（内置控制器 v1.0.26，与模块同版本号）
+- 当前版本：**模块 v1.0.27**（内置控制器 v1.0.27，与模块同版本号）
 - 适用：**Android 11+ / API 30+** · arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
-## v1.0.26 更新说明
+## v1.0.27 更新说明
 
-- **路线感知 AAAA（默认）**：`dns.ipv6: true` 让被排除 App、`cn_domain` 直连、3gpp 与本地 IPv6 网络拿到 AAAA；全局海外 `#PROXY` DoH 以及显式 Google Play 代理 DoH 均挂原生 `disable-qtype-28=true`（mihomo `disable-qtype-*` 上游参数，28=AAAA）按上游禁用 AAAA，IPv4-only 节点仍只拿 IPv4。固定核心 `319c9cd` 原生支持，无需核心 fork。旧配置由 `mihomoctl init` 幂等迁移；手动「允许 AAAA 解析」开关（设置 → 核心、`mihomoctl dns ipv6 [on|off]`）仍保留，关闭后全局不再解析 AAAA。
+- **全局双栈开关与路线感知 AAAA**：`dns.ipv6: true` 始终开启，让被排除 App、`cn_domain` 直连、3gpp 与本地 IPv6 网络拿到 AAAA。开关**关闭（默认）**时，全局海外 `#PROXY` DoH 与 Google Play 显式代理 DoH 挂原生 `disable-qtype-28=true`（mihomo 的 `disable-qtype-*` 上游参数，28=AAAA）：国内双栈、海外仅 IPv4，IPv4-only 节点仍安全。开关**开启**时移除这些 `#PROXY` AAAA 过滤，国内与海外代理都解析 AAAA（全局双栈）。设置 → 核心「全局双栈（海外 AAAA）」或 `mihomoctl dns ipv6 [on|off]` 控制；旧配置由 `mihomoctl init` 幂等迁移，开启后的配置不会被 init 重新加回过滤。
 - 包含 v1.0.24 全部更新（Android 11 / API 30+、分应用 v2、`hijack + redir-host + sniffer`、三层通话安全边界、动态 3gpp DNS 与免 Root UDS 守护进程）。
 
 - **最低系统提升为 Android 11 / API 30**（`minSdk=30`）；移除旧 Android 8/9 回退，低于 Android 11 的设备不再支持。
@@ -82,7 +82,7 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.26.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.27.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
@@ -195,12 +195,12 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.0.26.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件 |
+| [MioBPF-v1.0.27.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件 |
 
 校验（当前版本）：
 
-- `MioBPF-v1.0.26.zip`
-  `cc76951b59cfd0d218d25416c05d437fb57b8be19bacfab659337218c7cc89be`
+- `MioBPF-v1.0.27.zip`
+  `6c242c5c2319bfe7739084769e01a555e22fdfe5d49b633d3e9115d3954d555a`
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 
