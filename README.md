@@ -21,7 +21,7 @@
 | **热点 / USB 共享** | 基础本机代理使用 `local.data-plane: cgroup`；共享模式还依赖可用的下游网卡及所选共享数据面所需的 netns / TC / `bpf_sk_assign` 等能力，缺失时只能使用仅本机模式 |
 | **私人 DNS** | 必须设为 **关闭**（不要选“自动”）；否则 DNS 可能绕过 eBPF 劫持。修改后建议开关一次 Wi-Fi |
 | **冲突软件** | 不可同时运行 NetProxy、FlClash 模块、其他 eBPF 接管或 TUN/VPN 代理；也不要占用 `127.0.0.1:9090` 等模块端口。请先停用或卸载对方 |
-| **已验证范围** | vivo V2217A（ARM64，Android 16，内核 `5.10.246-gki-g02b2e21da816`，KernelSU，SELinux Enforcing）。其他 ROM / 内核即使同架构也需自行确认 eBPF 能力，未验证设备不保证可用 |
+| **已验证范围** | vivo V2217A（ARM64，Android 16，内核 `5.10.246-gki-g02b2e21da816`，KernelSU）；OnePlus PKG110（ColorOS 17 / Android 17，内核 `6.1.157-android14-11`）。其他 ROM / 内核即使同架构也需自行确认 eBPF 能力，未验证设备不保证可用 |
 
 > 本模块面向高级用户：需要自行刷入 ZIP、授予 Root、确认内核能力并排查代理规则。首次使用请完整阅读「快速开始」和「兼容性与限制」。
 
@@ -44,6 +44,7 @@
 | **控制器 App** | NetProxy 同款 Miuix 界面：仪表盘、节点、订阅、设置四页 |
 | **状态栏磁贴** | 下拉一键启停代理；状态缓存防闪烁，长按打开 App |
 | **通话 / 应用兼容** | 默认豁免电话与 IMS；Google Play 下载已修复可完整安装 APK |
+| **ColorOS / Oplus 兼容** | 自动探测 Oplus netd 的 pinned UID 限制表；命中时清除 GMS / Play 商店 / GSF / ConfigUpdater 的限制 key，开机前 5 分钟 5 秒节奏自愈；其他机型零开销跳过（`config/oplus-gms.conf` 写 `off` 可关闭） |
 | **开机自启** | 可开关；关闭后重启不会自动拉起核心 |
 | **安全与脱敏** | 订阅/诊断输出自动脱敏；配置校验失败自动回滚 |
 
@@ -143,6 +144,16 @@
 - 下拉面板添加 **MioBPF** 磁贴后，一键启停。
 - 已做防闪烁：进程被杀后再次下拉会先显示上次状态，后台校验后再校正。
 
+### ColorOS / Oplus（GMS 联网限制）
+
+ColorOS / OxygenOS / realmeUI 的 netd 会在内核里用两张 pinned eBPF map 限制 Google 全家桶联网：
+`map_oplus-netd_app_wlan_socket_uid_limit_map`、`map_oplus-netd_app_qcom_socket_uid_limit_map`（MTK 机型为 `..._mtk_...`）。
+
+- 启动核心后自动检查一次；运行期间巡检循环发现限制表时，前 5 分钟每 5 秒、之后每 15 秒清理一次（其它机型只做几次 `stat`，不启动任何额外进程）。
+- 清理范围：`com.google.android.gms`、`com.android.vending`、`com.google.android.gsf`、`com.google.android.configupdater` 的 UID。
+- 关闭：`/data/adb/mihomo-ebpf/config/oplus-gms.conf` 写入 `off`（默认开启，文件不存在即开启）。
+- 排查：`mihomoctl oplus-gms status`（查看是否存在限制表、当前 key、包 UID）；`mihomoctl oplus-gms clear` 手动执行一次。
+
 ---
 
 ## 命令行（可选）
@@ -158,6 +169,7 @@ mihomoctl sub add --url "https://example.com/sub" --update-mode auto --update-in
 mihomoctl sub edit "订阅名" --exclude-filter "广告|试用"
 mihomoctl sub update "订阅名" --mode proxy    # 单次覆盖，不改 update_mode
 mihomoctl nodes preselect PROXY "[订阅名] 节点名"
+mihomoctl oplus-gms status | clear             # ColorOS/Oplus GMS 联网限制排查 / 立即清理
 ```
 
 完整命令见 [docs/development.md](docs/development.md)。
@@ -168,15 +180,15 @@ mihomoctl nodes preselect PROXY "[订阅名] 节点名"
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.0.18.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、控制器 APK） |
-| [MioBPF-Controller-v1.0.10.apk](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 控制器 App（模块已内置，可选手动安装） |
+| [MioBPF-v1.0.19.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、控制器 APK） |
+| [MioBPF-Controller-v1.0.11.apk](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 控制器 App（模块已内置，可选手动安装） |
 
 校验（当前版本）：
 
-- `MioBPF-v1.0.18.zip`
-  `219adc2bd9e96226ecc16699152a190462394810b99926bfcea8b353ebf2c79a`
-- `MioBPF-Controller-v1.0.10.apk`  
-  `80162735823cc37a32b916033873a6ddda71f6733a93a57a70297c5c810f8e15`
+- `MioBPF-v1.0.19.zip`
+  `f3f16f8ba3f41d9a9ed84890d3783700e4cd8f39b627c9a344305ca4109daaaa`
+- `MioBPF-Controller-v1.0.11.apk`  
+  `a7c8becf8fbd5b07f407c12ab5a8c122c6c2d2e3241d54dfdeb7a2b91763af14`
 
 历史版本见 [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases)。
 

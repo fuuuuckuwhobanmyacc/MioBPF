@@ -1,6 +1,6 @@
 id=mihomo-ebpf
 name=MioBPF
-version=v1.0.18
-versionCode=20261230
+version=v1.0.19
+versionCode=20261231
 author=mihomo-ebpf
-description=MioBPF — liuran001/mihomo smart+eBPF 透明代理（arm64-v8a，内置控制器 App；统一延迟 RTT、单行大标题、订阅卡片图标操作、订阅更新提速、Smart 过滤；Magisk / KernelSU / APatch）
+description=MioBPF — liuran001/mihomo smart+eBPF 透明代理（arm64-v8a，内置控制器 App；Root 授权引导、ColorOS/Oplus GMS 联网限制自愈、统一延迟、订阅更新提速、Smart 过滤；Magisk / KernelSU / APatch）

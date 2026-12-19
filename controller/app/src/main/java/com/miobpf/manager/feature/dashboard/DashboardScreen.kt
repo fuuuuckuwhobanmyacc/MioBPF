@@ -95,15 +95,16 @@ fun DashboardScreen(
             ),
             overscrollEffect = null,
         ) {
-            if (!state.rootGranted && !state.loading) {
+            if (!state.rootGranted && !state.loading && !state.rootChecking) {
                 item {
                     HintCard(
                         text = stringResource(R.string.warn_no_root),
                         error = true,
+                        onClick = { viewModel.requestRoot() },
                         modifier = Modifier.padding(top = 12.dp),
                     )
                 }
-            } else if (!state.moduleReady && !state.loading) {
+            } else if (!state.moduleReady && state.rootGranted && !state.loading) {
                 item {
                     HintCard(
                         text = stringResource(R.string.warn_no_module),

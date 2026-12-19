@@ -94,6 +94,9 @@ func (p Paths) ConfigFragment(name string) string {
 func (p Paths) AutostartFile() string {
 	return filepath.Join(p.ConfigDir(), "autostart.conf")
 }
+func (p Paths) OplusGmsConf() string {
+	return filepath.Join(p.ConfigDir(), "oplus-gms.conf")
+}
 func (p Paths) ProviderFile(name string) string {
 	return filepath.Join(p.ProvidersDir(), name+".yaml")
 }

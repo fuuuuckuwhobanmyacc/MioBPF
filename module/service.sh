@@ -119,9 +119,29 @@ last_pid=$(cat "$RT/mihomo.pid" 2>/dev/null)
 started_at=$(date +%s 2>/dev/null)
 [ -z "$started_at" ] && started_at=0
 
+# Oplus / ColorOS netd per-UID socket limit maps (pinned). Present only on
+# ColorOS/OxygenOS/realmeUI kernels; on every other device all checks below are
+# three cheap `[ -e ]` tests and no extra process is spawned.
+OPLUS_WLAN_MAP=/sys/fs/bpf/map_oplus-netd_app_wlan_socket_uid_limit_map
+OPLUS_QCOM_MAP=/sys/fs/bpf/map_oplus-netd_app_qcom_socket_uid_limit_map
+OPLUS_MTK_MAP=/sys/fs/bpf/map_oplus-netd_app_mtk_socket_uid_limit_map
+oplus_maps_present() {
+  [ -e "$OPLUS_WLAN_MAP" ] || [ -e "$OPLUS_QCOM_MAP" ] || [ -e "$OPLUS_MTK_MAP" ]
+}
+# First time the maps are seen, poll at 5s for 5 minutes (boot window), then 15s.
+oplus_fast_until=0
+
 # 4) 巡检循环：异常退出有限次退避重启；运行中定期同步 shared 下联网卡
 while true; do
-  sleep 15
+  sleep_sec=15
+  if oplus_maps_present; then
+    now_ts=$(date +%s 2>/dev/null)
+    if [ -n "$now_ts" ]; then
+      [ "$oplus_fast_until" -eq 0 ] && oplus_fast_until=$((now_ts + 300))
+      [ "$now_ts" -lt "$oplus_fast_until" ] && sleep_sec=5
+    fi
+  fi
+  sleep "$sleep_sec"
 
   if [ -f "$RT/stopped" ]; then
     log "stop requested via mihomoctl stop; service loop exiting"
@@ -166,4 +186,9 @@ while true; do
 
   # 热点 / USB 共享：动态发现新的下联网卡并追加（local 模式下为空操作；不会启动核心）
   run_logged "$CTL" shared sync
+
+  # ColorOS / Oplus：清除 netd 对 Google 全家桶的 UID 联网限制（其他机型下不 spawn）
+  if oplus_maps_present; then
+    run_logged "$CTL" oplus-gms clear
+  fi
 done

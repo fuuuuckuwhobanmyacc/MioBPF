@@ -119,6 +119,10 @@ Hotspot / USB tethering (shared mode):
   shared mode [local|shared|both] show or change proxy scope (local | hotspot/shared only | both)
   shared sync                   discover new downstream interfaces, append to shared.interface, hot reload
 
+Oplus / ColorOS compatibility:
+  oplus-gms status              detect Oplus netd UID limit maps and list their keys
+  oplus-gms clear               delete Google app UID keys from pinned maps (no-op elsewhere)
+
 All commands print JSON to stdout; logs/diagnostics go to stderr.
 Environment overrides: MIHOMO_DEV_ROOT, MIHOMO_MODULE_DIR, MIHOMO_DATA_DIR,
   MIHOMO_RUNTIME_DIR, MIHOMO_CORE_BIN.
@@ -185,6 +189,8 @@ func Run(args []string) int {
 		val, err = cmdApps(rest)
 	case "shared":
 		val, err = cmdShared(rest)
+	case "oplus-gms":
+		val, err = cmdOplusGms(rest)
 	default:
 		err = errs.New(errs.CodeUsage, "unknown command %q; run `mihomoctl help`", cmd)
 	}
@@ -466,6 +472,9 @@ func cmdStart(args []string) (any, error) {
 		"core_version":    res.CoreVersion,
 		"log_file":        res.LogFile,
 	})
+	if g := oplusGmsClearOnStart(p); g != nil {
+		out["oplus_gms"] = g
+	}
 	return out, nil
 }
 
@@ -505,14 +514,18 @@ func cmdRestart(args []string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return obj(map[string]any{
+	out := obj(map[string]any{
 		"stopped":      stopRes.Stopped,
 		"running":      res.Running,
 		"pid":          res.PID,
 		"rolled_back":  res.RolledBack,
 		"core_version": res.CoreVersion,
 		"log_file":     res.LogFile,
-	}), nil
+	})
+	if g := oplusGmsClearOnStart(p); g != nil {
+		out["oplus_gms"] = g
+	}
+	return out, nil
 }
 
 func sharedStatusFromMap(merged map[string]any) map[string]any {
@@ -623,9 +636,15 @@ func cmdStatus(args []string) (any, error) {
 	} else {
 		shared["note"] = "runtime/config.yaml missing; run `mihomoctl merge`"
 	}
-	return obj(map[string]any{
+	out := map[string]any{
 		"configured": configured,
 		"effective":  eff,
 		"shared":     shared,
-	}), nil
+	}
+	// Only surface Oplus GMS pins on devices that actually have them, so the
+	// 2s status poll on every other device stays byte-identical.
+	if pins := oplusGmsPins(); len(pins) > 0 {
+		out["oplus_gms"] = map[string]any{"pins_present": pins}
+	}
+	return obj(out), nil
 }

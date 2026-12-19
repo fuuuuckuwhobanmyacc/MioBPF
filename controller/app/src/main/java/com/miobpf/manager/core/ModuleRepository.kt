@@ -6,7 +6,7 @@ import org.json.JSONObject
 /** Typed wrapper over mihomoctl + mihomo API used by the controller UI. */
 class ModuleRepository {
 
-    suspend fun probeRoot(): Pair<Boolean, Boolean> = RootShell.probe()
+    suspend fun probeRoot(timeoutSec: Long = 20): RootShell.RootProbe = RootShell.probe(timeoutSec)
 
     private fun cliErr(e: RootShell.CmdResult): Nothing =
         throw RootShell.ModuleCommandException(e.code.ifBlank { "cmd_failed" }, e.message.ifBlank { "操作失败" })

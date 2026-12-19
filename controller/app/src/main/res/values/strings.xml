@@ -53,8 +53,15 @@
     <string name="sub_updated">更新于 %1$s</string>
     <string name="sub_update_now">更新订阅</string>
     <string name="sub_other_enabled">另有 %1$d 个启用订阅</string>
-    <string name="warn_no_root">未获得 Root 授权：请在 KernelSU / Magisk 中允许 MioBPF 使用 Root，然后下拉刷新</string>
-    <string name="warn_no_module">未找到 MioBPF 模块（/data/adb/modules/mihomo-ebpf），请先刷入模块</string>
+    <string name="warn_no_root">未获得 Root 授权：请在 KernelSU / APatch / Magisk 中允许 MioBPF 使用 Root，然后点此重新检测</string>
+    <string name="warn_no_module">未找到 MioBPF 模块（/data/adb/modules/mihomo-ebpf），请先刷入模块并重启</string>
+    <!-- Root permission guide -->
+    <string name="root_dialog_title">需要 Root 权限</string>
+    <string name="root_dialog_body">MioBPF 需要 Root 权限才能管理内核与订阅。\n\nKernelSU / APatch 用户请在管理器 → 超级用户中手动为 MioBPF 开启超级用户权限；Magisk 用户点击下方按钮触发授权弹窗。</string>
+    <string name="root_dialog_body_nosu">未检测到 Root 环境（su 不存在）。MioBPF 需要在已 Root 的设备上使用，请先完成 Root 并刷入 MioBPF 模块。</string>
+    <string name="root_dialog_retry">请求 / 重新检测</string>
+    <string name="root_checking">正在等待授权…</string>
+    <string name="root_dialog_later">暂不</string>
 
     <!-- Nodes -->
     <string name="nodes_title">节点</string>

@@ -1,13 +1,15 @@
 # MioBPF 项目交接文档
 
-更新时间：2026-12-18 20:50（GMT+8）
+更新时间：2026-12-19 11:58（GMT+8）
 适用对象：接手继续开发、真机验证或发布的人员。
 
 ---
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-19 11:10）：模块 v1.0.18、控制器 v1.0.10。第 20 节为本轮成果：统一延迟 `unified-delay: true` 默认开启（新装默认 + `mihomoctl init` 幂等补写，真机已验证）；控制器四主 Tab 改单行顶层大标题（`SingleRowTopAppBar`）、节点页测速图标/自定义订阅切换栏/Smart 活跃节点副文案/延迟阈值、设置页去磁贴入口并重做关于页、订阅卡片改为图标操作方案 A（`↻` + `⋯` 面板/复制链接/整卡进编辑）、订阅编辑页改版（`SmallTopAppBar`、唯一「保存并更新」、中性输入框、折叠高级选项）。已重建 `dist/MioBPF-v1.0.18.zip`，提交 `c0ae642` 推送 `origin/main`，并已创建 GitHub Release `v1.0.18`（id `488731230`），ZIP 与 APK 附件均 `uploaded`、digest 与本地一致；真机已刷入 v1.0.18（App 自动升级到 v1.0.10），启动核心后 `ebpf hybrid`、`g204=204`。**
+**最新状态（2026-12-19 11:58）：模块 v1.0.19、控制器 v1.0.11。第 21 节为本轮成果：控制器新增 Root 权限引导（分层探测、OverlayDialog 引导、请求/重新检测、暂不、ON_RESUME 自动恢复、未授权不轮询 su、操作快速返回）；模块新增 ColorOS/Oplus GMS 联网限制自愈（`mihomoctl oplus-gms status|clear`，`os.Stat` 探三张 pinned map 门控，`cilium/ebpf` 删除 Google 包 UID key，`start`/`restart` 后执行一次 + `service.sh` 命中表前 5 分钟 5 秒/之后 15 秒巡检，`config/oplus-gms.conf` 默认 on）。已重建 `dist/MioBPF-v1.0.19.zip` 与 `dist/MioBPF-Controller-v1.0.11.apk`；**已在一加 PKG110（ColorOS 17 / Android 17 / 内核 6.1.157）刷入验证**：模块/控制器自动升级成功、核心启动 `reachable:true`、baidu 200，开机后 service 循环自动清除系统重写的 6 个 GMS/Play key（`deleted=6`），手动写回 key 9 秒内被巡检自动清掉（`deleted=1`）。**
+
+**v1.0.18 状态（2026-12-19）：模块 v1.0.18、控制器 v1.0.10。统一延迟 `unified-delay: true` 默认开启（新装默认 + `mihomoctl init` 幂等补写）；控制器四主 Tab 单行顶层大标题（`SingleRowTopAppBar`）、节点页测速图标/自定义订阅切换栏/Smart 活跃节点副文案/延迟阈值、设置页去磁贴入口并重做关于页、订阅卡片图标操作方案 A（`↻` + `⋯` 面板/复制链接/整卡进编辑）、订阅编辑页改版。提交 `c0ae642` 推送 `origin/main`，GitHub Release `v1.0.18`（id `488731230`）已发布；vivo 真机刷入并启动核心 `ebpf hybrid`、`g204=204`。**
 
 **v1.0.15 发布时状态（2026-12-18 20:30）：模块 v1.0.15、控制器 v1.0.9。第 17 节修复 direct 订阅的 FakeIP 劫持并让真正卸载默认清理持久数据，README 增加使用要求，ZIP 已重构建并通过 Go 单测、隔离卸载回归和真机验证。提交 `31cd10f` 已推送到 `origin/main`，GitHub Release `v1.0.15` 已发布（id `487862002`），ZIP 与 APK 附件均为 `uploaded`，`releases/latest` 当时指向 v1.0.15，详见 17.4。**
 
@@ -784,3 +786,35 @@ mihomoctl start
 
 - `ksud module install /sdcard/Download/MioBPF-v1.0.18.zip` 成功；安装日志：内置控制器 v1.0.10（code 11）自动安装完成；重启后模块 `v1.0.18` / `20261230`，App `1.0.10` / `11`，CLI SHA `6377ed2b…96ef`，`unified-delay: true` 在 config 与 runtime 中保留，模块目录无 `webroot`。
 - 设备自启动仍按既有配置关闭；手动 `mihomoctl start` 后 `pid 8927`、`ebpf hybrid`（cgroup + packet_rewrite），核心 API 正常，`http://www.google.com/generate_204` → 204、`https://www.baidu.com` → 200；关于页截图见 `docs/v1019-ui/flash-about.png`。真机已升级到 v1.0.18 / 控制器 v1.0.10。
+
+---
+
+## 21. v1.0.19 + 控制器 v1.0.11：Root 权限引导 + ColorOS/Oplus GMS 联网限制自愈（2026-12-19）
+
+### 21.1 控制器 Root 权限引导（v1.0.11）
+
+- `RootShell`：新增分层 `RootProbe(root, module, suAvailable)` 与 `probe(timeoutSec)`；`RawResult.noSu` 区分「su 启动被拒（`error=13 Permission denied`，KernelSU 撤销授权）」与「找不到 su 文件」，前者判 `suAvailable=true` 走 KernelSU/APatch/Magisk 引导文案，后者提示设备无 Root 环境。
+- `AppViewModel`：`UiState` 新增 `rootChecked / rootChecking / suAvailable / rootPromptDismissed`；未授权或模块未就绪时轮询循环不调用 `su`；`requestRoot()` 手动重测（60s 超时，兼容 Magisk 授权弹窗等待），成功拉状态 + 订阅 + 节点，失败保留弹窗；`dismissRootPrompt()` 仅本次会话有效；ON_RESUME 的 `doRefresh` 检测「已探测过未授权 → 授权成功」时补 `loadSubscriptions(true) + loadNodes()`；写操作统一 `readyOrHint()` 快速返回，读取类未就绪静默返回。
+- `RootPermissionDialog`（`OverlayDialog`，必须放在 `MainActivity` Scaffold 内容 `Box` 内——`OverlayDialog` 基于 Popup，放根级不显示）；`rootChecking` 期间忽略外点并禁用按钮；仪表盘未授权 HintCard 可点击重测；文案补 APatch。
+- 真机（vivo V2217A / KernelSU）：撤销 MioBPF 授权后冷启动弹出引导 → 点「暂不」关闭且提示条保留 → KernelSU 重新授权后切回 App（不杀进程）弹窗自动消失、仪表盘恢复、订阅页数据自动加载。证据 `docs/v1020-root/`。
+
+### 21.2 ColorOS / Oplus GMS 联网限制自愈（模块/CLI）
+
+- 新增 `internal/oplusgms`：`os.Stat` 探测 `/sys/fs/bpf/map_oplus-netd_app_{wlan,qcom,mtk}_socket_uid_limit_map`（hash 4B key=UID 小端 / 4B value）；解析 `com.google.android.gms` / `com.android.vending` / `com.google.android.gsf` / `com.google.android.configupdater` 的 UID（`/data/user_de/0` → `/data/data`）；`cilium/ebpf` `LoadPinnedMap` + `Delete(uint32(uid))`，`ErrKeyNotExist` 忽略；Linux 实现 + 非 Linux stub（Windows 主机可跑单测）。
+- CLI：`mihomoctl oplus-gms status | clear`；`cmdStart` / `cmdRestart` 成功后 best-effort 执行一次 `clear`（非 Oplus 不附加字段）；`probe` 含 `oplus_gms`；`status` 仅在存在限制表时附带 `oplus_gms.pins_present`。
+- 开关：`config/oplus-gms.conf`（`off` 关闭，缺失默认 on）；`clear` 关闭时返回 `skipped`。仅真实删除/失败写 `mihomoctl.log`（`[oplus-gms] clear deleted=N failed=M`）。
+- `service.sh`：命中限制表时 `oplus-gms clear`；首次检测到表后 300 秒内巡检间隔 5s，之后恢复 15s；非 Oplus 仅 3 次 `[ -e ]` 判断、不 spawn CLI。
+- `go.mod` 升至 `go 1.26`，新增 `github.com/cilium/ebpf`（v0.22.1-0.20261119135504）、`golang.org/x/sys v0.49.0`、`golang.org/x/sync v0.25.0`（离线缓存可构建）。
+- 一加 PKG110（ColorOS 17 / Android 17 / 内核 6.1.157）`: /sys/fs/bpf` 实测：`wlan`/`qcom` 两表各 3 个 key（10094 vending / 10097 configupdater / 10113 gms），`mtk` 表空；未授权/无表设备 `applicable:false` 零操作（主机 stub + 单测覆盖）。
+
+### 21.3 一加刷入 v1.0.19 验证（2026-12-19 11:54）
+
+- `ksud module install /sdcard/Download/MioBPF-v1.0.19.zip` 成功；安装日志：内置控制器 v1.0.11（code 12）自动安装完成。重启后：模块 `v1.0.19` / `20261231`，App `1.0.11` / `12`，CLI SHA-256 `e12e428678c19dd8d432611ffbd395a7cd62467ecb8c2688750344d7a13e1598`，`service.sh` 含 oplus 逻辑，默认配置 + `unified-delay: true`。
+- 核心在 ColorOS 17 自动启动：`pid 8275`、`ebpf local / cgroup`、`reachable:true`；`https://www.baidu.com` 200（eBPF 旁路正常）；无订阅时 google 走默认 `PROXY -> DIRECT` 超时属预期（新装无节点）。
+- 自愈闭环：开机后系统重新写入 6 个 key，service 巡检自动清除（oplog `03:55:13Z clear deleted=6`）；手动 `bpftool map update` 写回 GMS key 后，9 秒内被巡检清除（oplog `03:55:28Z clear deleted=1`），两张表 `Found 0 elements`。
+
+### 21.4 产物
+
+- 模块 **v1.0.19**（versionCode `20261231`）：`dist/MioBPF-v1.0.19.zip`，29,109,136 B，SHA-256 `f3f16f8ba3f41d9a9ed84890d3783700e4cd8f39b627c9a344305ca4109daaaa`；内置 `build/mihomoctl-arm64` SHA-256 `e12e428678c19dd8d432611ffbd395a7cd62467ecb8c2688750344d7a13e1598`；控制器 `v1.0.11`（code 12）。
+- 控制器：`dist/MioBPF-Controller-v1.0.11.apk`，1,523,843 B，SHA-256 `a7c8becf8fbd5b07f407c12ab5a8c122c6c2d2e3241d54dfdeb7a2b91763af14`。
+- 校验：`go test -vet=off ./...` 全过、`gofmt` 干净、arm64 交叉编译通过；模块 zip 完整性通过（内含 controller v1.0.11、`service.sh` 含 oplus、`defaults/base.yaml` 含 `unified-delay`、无 `webroot`）。

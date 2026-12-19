@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.miobpf.manager.feature.dashboard.DashboardScreen
 import com.miobpf.manager.feature.nodes.NodesScreen
+import com.miobpf.manager.feature.root.RootPermissionDialog
 import com.miobpf.manager.feature.settings.AppsScreen
 import com.miobpf.manager.feature.settings.CoreScreen
 import com.miobpf.manager.feature.settings.LogsScreen
@@ -177,6 +178,17 @@ class MainActivity : ComponentActivity() {
                                     onBack = pop,
                                 )
                             }
+                        }
+                        // Root permission guide: shown once the first probe reports no root,
+                        // across every tab / secondary page, until granted or "暂不".
+                        // Must live inside this Box (OverlayDialog is Popup-based and needs
+                        // a layout parent to anchor to).
+                        if (state.rootChecked && !state.rootGranted && !state.rootPromptDismissed) {
+                            RootPermissionDialog(
+                                state = state,
+                                onRetry = { viewModel.requestRoot() },
+                                onLater = { viewModel.dismissRootPrompt() },
+                            )
                         }
                     }
                 }

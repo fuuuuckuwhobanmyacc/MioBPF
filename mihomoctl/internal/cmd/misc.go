@@ -16,6 +16,7 @@ import (
 	"mihomoctl/internal/iface"
 	"mihomoctl/internal/nest"
 	"mihomoctl/internal/nodesx"
+	"mihomoctl/internal/oplusgms"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/probex"
 	"mihomoctl/internal/proc"
@@ -29,7 +30,7 @@ func cmdProbe(args []string) (any, error) {
 		return fail(errs.Wrap(errs.CodeUsage, err, "probe"))
 	}
 	r := probex.Probe()
-	return obj(map[string]any{"result": r}), nil
+	return obj(map[string]any{"result": r, "oplus_gms": oplusgms.DefaultConfig().Status()}), nil
 }
 
 func cmdDiagnose(args []string) (any, error) {

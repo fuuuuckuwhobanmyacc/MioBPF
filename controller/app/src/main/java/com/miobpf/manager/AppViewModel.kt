@@ -54,6 +54,14 @@ data class UiState(
     val loading: Boolean = true,
     val rootGranted: Boolean = false,
     val moduleReady: Boolean = false,
+    /** True once the first layered probe has completed (drives the root dialog). */
+    val rootChecked: Boolean = false,
+    /** True while an explicit "re-check" probe is waiting for the su grant dialog. */
+    val rootChecking: Boolean = false,
+    /** False when no su binary could be launched at all (device has no root environment). */
+    val suAvailable: Boolean = true,
+    /** Session-scoped: user tapped "暂不" on the root prompt; do not auto-show again. */
+    val rootPromptDismissed: Boolean = false,
     val status: ServiceStatus = ServiceStatus(),
     val mode: String = "rule",
     val sharedMode: String = "local",
@@ -145,11 +153,90 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun consumeNotice() = update { it.copy(notice = null) }
 
+    /**
+     * Explicit "请求 / 重新检测" action. Uses a longer timeout so a Magisk grant
+     * dialog has time for the user to tap Allow. On success pulls status + subs
+     * + nodes; on failure the prompt stays up with a short hint.
+     */
+    fun requestRoot() {
+        if (_state.value.rootChecking) return
+        viewModelScope.launch {
+            update { it.copy(rootChecking = true, loading = false) }
+            val probe = repo.probeRoot(timeoutSec = 60)
+            if (probe.root) {
+                update {
+                    it.copy(
+                        rootChecking = false,
+                        rootChecked = true,
+                        rootGranted = true,
+                        moduleReady = probe.module,
+                        suAvailable = true,
+                        rootPromptDismissed = false,
+                    )
+                }
+                if (probe.module) {
+                    runCatching { doRefresh(true) }
+                    loadSubscriptions(true)
+                    loadNodes()
+                    notify("已获得 Root 权限")
+                } else {
+                    notify("已获得 Root 权限，但未检测到 MioBPF 模块：请刷入模块并重启")
+                }
+            } else {
+                update {
+                    it.copy(
+                        rootChecking = false,
+                        rootChecked = true,
+                        rootGranted = false,
+                        moduleReady = false,
+                        suAvailable = probe.suAvailable,
+                    )
+                }
+                notify(
+                    if (probe.suAvailable) {
+                        "仍未获得 Root 授权：请到 KernelSU / APatch 管理器中为 MioBPF 开启超级用户"
+                    } else {
+                        "未检测到 Root 环境（su 不存在）：请先获取 Root 并刷入 MioBPF 模块"
+                    }
+                )
+            }
+        }
+    }
+
+    /** Session-only dismiss for the root prompt ("暂不"). */
+    fun dismissRootPrompt() {
+        if (_state.value.rootChecking) return
+        update { it.copy(rootPromptDismissed = true) }
+    }
+
+    /** Fast-fail guard for root-dependent actions; avoids spawning su while unauthorized. */
+    private fun readyOrHint(): Boolean {
+        val s = _state.value
+        if (s.rootGranted && s.moduleReady) return true
+        if (!s.rootChecking) {
+            notify(
+                if (!s.rootGranted) "请先授予 MioBPF Root 权限"
+                else "未检测到 MioBPF 模块，请先刷入并重启"
+            )
+        }
+        return false
+    }
+
+    /** True when root-dependent reads should run without touching su. */
+    private fun ready(): Boolean = _state.value.rootGranted && _state.value.moduleReady
+
     fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = viewModelScope.launch {
             while (isActive) {
-                refresh(silent = true)
+                val s = _state.value
+                // Do not poke `su` every 2s while unauthorized / module missing:
+                // KernelSU fails silently per call and Magisk may re-show the grant
+                // dialog. Re-checks happen on ON_RESUME refresh, requestRoot() and
+                // tab-triggered loads instead.
+                if (s.rootGranted && s.moduleReady) {
+                    refresh(silent = true)
+                }
                 delay(2000)
             }
         }
@@ -174,13 +261,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun doRefresh(silent: Boolean) {
         if (!silent) update { it.copy(loading = it.status.pid == 0 && !it.moduleReady) }
-        val (root, module) = if (!silent || !_state.value.rootGranted || !_state.value.moduleReady) {
+        val wasChecked = _state.value.rootChecked
+        val wasRootGranted = _state.value.rootGranted
+        val probe = if (!silent || !_state.value.rootGranted || !_state.value.moduleReady) {
             repo.probeRoot()
         } else {
-            true to true
+            com.miobpf.manager.core.RootShell.RootProbe(root = true, module = true, suAvailable = true)
         }
-        if (!root || !module) {
-            update { it.copy(loading = false, rootGranted = root, moduleReady = module) }
+        if (!probe.root || !probe.module) {
+            update {
+                it.copy(
+                    loading = false,
+                    rootGranted = probe.root,
+                    moduleReady = probe.module,
+                    rootChecked = true,
+                    suAvailable = probe.suAvailable,
+                )
+            }
             return
         }
         try {
@@ -266,6 +363,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     loading = false,
                     rootGranted = true,
                     moduleReady = true,
+                    rootChecked = true,
+                    suAvailable = true,
                     status = status,
                     mode = mode,
                     sharedMode = status.sharedMode.ifBlank { "local" },
@@ -282,6 +381,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     moduleVersion = modVer,
                 )
             }
+            // Came back from "unauthorized" to "granted" (e.g. user enabled MioBPF
+            // in KernelSU / APatch and returned to the app). Pull the other screens
+            // in so subscriptions / nodes are not left empty.
+            if (wasChecked && !wasRootGranted) {
+                loadSubscriptions(true)
+                loadNodes()
+            }
         } catch (e: Exception) {
             update { it.copy(loading = false) }
             if (!silent) notify(e.message ?: "刷新失败")
@@ -292,6 +398,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleService() {
         if (_state.value.busy || _state.value.transition) return
+        if (!readyOrHint()) return
         val running = _state.value.status.running
         viewModelScope.launch {
             update { it.copy(busy = true, transition = true) }
@@ -315,6 +422,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setMode(mode: String) {
         if (_state.value.busy) return
+        if (!readyOrHint()) return
         viewModelScope.launch {
             update { it.copy(busy = true) }
             try {
@@ -332,6 +440,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setSharedMode(mode: String) {
         if (_state.value.busy) return
+        if (!readyOrHint()) return
         viewModelScope.launch {
             update { it.copy(busy = true) }
             try {
@@ -353,6 +462,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAutostart(enabled: Boolean) {
         if (_state.value.busy) return
+        if (!readyOrHint()) return
         viewModelScope.launch {
             update { it.copy(busy = true) }
             try {
@@ -370,6 +480,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- nodes ----
 
     fun loadNodes(onDone: (() -> Unit)? = null) {
+        if (!ready()) {
+            onDone?.invoke()
+            return
+        }
         viewModelScope.launch {
             try {
                 val nodes = repo.nodes()
@@ -439,6 +553,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Optimistically select a PROXY member (Smart · sub or effective node name). */
     fun selectProxy(target: String) {
         if (_state.value.busy) return
+        if (!readyOrHint()) return
         val wanted = target.trim()
         if (wanted.isBlank()) return
         val running = _state.value.status.running && _state.value.status.reachable
@@ -518,6 +633,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun testGroup(group: String) {
         if (_state.value.testingGroup != null) return
+        if (!readyOrHint()) return
         if (!_state.value.status.running || !_state.value.status.reachable) {
             notify("核心未运行，请先启动服务再测速")
             return
@@ -544,6 +660,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun testSingleNode(node: String) {
         val s = _state.value
         if (s.testingNode != null || s.testingGroup != null) return
+        if (!readyOrHint()) return
         if (!s.status.running || !s.status.reachable) {
             notify("核心未运行，请先启动服务再测速")
             return
@@ -584,6 +701,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- subscriptions ----
 
     fun loadSubscriptions(silent: Boolean = false) {
+        if (!ready()) return
         viewModelScope.launch {
             try {
                 val subs = repo.subList()
@@ -595,6 +713,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadSubscriptionForEdit(name: String, onLoaded: (SubInfo?) -> Unit) {
+        if (!ready()) {
+            onLoaded(null)
+            return
+        }
         viewModelScope.launch {
             try {
                 onLoaded(repo.subGet(name))
@@ -620,6 +742,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onResult: (savedName: String?, completed: Boolean) -> Unit,
     ) {
         if (_state.value.busy) return
+        if (!readyOrHint()) return
         viewModelScope.launch {
             update { it.copy(busy = true) }
             var savedName: String? = originalName
@@ -674,6 +797,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * flushed once at the entry point, never inside the child tasks.
      */
     fun updateSubscription(nameOrAll: String, modeOverride: String? = null) {
+        if (!readyOrHint()) return
         val s = _state.value
         if (nameOrAll == "all") {
             if (s.updatingAll) return
@@ -749,6 +873,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteSubscription(name: String) {
         if (_state.value.busy) return
+        if (!readyOrHint()) return
         viewModelScope.launch {
             update { it.copy(busy = true) }
             try {
@@ -772,6 +897,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * The clip is marked sensitive so Android 13+ hides it from clipboard preview.
      */
     fun copySubscriptionUrl(name: String) {
+        if (!readyOrHint()) return
         viewModelScope.launch {
             try {
                 val url = repo.subGet(name).url.trim()
@@ -798,6 +924,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- rules ----
 
     fun loadRules() {
+        if (!ready()) return
         viewModelScope.launch {
             try {
                 val (files, _) = repo.rulesList()
@@ -810,6 +937,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateRule(name: String) {
         if (_state.value.busy) return
+        if (!readyOrHint()) return
         viewModelScope.launch {
             update { it.copy(busy = true) }
             try {
@@ -827,6 +955,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- apps ----
 
     fun loadAppsPolicy() {
+        if (!ready()) return
         viewModelScope.launch {
             try {
                 val policy = repo.appsPolicy()
@@ -839,6 +968,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAppPolicy(spec: String, mode: String) {
         if (_state.value.busy) return
+        if (!readyOrHint()) return
         viewModelScope.launch {
             update { it.copy(busy = true) }
             try {
@@ -856,6 +986,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeAppPolicy(spec: String) {
         if (_state.value.busy) return
+        if (!readyOrHint()) return
         viewModelScope.launch {
             update { it.copy(busy = true) }
             try {
@@ -874,6 +1005,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- probe / core / logs / diagnose ----
 
     fun loadProbe() {
+        if (!ready()) return
         viewModelScope.launch {
             try {
                 val items = repo.probe()
@@ -885,6 +1017,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadCore() {
+        if (!ready()) return
         viewModelScope.launch {
             try {
                 val core = repo.coreStatus()
@@ -897,6 +1030,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun rollbackCore(onDone: () -> Unit = {}) {
         if (_state.value.busy) return
+        if (!readyOrHint()) return
         viewModelScope.launch {
             update { it.copy(busy = true) }
             try {
@@ -915,6 +1049,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateCore(url: String, sha256: String, onDone: () -> Unit = {}) {
         if (_state.value.busy) return
+        if (!readyOrHint()) return
         viewModelScope.launch {
             update { it.copy(busy = true) }
             try {
@@ -932,6 +1067,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadLogs(target: String) {
+        if (!ready()) return
         viewModelScope.launch {
             update { it.copy(logsTarget = target) }
             try {
@@ -944,6 +1080,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun generateDiagnoseFile(): File? {
+        if (!ready()) {
+            notify("请先授予 Root 权限并确认模块已就绪")
+            return null
+        }
         return try {
             val res = repo.diagnose()
             val text = repo.readFile(res.bundlePath, 40)

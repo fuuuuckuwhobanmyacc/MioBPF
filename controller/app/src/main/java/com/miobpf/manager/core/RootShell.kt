@@ -20,7 +20,25 @@ object RootShell {
 
     val binaryPath: String get() = "$MODULE_DIR/bin/mihomoctl"
 
-    data class RawResult(val exit: Int, val stdout: String, val stderr: String)
+    data class RawResult(
+        val exit: Int,
+        val stdout: String,
+        val stderr: String,
+        /** True when no su binary could be launched at all (device has no root environment). */
+        val noSu: Boolean = false,
+    )
+
+    /**
+     * Layered root probe:
+     *  - root: `su -c id -u` returned 0
+     *  - module: mihomoctl CLI is executable
+     *  - suAvailable: a su binary could be started (false = device has no su at all)
+     */
+    data class RootProbe(
+        val root: Boolean,
+        val module: Boolean,
+        val suAvailable: Boolean,
+    )
 
     data class CmdResult(
         val ok: Boolean,
@@ -69,8 +87,25 @@ object RootShell {
     }
 
     suspend fun raw(command: String, timeoutSec: Long = 30, stdin: String? = null): RawResult = withContext(Dispatchers.IO) {
+        val process = try {
+            startSu(command)
+        } catch (t: Throwable) {
+            Log.w(TAG, "su 不可用", t)
+            // KernelSU / APatch deny exec of an unauthorized app with EACCES
+            // (error=13 Permission denied) while the su binary does exist. Only
+            // treat "no such file / cannot find su" as a missing root environment.
+            val denied = generateSequence<Throwable>(t) { it.cause }.any {
+                val m = it.message.orEmpty()
+                m.contains("error=13") || m.contains("Permission denied", ignoreCase = true)
+            }
+            return@withContext RawResult(
+                -1,
+                "",
+                "未获得 Root 授权：请在 KernelSU / APatch / Magisk 中允许 MioBPF 使用 Root",
+                noSu = !denied,
+            )
+        }
         try {
-            val process = startSu(command)
             if (stdin != null) {
                 runCatching { process.outputStream.use { it.write(stdin.toByteArray(Charsets.UTF_8)) } }
             }
@@ -92,7 +127,7 @@ object RootShell {
             RawResult(process.exitValue(), stdout, errBuffer.toString())
         } catch (t: Throwable) {
             Log.w(TAG, "su 执行失败", t)
-            RawResult(-1, "", "未获得 Root 授权：请在 KernelSU / Magisk 中允许 MioBPF 使用 Root")
+            RawResult(-1, "", "未获得 Root 授权：请在 KernelSU / APatch / Magisk 中允许 MioBPF 使用 Root")
         }
     }
 
@@ -129,12 +164,15 @@ object RootShell {
         return CmdResult(true, obj, "", "")
     }
 
-    /** Returns (rootGranted, moduleInstalled). */
-    suspend fun probe(): Pair<Boolean, Boolean> {
-        val id = raw("id -u", 20)
+    /**
+     * Layered probe with configurable timeout. Manual retry passes a larger timeout
+     * (e.g. 60s) so a Magisk grant dialog has time for the user to tap Allow.
+     */
+    suspend fun probe(timeoutSec: Long = 20): RootProbe {
+        val id = raw("id -u", timeoutSec)
         val root = id.exit == 0 && id.stdout.trim() == "0"
-        if (!root) return false to false
+        if (!root) return RootProbe(root = false, module = false, suAvailable = !id.noSu)
         val bin = raw("test -x ${quote(binaryPath)} && echo yes", 15)
-        return true to (bin.stdout.trim() == "yes")
+        return RootProbe(root = true, module = bin.stdout.trim() == "yes", suAvailable = true)
     }
 }

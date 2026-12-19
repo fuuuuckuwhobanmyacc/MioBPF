@@ -207,6 +207,19 @@ block_dns53=false   # 可选：阻断上游接口 53（可能影响 bypass 应�
 - `withFakeIP` 在启用 bypass 时会先解析真实 IP；必要时可临时清空 `bypass-rule-set` 对照，**不要留作默认**。
 - 更新 `cn_ip.mrs` 会重启核心（刷新 BPF map）；`cn_domain.mrs` 热重载。
 
+### 4.6 ColorOS / Oplus GMS 联网限制自愈（`oplus-gms`）
+
+Oplus netd 在 ColorOS / OxygenOS / realmeUI 内核里通过 pinned map 按 UID 限制 Google 应用联网：
+
+- `map_oplus-netd_app_wlan_socket_uid_limit_map`、`map_oplus-netd_app_qcom_socket_uid_limit_map`、`map_oplus-netd_app_mtk_socket_uid_limit_map`（`/sys/fs/bpf/`，hash 4B key = UID 小端 / 4B value）。
+- 门控只看表是否存在（`os.Stat`），不看品牌/机型；三张表都不存在时 `status` 返回 `applicable:false`、`clear` 零操作（不起协程、不解析包名、不写日志）。
+- 清理：运行时按包名解析 UID（`/data/user_de/0/<pkg>` → `/data/data/<pkg>`），对存在的表逐个 `cilium/ebpf` `LoadPinnedMap` + `Delete(uint32(uid))`，`ErrKeyNotExist` 静默忽略；只有真实删除/失败才写 `mihomoctl.log`。四个包：`com.google.android.gms`、`com.android.vending`、`com.google.android.gsf`、`com.google.android.configupdater`。
+- 触发：`mihomoctl start`/`restart` 成功后 best-effort 调一次；`service.sh` 巡检循环在命中限制表时调用 `oplus-gms clear`，首次检测到表后的 5 分钟内每 5 秒一次，之后恢复 15 秒。非 Oplus 机型仅 3 次 `[ -e ]` shell 判断，不 spawn CLI。
+- 开关：`config/oplus-gms.conf`（`off` 关闭，缺失默认 on，风格同 `autostart.conf`）；`status` 仍照常汇报检测结果，`clear` 在关闭时返回 `skipped`。
+- 排查：`mihomoctl oplus-gms status`（`pins` / 各表 `count` 与 `keys` / 包 UID）；`probe` 输出含 `oplus_gms`；`status` 仅在存在限制表的设备上附带 `oplus_gms.pins_present`。
+- 代码：`internal/oplusgms/{oplusgms.go,linux.go,stub.go,oplusgms_test.go}`（Linux 真实实现 + 其它平台 stub，Windows 主机可跑逻辑单测）、`internal/cmd/oplusc.go`；`go.mod` 依赖 `github.com/cilium/ebpf`（go 1.26+、`x/sys`、`x/sync`）。
+- 一加 PKG110（ColorOS 17 / Android 17 / 内核 6.1.157）实测：两张表各 3 个 key（10094 vending / 10097 configupdater / 10113 gms）；`clear` 删除 6 个 key 后 `bpftool map dump` 为空；手动写回 key 后再次 `clear` 删除 1 个；`off` 时跳过；删除 12s 后系统未立即重写（空闲期）。
+
 ---
 
 ## 5. CLI 全量命令
@@ -256,6 +269,10 @@ $CTL apps sync
 $CTL shared mode [local|shared|both]
 $CTL shared status
 $CTL shared sync
+
+# ColorOS / Oplus GMS 联网限制
+$CTL oplus-gms status
+$CTL oplus-gms clear
 ```
 
 所有命令向 stdout 输出 JSON（`{"ok":true,...}` / `{"ok":false,"error":{...}}`），日志与诊断走 stderr。  

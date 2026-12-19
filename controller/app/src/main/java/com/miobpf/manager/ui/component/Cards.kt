@@ -80,11 +80,19 @@ fun HintCard(
     text: String,
     modifier: Modifier = Modifier,
     error: Boolean = false,
+    onClick: (() -> Unit)? = null,
 ) {
     Card(modifier = modifier.fillMaxWidth(), insideMargin = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
         Text(
             text = text,
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .then(
+                    if (onClick != null) Modifier
+                        .fillMaxWidth()
+                        .clickableRow(onClick)
+                    else Modifier
+                )
+                .padding(16.dp),
             style = MiuixTheme.textStyles.body2,
             color = if (error) colorScheme.error else colorScheme.onSurfaceVariantSummary,
         )
