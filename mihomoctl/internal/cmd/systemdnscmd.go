@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"os"
 	"time"
 
 	"mihomoctl/internal/androidnet"
@@ -49,22 +50,38 @@ func syncSystemDNS(p paths.Paths) (any, error) {
 		return obj(map[string]any{"changed": false, "skipped": "dumpsys_failed", "error": redact.String(err.Error())}), nil
 	}
 	next, ok := androidnet.SelectPolicy(snap)
-	if !ok {
-		return obj(map[string]any{"changed": false, "skipped": "no_mobile_dns"}), nil
-	}
 	statePath := p.SystemDNSPolicyState()
 	old, exists, loadErr := androidnet.LoadPolicyState(statePath)
 	if loadErr != nil {
 		exists = false
 	}
+	if !ok {
+		if !exists {
+			return obj(map[string]any{"changed": false, "skipped": "no_mobile_dns"}), nil
+		}
+		// The only remaining mobile PDN is extra: ims, whose DNS was proven
+		// unreachable on iQOO. Remove the injected policy so queries fall back
+		// to the normal nameserver instead of stalling on a dead DNS server.
+		return applySystemDNSState(p, androidnet.PolicyState{}, true)
+	}
 	if exists && old.SameSelection(next) {
 		running, _ := proc.IsRunning(p)
 		return systemDNSResult(next, false, running, false), nil
 	}
+	return applySystemDNSState(p, next, false)
+}
 
+func applySystemDNSState(p paths.Paths, next androidnet.PolicyState, clear bool) (any, error) {
+	statePath := p.SystemDNSPolicyState()
 	snapTx := txn.Capture(statePath, p.RuntimeConfig(), p.RuntimeConfigBak(), p.NodesIndex(), p.RevisionsFile())
-	if err := androidnet.SavePolicyState(statePath, next); err != nil {
-		return nil, errs.Wrap(errs.CodeInternal, err, "write system DNS policy state")
+	if clear {
+		if err := os.Remove(statePath); err != nil && !os.IsNotExist(err) {
+			return nil, errs.Wrap(errs.CodeInternal, err, "clear system DNS policy state")
+		}
+	} else {
+		if err := androidnet.SavePolicyState(statePath, next); err != nil {
+			return nil, errs.Wrap(errs.CodeInternal, err, "write system DNS policy state")
+		}
 	}
 	b, err := configx.Build(p)
 	if err != nil {
@@ -90,6 +107,17 @@ func syncSystemDNS(p paths.Paths) (any, error) {
 			return nil, errs.New("reload_failed", "system DNS hot reload failed (rolled back): %s", redact.String(reloadErr.Error()))
 		}
 		hotReloaded = true
+	}
+	if clear {
+		return obj(map[string]any{
+			"changed":        true,
+			"cleared":        true,
+			"skipped":        "no_mobile_dns",
+			"policy":         androidnet.ThreeGPPDomainPolicy,
+			"running":        running,
+			"hot_reloaded":   hotReloaded,
+			"runtime_sha256": b.SHA256,
+		}), nil
 	}
 	out := systemDNSResult(next, true, running, hotReloaded)
 	out["runtime_sha256"] = b.SHA256

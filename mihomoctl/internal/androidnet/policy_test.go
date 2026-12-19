@@ -41,36 +41,24 @@ func TestSelectPolicyMobileDataDefaultIsNotBound(t *testing.T) {
 	}
 }
 
-func TestSelectPolicyUsesIMSOnlyWithInterfaceBindingWhenNoMobileData(t *testing.T) {
+func TestSelectPolicyNeverFallsBackToIMSDNSWithoutMobileData(t *testing.T) {
 	snap := ParseConnectivity([]byte(connectivityFixture))
 	snap.Networks = []Network{snap.Networks[0], snap.Networks[2]}
-	state, ok := SelectPolicy(snap)
-	if !ok || state.Source != "ims" || state.NetworkID != 102 || state.Interface != "rmnet_data2" {
-		t.Fatalf("state=%+v ok=%v", state, ok)
-	}
-	if len(state.Nameservers) != 2 {
-		t.Fatalf("nameservers=%v", state.Nameservers)
-	}
-	for _, ns := range state.Nameservers {
-		if !strings.HasPrefix(ns, "udp://[") || !strings.HasSuffix(ns, "]:53#rmnet_data2") {
-			t.Fatalf("IMS DNS must be udp://<v6>:53#<ims-iface>: %v", state.Nameservers)
-		}
-		if strings.Contains(ns, "192.168") {
-			t.Fatalf("Wi-Fi DNS leaked into IMS policy: %v", state.Nameservers)
-		}
+	if state, ok := SelectPolicy(snap); ok {
+		t.Fatalf("extra: ims DNS must not be selected after iQOO showed it is unreachable: %+v", state)
 	}
 }
 
-func TestSelectPolicyRejectsWifiOnlyAndEmptyIMSInterface(t *testing.T) {
+func TestSelectPolicyRejectsWifiOnlyAndIDSOnly(t *testing.T) {
 	wifiOnly := ParseConnectivity([]byte(connectivityFixture))
 	wifiOnly.Networks = []Network{wifiOnly.Networks[2]}
 	if _, ok := SelectPolicy(wifiOnly); ok {
 		t.Fatal("Wi-Fi DNS must never become the 3gpp policy")
 	}
-	ims := ParseConnectivity([]byte(connectivityFixture)).Networks[0]
-	ims.Interface = ""
-	if _, ok := SelectPolicy(Snapshot{Networks: []Network{ims}}); ok {
-		t.Fatal("IMS DNS without an interface must not be emitted unbound")
+	imsOnly := ParseConnectivity([]byte(connectivityFixture))
+	imsOnly.Networks = []Network{imsOnly.Networks[0]}
+	if _, ok := SelectPolicy(imsOnly); ok {
+		t.Fatal("IMS-only DNS must not be emitted")
 	}
 }
 

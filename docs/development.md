@@ -186,7 +186,7 @@ listeners:
   - `proxy` 与 `bypass` 是两套独立名单，同一 key 可以各出现一次，切换模式不清空另一套。
 - 无显式 mode 头的旧文件保留旧推断（任意 proxy 行 → whitelist，非空 → blacklist，空 → off）和旧 whitelist bypass 例外语义。
 - 强制安全边界（独立于模式、不可被条目覆盖）：每个已发现 Android 用户的 `appId < 10000`（`uid % 100000`）加入 `exclude-uid-range`；`cmd role get-role-holders --user N android.app.role.DIALER|SMS` 与 `cmd package query-services --user N -a android.telephony.ims.ImsService|android.service.carrier.CarrierService --brief` 解析出的 UID 强制排除。命令非零退出、超时、输出无法解析或包名解析不到 UID 时 `Resolve` 返回错误（fail-closed）。
-- DNS 使用 `hijack` + `redir-host`：所有 App 的 DNS 先经 mihomo（含 `nameserver-policy`）返回真实 IP；随后 TCP/UDP 按 include/exclude UID 接管或直连。`apppolicy.Apply` 与 `migrateAppPolicyNetworking` 统一固定该组合并补齐 sniffer。动态 `+.3gppnetwork.org` 的移动/IMS DNS 由 `mihomoctl system-dns sync` 存入独立 state；本机实测 iQOO extra: ims 的 DNS 即使绑定 `rmnet_data2` 也超时，`3gnet` 移动数据 DNS 绑定 `rmnet_data1` 可用。
+- DNS 使用 `hijack` + `redir-host`：所有 App 的 DNS 先经 mihomo（含 `nameserver-policy`）返回真实 IP；随后 TCP/UDP 按 include/exclude UID 接管或直连。`apppolicy.Apply` 与 `migrateAppPolicyNetworking` 统一固定该组合并补齐 sniffer。动态 `+.3gppnetwork.org` 仅取 `3gnet` 等移动数据 PDN 的 DNS（由 `mihomoctl system-dns sync` 存入独立 state；非默认网络绑定接口）。本机实测 iQOO `extra: ims` 的 DNS 绑定/不绑定 `rmnet_data2` 都超时，因此没有移动数据 DNS 时清空 state 与注入，退回默认 nameserver；不把不可达的 IMS DNS 写入策略。
 - UID = `user-id * 100000 + appId`；解析来源优先 `pm list packages -U --user <id>`。
 - 变更通过 `apps apply` 的一次完整快照原子写入并 `merge` 校验；运行中 `PUT /configs` 热重载。
 

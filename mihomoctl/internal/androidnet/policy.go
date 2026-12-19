@@ -57,11 +57,12 @@ func (s PolicyState) Usable() bool {
 
 var ifaceNameOK = regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`)
 
-// SelectPolicy selects DNS from mobile networks only. It first prefers the
-// mobile-data PDN (for example extra: 3gnet), then falls back to the IMS PDN
-// with an interface-bound nameserver. Wi-Fi DNS is intentionally never mixed
-// in: mihomo races nameservers and an immediate Wi-Fi NXDOMAIN could beat the
-// carrier's answer for an operator-private 3gppnetwork.org name.
+// SelectPolicy selects DNS from a mobile-data PDN only (for example extra:
+// 3gnet). The extra: ims PDN is deliberately not used: on the tested iQOO its
+// DNS timed out both bound to the IMS interface and unbound, and a dead
+// nameserver-policy would block the query instead of using the default DNS.
+// Wi-Fi DNS is also never mixed in: mihomo races nameservers and an immediate
+// Wi-Fi NXDOMAIN could beat the carrier's answer for a private 3gpp name.
 func SelectPolicy(snap Snapshot) (PolicyState, bool) {
 	mobile := make([]Network, 0, len(snap.Networks))
 	for _, n := range snap.Networks {
@@ -91,12 +92,6 @@ func SelectPolicy(snap Snapshot) (PolicyState, bool) {
 			continue
 		}
 		return makeState(n, "mobile-data", n.ID != snap.DefaultNetworkID)
-	}
-	for _, n := range ordered {
-		if !n.HasExtra("ims") || n.Interface == "" || !ifaceNameOK.MatchString(n.Interface) {
-			continue
-		}
-		return makeState(n, "ims", true)
 	}
 	return PolicyState{}, false
 }
