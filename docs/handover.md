@@ -7,7 +7,7 @@
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-19 11:58）：模块 v1.0.19、控制器 v1.0.11。第 21 节为本轮成果：控制器新增 Root 权限引导（分层探测、OverlayDialog 引导、请求/重新检测、暂不、ON_RESUME 自动恢复、未授权不轮询 su、操作快速返回）；模块新增 ColorOS/Oplus GMS 联网限制自愈（`mihomoctl oplus-gms status|clear`，`os.Stat` 探三张 pinned map 门控，`cilium/ebpf` 删除 Google 包 UID key，`start`/`restart` 后执行一次 + `service.sh` 命中表前 5 分钟 5 秒/之后 15 秒巡检，`config/oplus-gms.conf` 默认 on）。已重建 `dist/MioBPF-v1.0.19.zip` 与 `dist/MioBPF-Controller-v1.0.11.apk`；**已在一加 PKG110（ColorOS 17 / Android 17 / 内核 6.1.157）刷入验证**：模块/控制器自动升级成功、核心启动 `reachable:true`、baidu 200，开机后 service 循环自动清除系统重写的 6 个 GMS/Play key（`deleted=6`），手动写回 key 9 秒内被巡检自动清掉（`deleted=1`）。**
+**最新状态（2026-12-19 11:58）：模块 v1.0.19、控制器 v1.0.11。第 21 节为本轮成果：控制器新增 Root 权限引导（分层探测、OverlayDialog 引导、请求/重新检测、暂不、ON_RESUME 自动恢复、未授权不轮询 su、操作快速返回）；模块新增 ColorOS/Oplus GMS 联网限制自愈（`mihomoctl oplus-gms status|clear`，`os.Stat` 探三张 pinned map 门控，`cilium/ebpf` 删除 Google 包 UID key，`start`/`restart` 后执行一次 + `service.sh` 命中表前 5 分钟 5 秒/之后 15 秒巡检，`config/oplus-gms.conf` 默认 on）。已重建 `dist/MioBPF-v1.0.19.zip` 与 `dist/MioBPF-Controller-v1.0.11.apk`，提交 `44922cf` 已推送 `origin/main`（未创建 GitHub Release）；**已在一加 PKG110（ColorOS 17 / Android 17 / 内核 6.1.157）刷入验证**：模块/控制器自动升级成功、核心启动 `reachable:true`、baidu 200，开机后 service 循环自动清除系统重写的 6 个 GMS/Play key（`deleted=6`），手动写回 key 9 秒内被巡检自动清掉（`deleted=1`）。**
 
 **v1.0.18 状态（2026-12-19）：模块 v1.0.18、控制器 v1.0.10。统一延迟 `unified-delay: true` 默认开启（新装默认 + `mihomoctl init` 幂等补写）；控制器四主 Tab 单行顶层大标题（`SingleRowTopAppBar`）、节点页测速图标/自定义订阅切换栏/Smart 活跃节点副文案/延迟阈值、设置页去磁贴入口并重做关于页、订阅卡片图标操作方案 A（`↻` + `⋯` 面板/复制链接/整卡进编辑）、订阅编辑页改版。提交 `c0ae642` 推送 `origin/main`，GitHub Release `v1.0.18`（id `488731230`）已发布；vivo 真机刷入并启动核心 `ebpf hybrid`、`g204=204`。**
 
@@ -818,3 +818,4 @@ mihomoctl start
 - 模块 **v1.0.19**（versionCode `20261231`）：`dist/MioBPF-v1.0.19.zip`，29,109,136 B，SHA-256 `f3f16f8ba3f41d9a9ed84890d3783700e4cd8f39b627c9a344305ca4109daaaa`；内置 `build/mihomoctl-arm64` SHA-256 `e12e428678c19dd8d432611ffbd395a7cd62467ecb8c2688750344d7a13e1598`；控制器 `v1.0.11`（code 12）。
 - 控制器：`dist/MioBPF-Controller-v1.0.11.apk`，1,523,843 B，SHA-256 `a7c8becf8fbd5b07f407c12ab5a8c122c6c2d2e3241d54dfdeb7a2b91763af14`。
 - 校验：`go test -vet=off ./...` 全过、`gofmt` 干净、arm64 交叉编译通过；模块 zip 完整性通过（内含 controller v1.0.11、`service.sh` 含 oplus、`defaults/base.yaml` 含 `unified-delay`、无 `webroot`）。
+- 发布：提交 `44922cf665b617481d00eaf3520a0b7f51f53d1c` 已推送 `origin/main`；GitHub Release 尚未创建（按本轮要求仅提交/打包/刷机验证）。一加模块已刷入 v1.0.19，核心运行中（`pid 8275`、`reachable:true`），GMS 限制表保持清空。
