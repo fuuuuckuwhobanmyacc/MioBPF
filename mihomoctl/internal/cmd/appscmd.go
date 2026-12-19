@@ -1,7 +1,11 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -47,15 +51,25 @@ func policyFileText(p paths.Paths) (string, error) {
 }
 
 func applyPolicyText(p paths.Paths, newText string, force bool) (map[string]any, error) {
+	return applyPolicyTextChecked(p, newText, force, "")
+}
+
+// applyPolicyTextChecked is the single write path for app-policy.conf. When
+// expected is non-empty it must equal the SHA-256 of the file at lock time, so
+// an App draft cannot silently overwrite an external edit.
+func applyPolicyTextChecked(p paths.Paths, newText string, force bool, expected string) (map[string]any, error) {
 	path := p.ConfigFragment("app-policy.conf")
-	oldData, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return nil, errs.Wrap(errs.CodeInternal, err, "read app-policy.conf")
-	}
 	if _, perr := apppolicy.Parse(newText); perr != nil {
 		return nil, errs.Wrap(errs.CodeValidate, perr, "invalid app-policy.conf")
 	}
 	res, err := withLock(p, func() (any, error) {
+		oldData, err := os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			return nil, errs.Wrap(errs.CodeInternal, err, "read app-policy.conf")
+		}
+		if expected != "" && fsx.SHA256Bytes(oldData) != expected {
+			return nil, errs.New(errs.CodeConflict, "app-policy.conf changed since the draft was loaded; reload before saving")
+		}
 		if !force {
 			revs, rerr := store.LoadRevisions(p.RevisionsFile())
 			if rerr != nil {
@@ -83,6 +97,7 @@ func applyPolicyText(p paths.Paths, newText string, force bool) (map[string]any,
 		out := obj(map[string]any{
 			"app_policy":     b.AppPolicy,
 			"runtime_sha256": b.SHA256,
+			"revision":       fsx.SHA256Bytes([]byte(newText)),
 			"warnings":       b.Warnings,
 			"hot_reloaded":   false,
 		})
@@ -105,12 +120,13 @@ func applyPolicyText(p paths.Paths, newText string, force bool) (map[string]any,
 	return m, nil
 }
 
-func cmdApps(args []string) (any, error) {
+func cmdApps(args []string, stdin io.Reader) (any, error) {
 	if len(args) == 0 {
-		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl apps list | apps set <user-id>:<package> <proxy|bypass> | apps remove <user-id>:<package> | apps sync"))
+		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl apps list | apps set <user-id>:<package> <proxy|bypass> | apps remove <user-id>:<package> | apps apply --format json|text --stdin | apps sync"))
 	}
 	p := paths.Load()
 	path := p.ConfigFragment("app-policy.conf")
+	apppolicy.InvalidateResolver()
 	switch args[0] {
 	case "list":
 		a, err := nest.Parse(args[1:], "quiet")
@@ -128,12 +144,13 @@ func cmdApps(args []string) (any, error) {
 		return obj(map[string]any{
 			"policy_file": path,
 			"mode":        res.Mode,
+			"revision":    policyRevision(path),
 			"entries":     res.Entries,
 			"include_uid": res.IncludeUID,
 			"exclude_uid": res.ExcludeUID,
 			"unresolved":  res.Unresolved,
 			"warnings":    res.Warnings,
-			"note":        "Any `proxy` entry switches local interception to whitelist mode; `bypass` entries are always excluded. UIDs are resolved per Android user (userId*100000 + appId).",
+			"note":        "Explicit mode (off/blacklist/whitelist) is stored in a `# app-policy-mode:` comment; legacy files without it keep the old inference. Protected packages are always excluded.",
 		}), nil
 	case "set":
 		a, err := nest.Parse(args[1:], "force")
@@ -247,7 +264,125 @@ func cmdApps(args []string) (any, error) {
 		}
 		res["synced"] = true
 		return res, nil
+	case "apply":
+		a, err := nest.Parse(args[1:], "force", "quiet", "stdin")
+		if err != nil {
+			return fail(errs.Wrap(errs.CodeUsage, err, "apps apply"))
+		}
+		if len(a.Pos) != 0 {
+			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl apps apply --format json|text --stdin [--expected-revision SHA256] [--force]"))
+		}
+		if stdin == nil {
+			return fail(errs.New(errs.CodeUsage, "apps apply requires stdin input (use --stdin)"))
+		}
+		format := a.Get("format", "json")
+		data, rerr := io.ReadAll(io.LimitReader(stdin, 512<<10))
+		if rerr != nil {
+			return fail(errs.Wrap(errs.CodeUsage, rerr, "read apps apply stdin"))
+		}
+		var newText, expected string
+		switch format {
+		case "json":
+			dec := json.NewDecoder(bytes.NewReader(data))
+			dec.DisallowUnknownFields()
+			var spec appsApplySpec
+			if derr := dec.Decode(&spec); derr != nil {
+				return fail(errs.New(errs.CodeUsage, "invalid apps apply JSON: %v", derr))
+			}
+			var trailing any
+			if derr := dec.Decode(&trailing); derr != io.EOF {
+				return fail(errs.New(errs.CodeUsage, "apps apply JSON has trailing data"))
+			}
+			text, terr := renderAppsSpec(spec)
+			if terr != nil {
+				return fail(terr)
+			}
+			newText = text
+			expected = strings.TrimSpace(spec.ExpectedRevision)
+		case "text":
+			newText = string(data)
+			expected = strings.TrimSpace(a.Get("expected-revision", ""))
+		default:
+			return fail(errs.New(errs.CodeUsage, "apps apply --format must be json or text"))
+		}
+		if flagRev := strings.TrimSpace(a.Get("expected-revision", "")); flagRev != "" {
+			if expected != "" && expected != flagRev {
+				return fail(errs.New(errs.CodeUsage, "conflicting expected_revision values"))
+			}
+			expected = flagRev
+		}
+		out, aerr := applyPolicyTextChecked(p, newText, a.Has("force"), expected)
+		if aerr != nil {
+			return nil, aerr
+		}
+		out["applied"] = true
+		return out, nil
 	default:
 		return fail(errs.New(errs.CodeUsage, "unknown apps subcommand %q", args[0]))
 	}
+}
+
+type appsApplyEntry struct {
+	UserID  int    `json:"user_id"`
+	Package string `json:"package"`
+	Mode    string `json:"mode"`
+}
+
+type appsApplySpec struct {
+	Mode             string           `json:"mode"`
+	Entries          []appsApplyEntry `json:"entries"`
+	ExpectedRevision string           `json:"expected_revision,omitempty"`
+}
+
+func policyRevision(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fsx.SHA256Bytes(nil)
+		}
+		return ""
+	}
+	return fsx.SHA256Bytes(data)
+}
+
+// renderAppsSpec creates the canonical app-policy.conf text for a JSON draft.
+// The mode is a comment directive so older parsers ignore it; the entry lines
+// keep the original "<user-id>:<package> <proxy|bypass>" format.
+func renderAppsSpec(spec appsApplySpec) (string, error) {
+	mode, err := apppolicy.NormalizePolicyMode(spec.Mode)
+	if err != nil {
+		return "", errs.New(errs.CodeValidate, "%v", err)
+	}
+	var b strings.Builder
+	b.WriteString("# app-policy.conf — generated by `mihomoctl apps apply`\n")
+	b.WriteString("# app-policy-mode: ")
+	b.WriteString(mode)
+	b.WriteByte('\n')
+	seen := map[string]bool{}
+	for _, e := range spec.Entries {
+		if apppolicy.IsProtectedPackage(e.Package) {
+			return "", errs.New(errs.CodeValidate, "protected package %s is managed automatically and cannot be edited", e.Package)
+		}
+		if verr := apppolicy.ValidateKey(e.UserID, e.Package); verr != nil {
+			return "", errs.New(errs.CodeValidate, "%v", verr)
+		}
+		emode, merr := apppolicy.NormalizeMode(e.Mode)
+		if merr != nil {
+			return "", errs.New(errs.CodeValidate, "%v", merr)
+		}
+		if mode == apppolicy.ModeBlacklist && emode == apppolicy.ModeProxy {
+			return "", errs.New(errs.CodeValidate, "blacklist mode only accepts bypass entries (got %d:%s proxy)", e.UserID, e.Package)
+		}
+		key := fmt.Sprintf("%d:%s", e.UserID, e.Package)
+		if seen[key] {
+			return "", errs.New(errs.CodeValidate, "duplicate app policy key %s", key)
+		}
+		seen[key] = true
+		fmt.Fprintf(&b, "%s %s\n", key, emode)
+	}
+	text := b.String()
+	if _, perr := apppolicy.Parse(text); perr != nil {
+		return "", errs.Wrap(errs.CodeValidate, perr, "invalid app policy draft")
+	}
+	return text, nil
 }

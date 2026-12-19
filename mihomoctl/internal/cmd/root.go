@@ -119,6 +119,7 @@ App policy:
   apps list
   apps set <user-id>:<package> <proxy|bypass>
   apps remove <user-id>:<package>
+  apps apply --format json|text [--stdin] [--expected-revision SHA256]
   apps sync                     re-resolve app-policy.conf and hot reload
 
 Hotspot / USB tethering (shared mode):
@@ -195,7 +196,7 @@ func Dispatch(args []string, stdin io.Reader) (any, error) {
 	case "smart":
 		return cmdSmart(rest)
 	case "apps":
-		return cmdApps(rest)
+		return cmdApps(rest, stdin)
 	case "shared":
 		return cmdShared(rest)
 	case "oplus-gms":

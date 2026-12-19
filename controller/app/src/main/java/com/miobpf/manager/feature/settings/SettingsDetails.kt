@@ -2,6 +2,13 @@ package com.miobpf.manager.feature.settings
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ApplicationInfo
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,7 +91,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
-private data class InstalledApp(val pkg: String, val label: String)
+private data class InstalledApp(
+    val pkg: String,
+    val label: String,
+    val icon: ImageBitmap?,
+    val system: Boolean,
+    val installedAt: Long,
+)
 
 @Composable
 private fun DetailScaffold(
@@ -113,20 +126,148 @@ private fun DetailScaffold(
 fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     var allApps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
-    var showPicker by remember { mutableStateOf(false) }
-    var picked by remember { mutableStateOf<InstalledApp?>(null) }
     var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("all") }
+    var sort by remember { mutableStateOf("name") }
+    var draftEntries by remember { mutableStateOf<List<AppPolicyEntry>?>(null) }
+    var draftMode by remember { mutableStateOf("off") }
+    var draftRevision by remember { mutableStateOf("") }
+    var dirty by remember { mutableStateOf(false) }
+    var pendingMode by remember { mutableStateOf<String?>(null) }
+    var showDiscard by remember { mutableStateOf(false) }
+    var validationMsg by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.loadAppsPolicy()
-        if (allApps.isEmpty()) {
-            allApps = loadInstalledApps(context)
+        if (allApps.isEmpty()) allApps = loadInstalledApps(context)
+    }
+    LaunchedEffect(state.appsPolicy.revision, state.appsPolicy.mode) {
+        if (!dirty) {
+            draftEntries = state.appsPolicy.entries.filter { !it.protected }
+            draftMode = state.appsPolicy.mode
+            draftRevision = state.appsPolicy.revision
+        }
+    }
+
+    val entries = draftEntries
+    val protectedNames = state.appsPolicy.entries.filter { it.protected }.map { it.packageName }.toSet()
+    val unresolvedKeys = state.appsPolicy.unresolved.toSet()
+
+    val savePolicy: () -> Unit = {
+        val list = entries
+        when {
+            list == null || state.busy -> Unit
+            draftMode == "whitelist" && list.none { it.mode == "proxy" } -> {
+                validationMsg = "白名单至少选择一个“走规则”的应用"
+            }
+            else -> viewModel.saveAppsPolicy(draftMode, list, draftRevision) { saved ->
+                if (saved != null) {
+                    dirty = false
+                    draftEntries = saved.entries.filter { !it.protected }
+                    draftMode = saved.mode
+                    draftRevision = saved.revision
+                    validationMsg = null
+                }
+            }
+        }
+    }
+
+    val applyModeSwitch: (String) -> Unit = { nextMode ->
+        val oldMode = draftMode
+        val current = draftEntries ?: emptyList()
+        if (nextMode != oldMode) {
+            draftEntries = when {
+                nextMode == "off" -> current
+                oldMode == "off" -> {
+                    val action = if (nextMode == "blacklist") "bypass" else "proxy"
+                    current.filter { it.mode == action }
+                }
+                else -> emptyList()
+            }
+            draftMode = nextMode
+            dirty = true
+            validationMsg = null
+        }
+        pendingMode = null
+    }
+
+    val toggleApp: (InstalledApp) -> Unit = { app ->
+        when (draftMode) {
+            "blacklist", "whitelist" -> {
+                val list = draftEntries ?: emptyList()
+                val targetMode = if (draftMode == "blacklist") "bypass" else "proxy"
+                val existing = list.filter { it.userId == 0 && it.packageName == app.pkg }
+                val removing = existing.any { it.mode == targetMode }
+                val rest = list.filterNot { it.userId == 0 && it.packageName == app.pkg }
+                draftEntries = if (removing) rest else rest + AppPolicyEntry(userId = 0, packageName = app.pkg, mode = targetMode)
+                dirty = true
+                validationMsg = null
+            }
+            else -> validationMsg = "已关闭分应用，请先切换到黑名单或白名单"
+        }
+    }
+
+    val removeEntry: (AppPolicyEntry) -> Unit = { e ->
+        draftEntries = draftEntries?.filterNot {
+            it.userId == e.userId && it.packageName == e.packageName && it.mode == e.mode
+        }
+        dirty = true
+        validationMsg = null
+    }
+
+    val removeUnresolved: () -> Unit = {
+        draftEntries = draftEntries?.filterNot { "${it.userId}:${it.packageName}" in unresolvedKeys }
+        dirty = true
+        validationMsg = null
+    }
+
+    val modeHint = when (draftMode) {
+        "whitelist" -> stringResource(R.string.apps_mode_whitelist)
+        "blacklist" -> stringResource(R.string.apps_mode_blacklist)
+        "off" -> stringResource(R.string.apps_mode_off)
+        else -> stringResource(R.string.apps_mode_unknown)
+    }
+
+    val filteredApps = allApps.filter { app ->
+        !protectedNames.contains(app.pkg) &&
+            (query.isBlank() || app.label.contains(query, true) || app.pkg.contains(query, true)) &&
+            when (filter) {
+                "selected" -> entries?.any {
+                    it.userId == 0 && it.packageName == app.pkg &&
+                        ((draftMode == "blacklist" && it.mode == "bypass") || (draftMode == "whitelist" && it.mode == "proxy"))
+                } == true
+                "user" -> !app.system
+                "system" -> app.system
+                else -> true
+            }
+    }.let { list ->
+        when (sort) {
+            "package" -> list.sortedBy { it.pkg.lowercase() }
+            "recent" -> list.sortedByDescending { it.installedAt }
+            "selected" -> list.sortedWith(
+                compareByDescending<InstalledApp> { app ->
+                    entries?.any {
+                        it.userId == 0 && it.packageName == app.pkg &&
+                            ((draftMode == "blacklist" && it.mode == "bypass") || (draftMode == "whitelist" && it.mode == "proxy"))
+                    } == true
+                }.thenBy { it.label.lowercase() }
+            )
+            else -> list.sortedBy { it.label.lowercase() }
         }
     }
 
     DetailScaffold(
         title = stringResource(R.string.apps_title),
-        onBack = onBack,
+        onBack = { if (dirty) showDiscard = true else onBack() },
+        actions = {
+            TextButton(
+                text = stringResource(R.string.common_save),
+                enabled = dirty && !state.busy && entries != null,
+                colors = if (dirty) ButtonDefaults.textButtonColorsPrimary()
+                else ButtonDefaults.textButtonColors(textColor = colorScheme.onSurfaceVariantSummary),
+                onClick = savePolicy,
+            )
+        },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
@@ -141,152 +282,218 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
             overscrollEffect = null,
         ) {
             item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("off" to "关闭", "blacklist" to "黑名单", "whitelist" to "白名单").forEach { (mode, label) ->
+                        val selected = draftMode == mode
+                        TextButton(
+                            text = if (selected) "✓ $label" else label,
+                            modifier = Modifier.weight(1f),
+                            enabled = !state.busy,
+                            colors = ButtonDefaults.textButtonColors(
+                                textColor = if (selected) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
+                            ),
+                            onClick = { if (!selected) pendingMode = mode },
+                        )
+                    }
+                }
+            }
+            item {
+                HintCard(text = modeHint, modifier = Modifier.padding(top = 4.dp))
+            }
+            validationMsg?.let { msg ->
+                item { HintCard(text = msg, error = true, modifier = Modifier.padding(top = 6.dp)) }
+            }
+            item {
                 HintCard(
-                    text = when (state.appsPolicy.mode) {
-                        "whitelist" -> stringResource(R.string.apps_mode_whitelist)
-                        "blacklist" -> stringResource(R.string.apps_mode_blacklist)
-                        else -> stringResource(R.string.apps_mode_unknown)
-                    },
+                    text = "分应用仅作用于本机流量；热点 / USB 共享下游设备没有 Android UID，不受此名单影响。",
+                    modifier = Modifier.padding(top = 6.dp),
                 )
+            }
+            if (state.sharedMode == "shared") {
+                item {
+                    HintCard(
+                        text = "当前代理范围仅共享，不包含本机，分应用规则暂不生效。",
+                        error = true,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+            if (protectedNames.isNotEmpty()) {
+                item {
+                    HintCard(
+                        text = "系统保护（固定豁免，不可编辑）：" + protectedNames.sorted().joinToString("、"),
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
             }
             if (state.appsPolicy.unresolved.isNotEmpty()) {
                 item {
-                    HintCard(
-                        text = stringResource(R.string.apps_unresolved) + ": " + state.appsPolicy.unresolved.joinToString(", "),
-                        error = true,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+                    Column(modifier = Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        HintCard(
+                            text = stringResource(R.string.apps_unresolved) + ": " + state.appsPolicy.unresolved.joinToString(", "),
+                            error = true,
+                        )
+                        if (entries?.any { "${it.userId}:${it.packageName}" in unresolvedKeys } == true) {
+                            TextButton(
+                                text = "移除失效项",
+                                enabled = !state.busy,
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                onClick = removeUnresolved,
+                            )
+                        }
+                    }
                 }
             }
-            if (state.appsPolicy.entries.isEmpty()) {
+            if (entries != null && entries.isNotEmpty()) {
                 item {
-                    HintCard(
-                        text = stringResource(R.string.apps_empty),
-                        modifier = Modifier.padding(top = 8.dp),
+                    Text(
+                        text = "已配置（${entries.size}）",
+                        style = MiuixTheme.textStyles.body2,
+                        color = colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
                     )
                 }
-            }
-            items(state.appsPolicy.entries, key = { it.key + ":" + it.line }) { entry ->
-                val label = allApps.firstOrNull { it.pkg == entry.packageName }?.label
-                AppPolicyCard(
-                    entry = entry,
-                    label = label,
-                    busy = state.busy,
-                    onRemove = { viewModel.removeAppPolicy("${entry.userId}:${entry.packageName}") },
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+                itemsIndexed(entries, key = { index, e -> "entry:$index:${e.userId}:${e.packageName}:${e.mode}" }) { _, entry ->
+                    DraftEntryCard(
+                        entry = entry,
+                        label = allApps.firstOrNull { it.pkg == entry.packageName }?.label,
+                        knownUnresolved = "${entry.userId}:${entry.packageName}" in unresolvedKeys,
+                        busy = state.busy,
+                        onRemove = { removeEntry(entry) },
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
             item {
-                TextButton(
-                    text = stringResource(R.string.apps_add),
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    enabled = !state.busy,
-                    onClick = { showPicker = true },
-                )
-            }
-        }
-    }
-
-    if (showPicker) {
-        val filtered = if (query.isBlank()) allApps else allApps.filter {
-            it.label.contains(query, true) || it.pkg.contains(query, true)
-        }
-        OverlayDialog(
-            show = true,
-            title = stringResource(R.string.apps_picked_title),
-            onDismissRequest = { showPicker = false },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextField(
                     value = query,
                     onValueChange = { query = it },
                     label = stringResource(R.string.apps_picked_search),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 )
-                if (filtered.isEmpty()) {
-                    Text(
-                        text = if (allApps.isEmpty()) stringResource(R.string.common_loading) else stringResource(R.string.common_none),
-                        style = MiuixTheme.textStyles.body2,
-                        color = colorScheme.onSurfaceVariantSummary,
-                    )
-                } else {
-                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
-                        items(filtered, key = { it.pkg }) { app ->
-                            TextButton(
-                                text = app.label,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    picked = app
-                                    showPicker = false
-                                },
-                            )
-                        }
+            }
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("all" to "全部", "selected" to "已选", "user" to "用户", "system" to "系统").forEach { (key, label) ->
+                        TextButton(
+                            text = label,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.textButtonColors(
+                                textColor = if (filter == key) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
+                            ),
+                            onClick = { filter = key },
+                        )
                     }
                 }
-                TextButton(
-                    text = stringResource(R.string.common_cancel),
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { showPicker = false },
-                )
+            }
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("name" to "名称", "package" to "包名", "recent" to "新装", "selected" to "已选优先").forEach { (key, label) ->
+                        TextButton(
+                            text = label,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.textButtonColors(
+                                textColor = if (sort == key) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
+                            ),
+                            onClick = { sort = key },
+                        )
+                    }
+                }
+            }
+            if (filteredApps.isEmpty()) {
+                item {
+                    HintCard(text = if (allApps.isEmpty()) stringResource(R.string.common_loading) else "没有可显示的应用", modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+            itemsIndexed(filteredApps, key = { _, app -> "picker:${app.pkg}" }) { _, app ->
+                val selected = entries?.any {
+                    it.userId == 0 && it.packageName == app.pkg &&
+                        ((draftMode == "blacklist" && it.mode == "bypass") || (draftMode == "whitelist" && it.mode == "proxy"))
+                } == true
+                InstalledAppRow(app = app, selected = selected, onClick = { if (entries != null) toggleApp(app) })
             }
         }
     }
 
-    val target = picked
-    if (target != null) {
+    pendingMode?.let { nextMode ->
+        val willClear = nextMode != "off" && draftMode != "off" && nextMode != draftMode && !entries.isNullOrEmpty()
         OverlayDialog(
             show = true,
-            title = target.label,
-            onDismissRequest = { picked = null },
+            title = "切换分应用模式",
+            onDismissRequest = { pendingMode = null },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = target.pkg,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colorScheme.onSurfaceVariantSummary,
+                    text = if (willClear) "切换到${if (nextMode == "whitelist") "白名单" else "黑名单"}会清空当前已选应用，保存后生效。"
+                    else "切换模式为${when (nextMode) { "blacklist" -> "黑名单"; "whitelist" -> "白名单"; else -> "关闭" }}，保存后生效。",
+                    style = MiuixTheme.textStyles.body2,
+                    color = colorScheme.onSurface,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
-                        text = stringResource(R.string.apps_policy_proxy),
+                        text = stringResource(R.string.common_confirm),
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.textButtonColorsPrimary(),
+                        onClick = { applyModeSwitch(nextMode) },
+                    )
+                    TextButton(
+                        text = stringResource(R.string.common_cancel),
+                        modifier = Modifier.weight(1f),
+                        onClick = { pendingMode = null },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showDiscard) {
+        OverlayDialog(
+            show = true,
+            title = "放弃未保存的修改？",
+            onDismissRequest = { showDiscard = false },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "当前分应用草稿尚未保存。",
+                    style = MiuixTheme.textStyles.body2,
+                    color = colorScheme.onSurface,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        text = "放弃并返回",
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.textButtonColors(textColor = colorScheme.error),
                         onClick = {
-                            picked = null
-                            viewModel.setAppPolicy("0:${target.pkg}", "proxy")
+                            showDiscard = false
+                            dirty = false
+                            onBack()
                         },
                     )
                     TextButton(
-                        text = stringResource(R.string.apps_policy_bypass),
+                        text = "继续编辑",
                         modifier = Modifier.weight(1f),
-                        onClick = {
-                            picked = null
-                            viewModel.setAppPolicy("0:${target.pkg}", "bypass")
-                        },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        onClick = { showDiscard = false },
                     )
                 }
-                TextButton(
-                    text = stringResource(R.string.common_cancel),
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { picked = null },
-                )
             }
         }
     }
 }
 
 @Composable
-private fun AppPolicyCard(
+private fun DraftEntryCard(
     entry: AppPolicyEntry,
     label: String?,
+    knownUnresolved: Boolean,
     busy: Boolean,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(modifier = modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -296,22 +503,30 @@ private fun AppPolicyCard(
                     color = colorScheme.onSurface,
                     fontWeight = FontWeight.Medium,
                 )
-                Spacer(Modifier.height(2.dp))
+                val sub = buildString {
+                    append(entry.packageName)
+                    if (entry.userId != 0) append(" · 用户 ${entry.userId}")
+                    if (entry.uids.isNotEmpty()) append(" · uid " + entry.uids.joinToString(","))
+                    if (knownUnresolved) append(" · 未解析")
+                }
                 Text(
-                    text = entry.packageName + " · uid " + entry.uids.joinToString(",") + (if (entry.resolved) "" else " · 未解析"),
+                    text = sub,
                     style = MiuixTheme.textStyles.footnote2,
-                    color = if (entry.resolved) colorScheme.onSurfaceVariantSummary else colorScheme.error,
+                    color = if (knownUnresolved) colorScheme.error else colorScheme.onSurfaceVariantSummary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             StatusTag(
-                label = stringResource(if (entry.isProxy) R.string.apps_policy_proxy else R.string.apps_policy_bypass),
-                backgroundColor = if (entry.isProxy) colorScheme.primary.copy(alpha = 0.14f)
+                label = when (entry.mode) {
+                    "proxy" -> "走规则"
+                    "bypass" -> "绕过"
+                    else -> entry.mode
+                },
+                backgroundColor = if (entry.mode == "proxy") colorScheme.primary.copy(alpha = 0.14f)
                 else colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f),
-                contentColor = if (entry.isProxy) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
+                contentColor = if (entry.mode == "proxy") colorScheme.primary else colorScheme.onSurfaceVariantSummary,
             )
-            Spacer(Modifier.height(0.dp))
             TextButton(
                 text = stringResource(R.string.common_delete),
                 enabled = !busy,
@@ -321,13 +536,63 @@ private fun AppPolicyCard(
     }
 }
 
+@Composable
+private fun InstalledAppRow(app: InstalledApp, selected: Boolean, onClick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().padding(top = 4.dp).clickable(onClick = onClick)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (app.icon != null) {
+                Image(
+                    bitmap = app.icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(36.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = app.label,
+                    style = MiuixTheme.textStyles.body1,
+                    color = colorScheme.onSurface,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = app.pkg + if (app.system) " · 系统" else "",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (selected) {
+                Text(
+                    text = "✓ 已选",
+                    style = MiuixTheme.textStyles.body2,
+                    color = colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
 private suspend fun loadInstalledApps(context: android.content.Context): List<InstalledApp> =
     withContext(Dispatchers.IO) {
         runCatching {
             val pm = context.packageManager
-            val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-            pm.queryIntentActivities(intent, 0).map { ri ->
-                InstalledApp(ri.activityInfo.packageName, ri.loadLabel(pm).toString())
+            pm.getInstalledApplications(0).map { ai ->
+                val icon = runCatching { ai.loadIcon(pm).toBitmap(64, 64).asImageBitmap() }.getOrNull()
+                val installedAt = runCatching { pm.getPackageInfo(ai.packageName, 0).firstInstallTime }.getOrDefault(0L)
+                InstalledApp(
+                    pkg = ai.packageName,
+                    label = ai.loadLabel(pm).toString(),
+                    icon = icon,
+                    system = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
+                    installedAt = installedAt,
+                )
             }.distinctBy { it.pkg }.sortedBy { it.label.lowercase() }
         }.getOrDefault(emptyList())
     }

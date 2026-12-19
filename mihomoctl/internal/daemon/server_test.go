@@ -77,6 +77,10 @@ func TestHandleExecPolicyAndBadParams(t *testing.T) {
 	if resp.OK || resp.Error == nil || resp.Error.Code != "bad_params" {
 		t.Fatalf("headers-stdin without params.stdin = %#v, want bad_params", resp)
 	}
+	resp = s.handleRequest(execRequest(t, "apps", "apply", "--format", "json"))
+	if resp.OK || resp.Error == nil || resp.Error.Code != "bad_params" {
+		t.Fatalf("apps apply without params.stdin = %#v, want bad_params", resp)
+	}
 
 	malformed := &Request{V: ProtocolVersion, ID: "x", Method: "exec", Params: json.RawMessage(`{"argv":"status"}`)}
 	if resp := s.handleRequest(malformed); resp.OK || resp.Error == nil || resp.Error.Code != "bad_params" {
@@ -102,6 +106,7 @@ func TestExecAllowlistTable(t *testing.T) {
 		{"rules", "update", "cn_domain"}, {"rules", "update", "all"}, {"rules", "update", "--if-due"},
 		{"core", "status"}, {"core", "update", "https://example.invalid/core"}, {"core", "rollback"},
 		{"apps", "list"}, {"apps", "set", "0:com.example", "proxy"}, {"apps", "remove", "0:com.example"},
+		{"apps", "apply", "--format", "json"},
 		{"shared", "status"}, {"shared", "mode"}, {"shared", "mode", "both"},
 		{"shared", "mode", "local"}, {"shared", "mode", "shared"},
 		{"delay", "group", "PROXY"}, {"delay", "proxy", "node-a", "--timeout", "5000"},

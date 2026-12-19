@@ -20,6 +20,14 @@ const (
 	ModeBypass = "bypass"
 )
 
+// Explicit app-policy modes. The old file format had no mode header and
+// inferred whitelist from the presence of a proxy entry.
+const (
+	ModeOff       = "off"
+	ModeBlacklist = "blacklist"
+	ModeWhitelist = "whitelist"
+)
+
 type Entry struct {
 	Line    int    `json:"line"`
 	UserID  int    `json:"user_id"`
@@ -30,7 +38,9 @@ type Entry struct {
 var pkgRe = regexp.MustCompile(`^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$`)
 
 type Policy struct {
-	Entries []Entry
+	Entries      []Entry
+	Mode         string // explicit value when ModeExplicit is true
+	ModeExplicit bool
 }
 
 type ParseError struct {
@@ -50,6 +60,39 @@ func NormalizeMode(raw string) (string, error) {
 		return "", fmt.Errorf("unknown mode %q (use proxy or bypass)", raw)
 	}
 }
+
+func NormalizePolicyMode(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "off", "none", "disabled":
+		return ModeOff, nil
+	case "blacklist", "black":
+		return ModeBlacklist, nil
+	case "whitelist", "white":
+		return ModeWhitelist, nil
+	default:
+		return "", fmt.Errorf("unknown app policy mode %q (use off, blacklist or whitelist)", raw)
+	}
+}
+
+// EffectiveMode returns the explicit mode when present; otherwise it preserves
+// the pre-v2 inference (any proxy row => whitelist, non-empty => blacklist,
+// empty => off).
+func EffectiveMode(p *Policy) string {
+	if p.ModeExplicit {
+		return p.Mode
+	}
+	if len(p.Entries) == 0 {
+		return ModeOff
+	}
+	for _, e := range p.Entries {
+		if e.Mode == ModeProxy {
+			return ModeWhitelist
+		}
+	}
+	return ModeBlacklist
+}
+
+var modeDirectiveRe = regexp.MustCompile(`(?i)^#\s*app-policy-mode\s*:\s*([a-z]+)\s*$`)
 
 func ValidateKey(userID int, pkg string) error {
 	if userID < 0 || userID > 21474 {
@@ -79,6 +122,20 @@ func Parse(text string) (*Policy, error) {
 	for sc.Scan() {
 		lineNo++
 		line := sc.Text()
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") {
+			if m := modeDirectiveRe.FindStringSubmatch(trimmed); m != nil {
+				if p.ModeExplicit {
+					return nil, &ParseError{Line: lineNo, Msg: "duplicate app-policy-mode directive"}
+				}
+				mode, err := NormalizePolicyMode(m[1])
+				if err != nil {
+					return nil, &ParseError{Line: lineNo, Msg: err.Error()}
+				}
+				p.Mode = mode
+				p.ModeExplicit = true
+			}
+		}
 		// Strip full-line and trailing comments.
 		if i := strings.Index(line, "#"); i >= 0 {
 			line = line[:i]
@@ -113,6 +170,25 @@ func Parse(text string) (*Policy, error) {
 	if err := sc.Err(); err != nil {
 		return nil, err
 	}
+	if p.ModeExplicit && p.Mode == ModeBlacklist {
+		for _, e := range p.Entries {
+			if e.Mode == ModeProxy {
+				return nil, &ParseError{Line: e.Line, Msg: "proxy entry is not allowed in blacklist mode"}
+			}
+		}
+	}
+	if p.ModeExplicit && p.Mode == ModeWhitelist {
+		hasProxy := false
+		for _, e := range p.Entries {
+			if e.Mode == ModeProxy {
+				hasProxy = true
+				break
+			}
+		}
+		if !hasProxy {
+			return nil, &ParseError{Line: 1, Msg: "whitelist mode needs at least one proxy entry (an empty include-uid would capture every app)"}
+		}
+	}
 	return p, nil
 }
 
@@ -126,26 +202,52 @@ var knownSystemPackages = map[string]int{
 
 type resolver struct {
 	mu    sync.Mutex
-	cache map[int]map[string]uint32 // user -> package -> uid
+	cache map[int]resolverCacheEntry
 }
 
-var defaultResolver = &resolver{cache: map[int]map[string]uint32{}}
+type resolverCacheEntry struct {
+	stamp string
+	pkgs  map[string]uint32
+}
 
-// ResetResolverForTests clears the in-process UID lookup cache.
-func ResetResolverForTests() {
+var defaultResolver = &resolver{cache: map[int]resolverCacheEntry{}}
+
+// InvalidateResolver clears the in-process UID lookup cache. The daemon is
+// long-lived, so callers must invalidate it after package-manager state changes
+// (and userMap also refreshes automatically when packages.list changes).
+func InvalidateResolver() {
 	defaultResolver.mu.Lock()
-	defaultResolver.cache = map[int]map[string]uint32{}
+	defaultResolver.cache = map[int]resolverCacheEntry{}
 	defaultResolver.mu.Unlock()
+}
+
+// ResetResolverForTests is kept for older callers/tests.
+func ResetResolverForTests() { InvalidateResolver() }
+
+func packagesListPath() string {
+	path := strings.TrimSpace(os.Getenv("MIHOMO_PACKAGES_LIST"))
+	if path == "" {
+		path = "/data/system/packages.list"
+	}
+	return path
+}
+
+func packagesListStamp() string {
+	st, err := os.Stat(packagesListPath())
+	if err != nil {
+		return "missing"
+	}
+	return fmt.Sprintf("%d:%d", st.ModTime().UnixNano(), st.Size())
 }
 
 func (r *resolver) userMap(userID int) map[string]uint32 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if m, ok := r.cache[userID]; ok {
-		return m
+	if e, ok := r.cache[userID]; ok && e.stamp == packagesListStamp() {
+		return e.pkgs
 	}
 	m := loadUserPackages(userID)
-	r.cache[userID] = m
+	r.cache[userID] = resolverCacheEntry{stamp: packagesListStamp(), pkgs: m}
 	return m
 }
 
@@ -203,10 +305,7 @@ func parsePMList(text string, out map[string]uint32) {
 }
 
 func parsePackagesList(userID int, out map[string]uint32) {
-	path := strings.TrimSpace(os.Getenv("MIHOMO_PACKAGES_LIST"))
-	if path == "" {
-		path = "/data/system/packages.list"
-	}
+	path := packagesListPath()
 	f, err := os.Open(path)
 	if err != nil {
 		return
@@ -232,8 +331,9 @@ func parsePackagesList(userID int, out map[string]uint32) {
 
 type ResolvedEntry struct {
 	Entry
-	UIDs     []uint32 `json:"uids,omitempty"`
-	Resolved bool     `json:"resolved"`
+	UIDs      []uint32 `json:"uids,omitempty"`
+	Resolved  bool     `json:"resolved"`
+	Protected bool     `json:"protected,omitempty"`
 }
 
 type Resolution struct {
@@ -246,41 +346,105 @@ type Resolution struct {
 	Applied    bool            `json:"applied"`
 }
 
+// ProtectedPackages are always bypassed, independent of the editable policy.
+// They are resolved for user 0 and for every user referenced by the policy;
+// packages not installed for a user are skipped silently (unlike user-authored
+// entries, which produce unresolved warnings).
+var ProtectedPackages = []string{
+	"com.android.phone",
+	"com.android.providers.telephony",
+	"com.android.mms",
+	"com.android.messaging",
+	"com.miobpf.manager",
+	"com.topjohnwu.magisk",
+	"me.weishu.kernelsu",
+	"me.bmax.apatch",
+}
+
+var protectedSet = func() map[string]bool {
+	m := make(map[string]bool, len(ProtectedPackages))
+	for _, p := range ProtectedPackages {
+		m[p] = true
+	}
+	return m
+}()
+
+func IsProtectedPackage(pkg string) bool { return protectedSet[pkg] }
+
 // Resolve maps each policy line to concrete Android UIDs for its user.
 func Resolve(p *Policy) *Resolution {
-	res := &Resolution{Entries: []ResolvedEntry{}}
+	mode := EffectiveMode(p)
+	res := &Resolution{Mode: mode, Entries: []ResolvedEntry{}}
 	includeSet := map[uint32]bool{}
 	excludeSet := map[uint32]bool{}
-	hasProxy := false
+	entryKeys := map[string]bool{}
+	dupSeen := map[string]bool{}
+
 	for _, e := range p.Entries {
-		if e.Mode == ModeProxy {
-			hasProxy = true
-		}
 		m := defaultResolver.userMap(e.UserID)
-		re := ResolvedEntry{Entry: e}
+		key := fmt.Sprintf("%d:%s", e.UserID, e.Package)
+		re := ResolvedEntry{Entry: e, Protected: IsProtectedPackage(e.Package)}
+		if entryKeys[key] && !dupSeen[key] {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("duplicate policy key %s; keep only one entry", key))
+			dupSeen[key] = true
+		}
+		entryKeys[key] = true
 		if uid, ok := m[e.Package]; ok {
 			re.UIDs = []uint32{uid}
 			re.Resolved = true
-			if e.Mode == ModeProxy {
-				includeSet[uid] = true
-			} else {
-				excludeSet[uid] = true
+			action := e.Mode
+			if re.Protected {
+				action = ModeBypass // system protection overrides an editable proxy row
+			}
+			switch mode {
+			case ModeWhitelist:
+				if action == ModeProxy {
+					includeSet[uid] = true
+				} else {
+					excludeSet[uid] = true
+				}
+			case ModeBlacklist:
+				if action == ModeBypass {
+					excludeSet[uid] = true
+				}
 			}
 		} else {
-			res.Unresolved = append(res.Unresolved, fmt.Sprintf("%d:%s", e.UserID, e.Package))
-			res.Warnings = append(res.Warnings, fmt.Sprintf("unresolved package %d:%s (not installed or package manager unavailable); skipped", e.UserID, e.Package))
+			res.Unresolved = append(res.Unresolved, key)
+			res.Warnings = append(res.Warnings, fmt.Sprintf("unresolved package %s (not installed or package manager unavailable); skipped", key))
 		}
 		res.Entries = append(res.Entries, re)
 	}
-	if len(p.Entries) == 0 {
-		res.Mode = "empty"
-		return res
+
+	userSet := map[int]bool{0: true}
+	for _, e := range p.Entries {
+		userSet[e.UserID] = true
 	}
-	if hasProxy {
-		res.Mode = "whitelist"
-	} else {
-		res.Mode = "blacklist"
+	users := make([]int, 0, len(userSet))
+	for u := range userSet {
+		users = append(users, u)
 	}
+	sort.Ints(users)
+	for _, u := range users {
+		m := defaultResolver.userMap(u)
+		for _, pkg := range ProtectedPackages {
+			uid, ok := m[pkg]
+			if !ok {
+				continue
+			}
+			key := fmt.Sprintf("%d:%s", u, pkg)
+			excludeSet[uid] = true
+			if entryKeys[key] {
+				continue
+			}
+			res.Entries = append(res.Entries, ResolvedEntry{
+				Entry:     Entry{UserID: u, Package: pkg, Mode: ModeBypass},
+				UIDs:      []uint32{uid},
+				Resolved:  true,
+				Protected: true,
+			})
+		}
+	}
+
 	for uid := range includeSet {
 		res.IncludeUID = append(res.IncludeUID, uid)
 	}

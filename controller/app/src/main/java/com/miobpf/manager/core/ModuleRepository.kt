@@ -407,6 +407,10 @@ class ModuleRepository {
 
     suspend fun appsPolicy(): AppsPolicy {
         val j = cli("apps", "list").requireOk()
+        return parseAppsPolicy(j, j.optString("revision", ""))
+    }
+
+    private fun parseAppsPolicy(j: JSONObject, revision: String): AppsPolicy {
         val entries = mutableListOf<AppPolicyEntry>()
         val ea = j.optJSONArray("entries")
         if (ea != null) {
@@ -420,18 +424,43 @@ class ModuleRepository {
                         mode = e.optString("mode", "bypass"),
                         uids = intList(e.optJSONArray("uids")),
                         resolved = e.optBoolean("resolved", false),
+                        protected = e.optBoolean("protected", false),
                     )
                 )
             }
         }
         return AppsPolicy(
-            mode = j.optString("mode", "blacklist"),
+            mode = j.optString("mode", "off"),
             entries = entries,
             includeUid = intList(j.optJSONArray("include_uid")),
             excludeUid = intList(j.optJSONArray("exclude_uid")),
             unresolved = strList(j.optJSONArray("unresolved")),
             warnings = strList(j.optJSONArray("warnings")),
+            revision = revision,
         )
+    }
+
+    suspend fun appsApply(mode: String, entries: List<AppPolicyEntry>, expectedRevision: String): AppsPolicy {
+        val arr = JSONArray()
+        for (e in entries) {
+            if (e.protected) continue
+            arr.put(
+                JSONObject()
+                    .put("user_id", e.userId)
+                    .put("package", e.packageName)
+                    .put("mode", e.mode)
+            )
+        }
+        val payload = JSONObject()
+            .put("mode", mode)
+            .put("entries", arr)
+            .put("expected_revision", expectedRevision)
+            .toString()
+        val r = cli("apps", "apply", "--format", "json", timeoutSec = 60, stdin = payload)
+        if (!r.ok) cliErr(r)
+        val j = r.json ?: return appsPolicy()
+        val ap = j.optJSONObject("app_policy") ?: return appsPolicy()
+        return parseAppsPolicy(ap, j.optString("revision", expectedRevision))
     }
 
     suspend fun appsSet(spec: String, mode: String) {

@@ -1022,6 +1022,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Save one apps-policy draft via a single `apps apply` (one build/reload). */
+    fun saveAppsPolicy(
+        mode: String,
+        entries: List<AppPolicyEntry>,
+        expectedRevision: String,
+        onDone: (AppsPolicy?) -> Unit = {},
+    ) {
+        if (_state.value.busy) return
+        if (!readyOrHint()) return
+        viewModelScope.launch {
+            update { it.copy(busy = true) }
+            try {
+                val policy = repo.appsApply(mode, entries, expectedRevision)
+                update { it.copy(busy = false, appsPolicy = policy) }
+                notify("分应用策略已保存")
+                runCatching { doRefresh(true) }
+                onDone(policy)
+            } catch (e: Exception) {
+                update { it.copy(busy = false) }
+                notify(e.message ?: "保存分应用策略失败")
+                onDone(null)
+            }
+        }
+    }
+
     // ---- probe / core / logs / diagnose ----
 
     fun loadProbe() {

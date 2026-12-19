@@ -189,6 +189,9 @@ func handleExec(req *Request) *Response {
 	if usesHeadersStdin(p.Argv) && p.Stdin == nil {
 		return newErrorResponse(req.ID, "bad_params", "--headers-stdin requires params.stdin")
 	}
+	if usesAppsApplyStdin(p.Argv) && p.Stdin == nil {
+		return newErrorResponse(req.ID, "bad_params", "apps apply requires params.stdin")
+	}
 	var stdin io.Reader
 	if p.Stdin != nil {
 		stdin = strings.NewReader(*p.Stdin)
@@ -213,6 +216,10 @@ func usesHeadersStdin(argv []string) bool {
 		}
 	}
 	return false
+}
+
+func usesAppsApplyStdin(argv []string) bool {
+	return len(argv) >= 2 && argv[0] == "apps" && argv[1] == "apply"
 }
 
 func hasHeadersFileArg(argv []string) bool {
@@ -310,6 +317,9 @@ func execAllowed(argv []string) bool {
 		return len(argv) >= 3 && argv[1] == "update"
 	case "apps":
 		if len(argv) == 2 && argv[1] == "list" {
+			return true
+		}
+		if len(argv) >= 2 && argv[1] == "apply" {
 			return true
 		}
 		return len(argv) >= 3 && (argv[1] == "set" || argv[1] == "remove")

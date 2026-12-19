@@ -197,18 +197,20 @@ data class AppPolicyEntry(
     val mode: String, // proxy | bypass
     val uids: List<Int> = emptyList(),
     val resolved: Boolean = false,
+    val protected: Boolean = false,
 ) {
     val key: String get() = "$userId:$packageName"
     val isProxy: Boolean get() = mode == "proxy"
 }
 
 data class AppsPolicy(
-    val mode: String = "blacklist",
+    val mode: String = "off",
     val entries: List<AppPolicyEntry> = emptyList(),
     val includeUid: List<Int> = emptyList(),
     val excludeUid: List<Int> = emptyList(),
     val unresolved: List<String> = emptyList(),
     val warnings: List<String> = emptyList(),
+    val revision: String = "",
 )
 
 data class CoreStatus(
