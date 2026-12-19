@@ -142,13 +142,13 @@ listeners:
 - 每次 Patch 前校验 `cache/revisions.json` 中的内容哈希；冲突时拒绝覆盖并提示先 `mihomoctl merge`。
 - 所有外部调用显式传绝对路径：`mihomo -d /data/adb/mihomo-ebpf -f /data/adb/mihomo-ebpf/runtime/config.yaml`。
 - 停服静默：`merge`、`nodes preselect`、`sub` 配置变更、`rules update`、`core update` 在核心停止时绝不自动拉起（`core update` 按规格会重启做健康检查）。
-- 升级迁移：覆盖升级保留已有 `config/*.yaml`；`mihomoctl init` 仅对旧配置缺失的 Play 规则/DNS 例外做幂等补写。
+- 升级迁移：覆盖升级保留已有 `config/*.yaml`；`mihomoctl init` 对旧配置缺失的 Play 规则/DNS 例外、`mixed-port`、`unified-delay` 做幂等补写（已有键不覆盖，显式 `false` 保留）。
 - 空闲/离线启动：内置 `cn_ip.mrs` / `cn_domain.mrs`，默认关闭 `prefer-asn` 与 `uselightgbm`。
 - 诚实状态：`probe` 探测不到的一律 `unknown`；`shared` 无下游网卡报 `pending`；`diagnose` 对损坏 JSON/YAML 省略原文并注明原因。
 
 ### 3.1 默认配置要点
 
-- `base.yaml`：`ipv6: true`、`external-controller: 127.0.0.1:9090`、首次安装生成的 48 位十六进制随机持久 `secret`、`profile.store-selected: false`。
+- `base.yaml`：`ipv6: true`、`external-controller: 127.0.0.1:9090`、首次安装生成的 48 位十六进制随机持久 `secret`、`profile.store-selected: false`、`unified-delay: true`。
 - `inbound.yaml`：单一 `type: ebpf`（`mode: local`、`bypass-rule-set: [cn_ip]`、`local.data-plane: cgroup`、`dns-mode: hijack`、`ipv6: true`、`bypass-private-address: true`）；不叠加 TUN。
 - `dns.yaml`：`enhanced-mode: fake-ip`、`dns.ipv6: false`；`default-nameserver` / `proxy-server-nameserver` 为国内 IP 直连 DNS；`nameserver` 为经 `#PROXY` 的海外 DoH；Google Play 域名 `nameserver-policy` 排在 `rule-set:cn_domain` 之前；`fake-ip-filter` 不含 `cn_domain`。
 - `proxy-groups.yaml`：`PROXY`（`type: select`）+ `SMART`（`type: smart`）。首次无订阅时 `PROXY` 默认 `DIRECT` 且 `SMART` 带 `REJECT` 占位；首次 `sub add` 移除占位。

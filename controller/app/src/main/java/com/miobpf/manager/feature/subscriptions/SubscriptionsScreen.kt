@@ -1,6 +1,10 @@
 package com.miobpf.manager.feature.subscriptions
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,9 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
@@ -25,40 +32,43 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.miobpf.manager.AppViewModel
 import com.miobpf.manager.R
 import com.miobpf.manager.UiState
 import com.miobpf.manager.core.SubInfo
-import com.miobpf.manager.ui.component.AdaptiveTopAppBar
+import com.miobpf.manager.ui.component.AppCard
 import com.miobpf.manager.ui.component.BlurredBar
-import com.miobpf.manager.ui.component.HintCard
+import com.miobpf.manager.ui.component.SingleRowTopAppBar
 import com.miobpf.manager.ui.component.StatusTag
 import com.miobpf.manager.ui.component.UsageBar
-import com.miobpf.manager.ui.daysUntil
 import com.miobpf.manager.ui.formatBytes
-import com.miobpf.manager.ui.formatExpire
 import com.miobpf.manager.ui.formatIso
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
+import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+
+private val WarningOrange = Color(0xFFE39A20)
 
 @Composable
 fun SubscriptionsScreen(
@@ -68,9 +78,9 @@ fun SubscriptionsScreen(
     bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
     onOpenSubscriptionEditor: (String?) -> Unit = {},
 ) {
-    val scrollBehavior = MiuixScrollBehavior()
     val barColor = if (blurBackdrop != null) Color.Transparent else colorScheme.surface
     var pendingDelete by remember { mutableStateOf<SubInfo?>(null) }
+    var menuTarget by remember { mutableStateOf<SubInfo?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.loadSubscriptions()
@@ -79,21 +89,27 @@ fun SubscriptionsScreen(
     Scaffold(
         topBar = {
             BlurredBar(blurBackdrop) {
-                AdaptiveTopAppBar(
+                SingleRowTopAppBar(
                     title = stringResource(R.string.subs_title),
                     color = barColor,
-                    scrollBehavior = scrollBehavior,
                     actions = {
                         if (state.subs.isNotEmpty()) {
                             IconButton(
                                 onClick = { viewModel.updateSubscription("all") },
-                                enabled = !state.busy,
+                                enabled = !state.updatingAll,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = stringResource(R.string.subs_update_all),
-                                    tint = if (state.busy) colorScheme.onSurfaceVariantSummary else colorScheme.onSurface,
-                                )
+                                if (state.updatingAll) {
+                                    InfiniteProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        color = colorScheme.primary,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = stringResource(R.string.subs_update_all),
+                                        tint = colorScheme.onSurface,
+                                    )
+                                }
                             }
                         }
                         IconButton(onClick = { onOpenSubscriptionEditor(null) }) {
@@ -114,7 +130,6 @@ fun SubscriptionsScreen(
                 .fillMaxSize()
                 .scrollEndHaptic()
                 .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(horizontal = 12.dp),
             contentPadding = PaddingValues(
                 top = innerPadding.calculateTopPadding() + 8.dp,
@@ -124,17 +139,79 @@ fun SubscriptionsScreen(
         ) {
             if (state.subs.isEmpty()) {
                 item {
-                    HintCard(text = stringResource(R.string.subs_empty), modifier = Modifier.padding(top = 4.dp))
+                    AppCard(modifier = Modifier.padding(top = 4.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.subs_empty),
+                                style = MiuixTheme.textStyles.body2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            TextButton(
+                                text = stringResource(R.string.subs_add),
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                onClick = { onOpenSubscriptionEditor(null) },
+                            )
+                        }
+                    }
                 }
             }
             items(state.subs, key = { it.name }) { sub ->
                 SubscriptionCard(
                     sub = sub,
-                    busy = state.busy,
+                    updating = sub.name in state.updatingIds,
                     onEdit = { onOpenSubscriptionEditor(sub.name) },
                     onUpdate = { viewModel.updateSubscription(sub.name) },
-                    onDelete = { pendingDelete = sub },
+                    onMore = { menuTarget = sub },
                     modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+    }
+
+    val menu = menuTarget
+    if (menu != null) {
+        OverlayDialog(
+            show = true,
+            title = menu.name,
+            onDismissRequest = { menuTarget = null },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    text = stringResource(R.string.common_edit),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        menuTarget = null
+                        onOpenSubscriptionEditor(menu.name)
+                    },
+                )
+                TextButton(
+                    text = stringResource(R.string.subs_copy_url),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        menuTarget = null
+                        viewModel.copySubscriptionUrl(menu.name)
+                    },
+                )
+                TextButton(
+                    text = stringResource(R.string.common_delete),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColors(textColor = colorScheme.error),
+                    onClick = {
+                        menuTarget = null
+                        pendingDelete = menu
+                    },
+                )
+                TextButton(
+                    text = stringResource(R.string.common_cancel),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { menuTarget = null },
                 )
             }
         }
@@ -174,162 +251,201 @@ fun SubscriptionsScreen(
     }
 }
 
+/** "2026-12-19 09:22" -> "12-19 09:22"; other shapes are returned as-is. */
+private fun shortDateTime(value: String): String {
+    val v = value.trim()
+    return if (v.length >= 16 && v[4] == '-' && v[7] == '-' && v[10] == ' ') v.substring(5) else v
+}
+
 @Composable
-private fun modeLabel(mode: String): String = stringResource(
-    when (mode) {
-        "direct" -> R.string.subs_mode_direct
-        "proxy" -> R.string.subs_mode_proxy
-        else -> R.string.subs_mode_auto
+private fun quotaLine(sub: SubInfo): String {
+    val ui = sub.userInfo
+    if (ui != null && ui.total > 0) {
+        return stringResource(R.string.subs_quota_nodes, formatBytes(ui.used), formatBytes(ui.total), sub.nodeCount)
     }
-)
+    if (ui != null && ui.used > 0) {
+        return stringResource(R.string.subs_used_nodes, formatBytes(ui.used), sub.nodeCount)
+    }
+    return stringResource(R.string.node_count, sub.nodeCount)
+}
 
 @Composable
 private fun SubscriptionCard(
     sub: SubInfo,
-    busy: Boolean,
+    updating: Boolean,
     onEdit: () -> Unit,
     onUpdate: () -> Unit,
-    onDelete: () -> Unit,
+    onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    val ui = sub.userInfo
+    val now = System.currentTimeMillis()
+    val expireMillis = ui?.expire?.takeIf { it > 0 }?.let { if (it < 1_000_000_000_000L) it * 1000 else it }
+    val expired = expireMillis != null && expireMillis <= now
+    val remainingDays = if (expireMillis != null && !expired) (expireMillis - now) / 86_400_000L else 0L
+    val expireUrgent = expired || (expireMillis != null && remainingDays <= 7)
+
+    val usageFraction = if (ui != null && ui.total > 0) ui.used.toFloat() / ui.total.toFloat() else null
+    val usageOver = ui != null && ui.total > 0 && ui.used >= ui.total
+    val usageHigh = usageFraction != null && usageFraction >= 0.9f
+
+    val ok = sub.lastStatus.equals("ok", ignoreCase = true)
+    val failed = sub.lastStatus.equals("error", ignoreCase = true)
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (updating) Modifier else Modifier.clickable(onClick = onEdit)),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            // 1) name + badge (normal state shows no badge)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = sub.name,
+                    modifier = Modifier.weight(1f),
+                    style = MiuixTheme.textStyles.title4,
+                    color = colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!ok) {
+                    Spacer(Modifier.width(8.dp))
+                    StatusTag(
+                        label = stringResource(if (failed) R.string.subs_status_error else R.string.subs_status_unknown),
+                        backgroundColor = if (failed) {
+                            colorScheme.error.copy(alpha = 0.15f)
+                        } else {
+                            colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f)
+                        },
+                        contentColor = if (failed) colorScheme.error else colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+
+            // 2) thin progress bar (hidden when the airport provides no quota)
+            if (usageFraction != null) {
+                Spacer(Modifier.height(8.dp))
+                UsageBar(
+                    fraction = usageFraction,
+                    height = 3.dp,
+                    color = when {
+                        usageOver -> colorScheme.error
+                        usageHigh -> WarningOrange
+                        else -> colorScheme.primary
+                    },
+                )
+            }
+
+            // 3) left summary (2 lines + optional error) and right circular actions
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = sub.name,
-                        style = MiuixTheme.textStyles.title4,
+                        text = quotaLine(sub),
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MiuixTheme.textStyles.body2,
                         color = colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    if (sub.profileTitle.isNotBlank() && sub.profileTitle != sub.name) {
+                    Spacer(Modifier.height(2.dp))
+                    val expiryText: String? = when {
+                        expireMillis == null -> null
+                        expired -> {
+                            val days = ((now - expireMillis + 86_400_000L - 1) / 86_400_000L).coerceAtLeast(1L)
+                            stringResource(R.string.subs_expired_days, days.toInt())
+                        }
+                        remainingDays == 0L -> stringResource(R.string.subs_expire_today)
+                        else -> stringResource(R.string.subs_expire_days, remainingDays.toInt())
+                    }
+                    val updatedText = if (sub.lastUpdated.isNotBlank()) {
+                        stringResource(R.string.subs_updated_short, shortDateTime(formatIso(sub.lastUpdated)))
+                    } else {
+                        stringResource(R.string.subs_never_updated)
+                    }
+                    Text(
+                        text = listOfNotNull(expiryText, updatedText).joinToString(" · "),
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = when {
+                            expired -> colorScheme.error
+                            expireUrgent -> WarningOrange
+                            else -> colorScheme.onSurfaceVariantSummary
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (sub.lastError.isNotBlank()) {
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = sub.profileTitle,
+                            text = sub.lastError,
+                            modifier = Modifier.fillMaxWidth(),
                             style = MiuixTheme.textStyles.footnote2,
-                            color = colorScheme.onSurfaceVariantSummary,
+                            color = colorScheme.error,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                val ok = sub.lastStatus.equals("ok", ignoreCase = true)
-                val failed = sub.lastStatus.equals("error", ignoreCase = true)
-                StatusTag(
-                    label = stringResource(
-                        when {
-                            ok -> R.string.subs_status_ok
-                            failed -> R.string.subs_status_error
-                            else -> R.string.subs_status_unknown
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircleActionButton(
+                        enabled = !updating,
+                        onClick = onUpdate,
+                    ) {
+                        if (updating) {
+                            InfiniteProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = colorScheme.primary,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = stringResource(R.string.subs_update),
+                                tint = colorScheme.onSurfaceVariantActions,
+                            )
                         }
-                    ),
-                    backgroundColor = when {
-                        ok -> Color(0xFF32A852).copy(alpha = 0.15f)
-                        failed -> colorScheme.error.copy(alpha = 0.15f)
-                        else -> colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f)
-                    },
-                    contentColor = when {
-                        ok -> Color(0xFF32A852)
-                        failed -> colorScheme.error
-                        else -> colorScheme.onSurfaceVariantSummary
-                    },
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            val ui = sub.userInfo
-            if (ui == null) {
-                Text(
-                    text = stringResource(R.string.subs_no_userinfo),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
-            } else {
-                val used = ui.used
-                if (ui.total > 0) {
-                    Text(
-                        text = stringResource(R.string.sub_used_total, formatBytes(used), formatBytes(ui.total)),
-                        style = MiuixTheme.textStyles.body2,
-                        color = colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    UsageBar(
-                        fraction = if (ui.total > 0) used.toFloat() / ui.total.toFloat() else 0f,
-                        color = if (used > ui.total) colorScheme.error else colorScheme.primary,
-                    )
-                } else {
-                    Text(
-                        text = stringResource(R.string.sub_used_only, formatBytes(used)),
-                        style = MiuixTheme.textStyles.body2,
-                        color = colorScheme.onSurface,
-                    )
+                    }
+                    CircleActionButton(
+                        enabled = !updating,
+                        onClick = onMore,
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.More,
+                            contentDescription = stringResource(R.string.subs_more),
+                            tint = colorScheme.onSurfaceVariantActions,
+                        )
+                    }
                 }
-                Spacer(Modifier.height(6.dp))
-                val date = formatExpire(ui.expire)
-                if (date != null) {
-                    val d = daysUntil(ui.expire)
-                    Text(
-                        text = if (d < 0) stringResource(R.string.sub_expired, (-d).toInt(), date)
-                        else stringResource(R.string.sub_expire, date, d.toInt()),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = if (d < 0) colorScheme.error else colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "${stringResource(R.string.subs_update_mode)}: ${modeLabel(sub.updateMode)} · " +
-                    if (sub.autoUpdate) stringResource(R.string.subs_auto_update_on, sub.updateIntervalHours)
-                    else stringResource(R.string.subs_auto_update_off),
-                style = MiuixTheme.textStyles.footnote2,
-                color = colorScheme.onSurfaceVariantSummary,
-            )
-            if (sub.lastUpdateMode.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = stringResource(R.string.subs_last_update_mode, modeLabel(sub.lastUpdateMode)),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            if (sub.lastUpdated.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "${stringResource(R.string.subs_updated_at)} ${formatIso(sub.lastUpdated)} · ${stringResource(R.string.node_count, sub.nodeCount)}",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            if (sub.lastError.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${stringResource(R.string.subs_last_error)}: ${sub.lastError}",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colorScheme.error,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(
-                    text = stringResource(R.string.common_edit),
-                    modifier = Modifier.weight(1f),
-                    enabled = !busy,
-                    onClick = onEdit,
-                )
-                TextButton(
-                    text = stringResource(R.string.subs_update),
-                    modifier = Modifier.weight(1f),
-                    enabled = !busy,
-                    onClick = onUpdate,
-                )
-                TextButton(
-                    text = stringResource(R.string.common_delete),
-                    modifier = Modifier.weight(1f),
-                    enabled = !busy,
-                    onClick = onDelete,
-                )
             }
         }
     }
+}
+
+/** 36dp circular icon action with a persistent soft container. */
+@Composable
+private fun CircleActionButton(
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(colorScheme.onSurface.copy(alpha = 0.07f))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
 }

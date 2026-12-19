@@ -5,7 +5,7 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.0.17**（内置控制器 v1.0.9）
+- 当前版本：**模块 v1.0.18**（内置控制器 v1.0.10）
 - 适用：Android arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
@@ -37,6 +37,7 @@
 | **订阅管理** | 所有已导入订阅默认挂载；名称留空自动识别机场名；用量/到期/状态/更新模式；新增/编辑共用全屏页；更新方式 自动 / 直连 / 代理；顶栏刷新图标一键更新全部；不保留更新历史 |
 | **节点切换** | 节点页顶部按订阅切换；每订阅专属 `Smart · <sub_name>` + 节点列表；运行时一次本机 `PUT /proxies/PROXY`（真机实测约 7–16ms，核心 PID 不变） |
 | **Smart 过滤** | 每个 Smart 组使用原生 `exclude-filter` 过滤流量/到期/官网/TG群/占位分隔标题等假信息节点，订阅级补充过滤支持 |
+| **统一延迟** | 默认 `unified-delay: true`：测速按 RTT 口径，消除 TCP/TLS/WS 握手差异；不影响正常转发。旧配置由 `mihomoctl init` 幂等补写 |
 | **日志与体积** | `mihomo.log` 4MiB 硬上限、最多 3 份，`service.log` 同样轮转；自动清理旧诊断包；Release 已启用 R8/资源收缩，APK 从 12.75MB 降至 1.50MB |
 | **分应用代理** | 按应用（含多用户/分身）选择走代理或直连 |
 | **出站模式** | 规则 / 全局 / 直连，下拉切换并即时生效 |
@@ -54,7 +55,7 @@
 |---|---|
 | **仪表盘** | 启停核心、实时速率与流量、CPU/内存、内网 IP、出站模式、当前节点 |
 | **节点** | 顶部订阅切换栏；浏览该订阅的 `Smart · <sub_name>` 与节点；点选切换、单节点/整组测速 |
-| **订阅** | 添加/编辑/更新/删除订阅，查看已用/总量/到期/更新模式/状态；不再有启用/停用开关或“使用中”徽章 |
+| **订阅** | 卡片式管理：标题 + 异常徽章、细进度条、用量/到期两行摘要；右侧圆形 `↻` 更新（原地转圈）与 `⋯` 操作面板（编辑 / 复制订阅链接 / 删除）；点卡片进编辑；不再有启用/停用开关或“使用中”徽章 |
 | **设置** | **代理范围**、分应用代理、规则集、开机自启、运行环境、核心管理、日志、主题、诊断 |
 
 状态栏磁贴：点击启停代理，图标随状态变为开启/关闭；长按打开 App。
@@ -66,11 +67,11 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.17.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.18.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
-   模块会自动安装/升级控制器 App（也可手动安装 `MioBPF-Controller-v1.0.9.apk`）。
+   模块会自动安装/升级控制器 App（也可手动安装 `MioBPF-Controller-v1.0.10.apk`）。
 
 3. **打开 App**  
    启动 **MioBPF**，在 Root 管理器中允许一次 Root 权限。
@@ -79,7 +80,7 @@
    系统设置 → 网络 → 私人 DNS → **关闭**（不要选“自动”）。改完建议开关一次 Wi-Fi。
 
 5. **添加订阅**  
-   进入「订阅」→ `+`，粘贴订阅链接；名称可留空（自动使用机场名）→ 点右上角 ✓「保存并更新」。所有已导入订阅默认挂载，无需启用。
+   进入「订阅」→ `+`，粘贴订阅链接；名称可留空（自动使用机场名）→ 点底部「保存并更新」。所有已导入订阅默认挂载，无需启用。
    到「节点」页顶部选择订阅或具体节点即可切换。
 
 6. **开始使用**  
@@ -112,17 +113,18 @@
 ### 订阅与流量
 
 - 名称留空时按 `Profile-Title` / 文件名 / 域名自动取名，支持中文。
-- 卡片显示**已用 / 总量 / 到期**（需订阅源返回 `Subscription-Userinfo`）。
+- 卡片显示**已用 / 总量 / 到期**（需订阅源返回 `Subscription-Userinfo`）：标题下 3dp 进度条（≥90% 橙、满额红）；左侧两行摘要「已用 / 总量 · N 节点」「剩 X 天 · 更新于 MM-DD HH:mm」（≤7 天橙、「今天到期」、过期红；无到期/未更新自动省略）；正常状态不显示徽章，仅失败/未更新显示；右侧 36dp 圆按钮 `↻`（更新中原地转圈）与 `⋯`（编辑 / 复制订阅链接 / 删除，删除二次确认）；点卡片本体直接进编辑。
 - 所有已导入订阅默认挂载，订阅页不再有启用/停用开关或 `sub use/enable/disable`。
 - 每个订阅自动生成独立的 `Smart · <sub_name>`；节点页顶部 Tab 切订阅或点节点，运行时只发一次本机 `PUT /proxies/PROXY`，不经过 root 命令、不跑 `mihomo -t`、不重载核心或 eBPF。
 - 切换后 UI 乐观更新；约 400ms 防抖后轻量回写 `default-selected`。停服点击节点只在 `start` 时统一做一次完整校验并生效。
 - 更新方式三档：`auto`（先直连，仅网络/TLS/超时错误且核心运行时经本机 mixed-port 重试一次）、`direct`、`proxy`。`direct` 在核心运行时通过本机受鉴权的 `/dns/query` 取得真实 A/AAAA（支持 CNAME，不返回 FakeIP），再让 UID 0 的 `mihomoctl` 直接连接真实 IP，不再被当前 PROXY 节点接管；核心未运行时读取 Android 当前网络的系统 DNS 服务器直接解析（不依赖不可用的 `[::1]:53`），非 Android 环境再回退系统解析器。`proxy` 仍按当前 PROXY 节点联网，失败时明确提示切换节点/DIRECT 或改用自动/直连。`sub update --mode` 单次覆盖不改变持久设置。
-- 新增/编辑共用全屏二级编辑页：右侧只有 ✓「保存并更新」；编辑保存后总是更新（新增由 `sub add` 直接完成首次下载校验）。停服保存只写配置，绝不启动核心。自定义 headers 在编辑页用按内容自动增高的多行框回填（空/单行只占一行，最多 6 行），提交仍走 stdin 与 0600 文件。订阅页右上角刷新图标位于 `+` 左侧，一键更新全部。
+- 新增/编辑共用全屏二级编辑页：顶栏仅返回 + 紧凑标题，底部唯一按钮「保存并更新」，保存中原地转圈；编辑保存后总是更新（新增由 `sub add` 直接完成首次下载校验）。停服保存只写配置，绝不启动核心。表单顺序：基本信息（名称、URL）→ 自动更新 / 更新间隔（关闭置灰）/ 更新方式 → 默认折叠的「高级选项」（只包含 / 排除 / 自定义请求头，多行框按内容自动增高，最多 6 行，提交仍走 stdin 与 0600 文件）。订阅页右上角刷新图标位于 `+` 左侧，一键更新全部。
 - 更新失败会保留旧节点，不会弄丢配置。
 
 ### 节点与测速
 
 - 点节点卡片切换；延迟区可**单独测速**，也可整组测速。
+- 默认开启 `unified-delay: true`（统一延迟）：测速只统计 RTT，消除 TCP/TLS/WS 握手耗时带来的跨协议延迟差异；只影响测速，不影响正常上网流量。
 - 每个订阅的 `Smart · <sub_name>` 由核心自动选路；失效节点自动回退。
 - Smart 组原生 `exclude-filter` 默认过滤“剩余流量/到期/官网/公告/Telegram/TG群/占位分隔标题/expire”等假信息节点，订阅的 `exclude_filter` 可追加冷门提示词；节点页只展示有效节点。
 
@@ -166,15 +168,15 @@ mihomoctl nodes preselect PROXY "[订阅名] 节点名"
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.0.17.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、控制器 APK） |
-| [MioBPF-Controller-v1.0.9.apk](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 控制器 App（模块已内置，可选手动安装） |
+| [MioBPF-v1.0.18.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、控制器 APK） |
+| [MioBPF-Controller-v1.0.10.apk](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 控制器 App（模块已内置，可选手动安装） |
 
-校验（当前 Release）：
+校验（当前版本）：
 
-- `MioBPF-v1.0.17.zip`
-  `b15580c06967d3d89d3fa76dbad865e545bd7159b9bff2794da8c4beb2ea1963`
-- `MioBPF-Controller-v1.0.9.apk`  
-  `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`
+- `MioBPF-v1.0.18.zip`
+  `219adc2bd9e96226ecc16699152a190462394810b99926bfcea8b353ebf2c79a`
+- `MioBPF-Controller-v1.0.10.apk`  
+  `80162735823cc37a32b916033873a6ddda71f6733a93a57a70297c5c810f8e15`
 
 历史版本见 [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases)。
 

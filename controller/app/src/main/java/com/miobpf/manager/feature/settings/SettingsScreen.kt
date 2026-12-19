@@ -26,9 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.miobpf.manager.AppViewModel
@@ -36,9 +36,10 @@ import com.miobpf.manager.BuildConfig
 import com.miobpf.manager.Graph
 import com.miobpf.manager.R
 import com.miobpf.manager.UiState
-import com.miobpf.manager.ui.component.AdaptiveTopAppBar
 import com.miobpf.manager.ui.component.BlurredBar
 import com.miobpf.manager.ui.component.CardItem
+import com.miobpf.manager.ui.component.InfoRow
+import com.miobpf.manager.ui.component.SingleRowTopAppBar
 import com.miobpf.manager.ui.component.groupedCardSection
 import com.miobpf.manager.ui.formatIso
 import com.miobpf.manager.ui.shortSha
@@ -47,7 +48,6 @@ import com.miobpf.manager.ui.theme.THEME_LIGHT
 import com.miobpf.manager.ui.theme.THEME_SYSTEM
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
@@ -71,14 +71,12 @@ fun SettingsScreen(
     bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
     themeMode: String,
     onThemeChange: (String) -> Unit,
-    onRequestAddTile: () -> Unit,
     onOpenApps: () -> Unit,
     onOpenRules: () -> Unit,
     onOpenProbe: () -> Unit,
     onOpenCore: () -> Unit,
     onOpenLogs: () -> Unit,
 ) {
-    val scrollBehavior = MiuixScrollBehavior()
     val barColor = if (blurBackdrop != null) Color.Transparent else colorScheme.surface
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -91,10 +89,9 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             BlurredBar(blurBackdrop) {
-                AdaptiveTopAppBar(
+                SingleRowTopAppBar(
                     title = stringResource(R.string.settings_title),
                     color = barColor,
-                    scrollBehavior = scrollBehavior,
                 )
             }
         },
@@ -105,7 +102,6 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .scrollEndHaptic()
                 .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(horizontal = 12.dp),
             contentPadding = PaddingValues(
                 top = innerPadding.calculateTopPadding(),
@@ -202,13 +198,6 @@ fun SettingsScreen(
                 keyPrefix = "settings_general",
                 title = secGeneral,
                 items = listOf(
-                    CardItem("tile") {
-                        ArrowPreference(
-                            title = stringResource(R.string.settings_tile),
-                            summary = stringResource(R.string.settings_tile_summary),
-                            onClick = { onRequestAddTile() },
-                        )
-                    },
                     CardItem("theme") {
                         ArrowPreference(
                             title = stringResource(R.string.settings_theme),
@@ -244,42 +233,50 @@ fun SettingsScreen(
                 items = listOf(
                     CardItem("about") {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text(text = stringResource(R.string.app_name), style = MiuixTheme.textStyles.body1)
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MiuixTheme.textStyles.title4,
+                                color = colorScheme.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = stringResource(R.string.about_desc),
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = colorScheme.onSurfaceVariantSummary,
                             )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "${stringResource(R.string.app_version)}: ${BuildConfig.VERSION_NAME}",
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = colorScheme.onSurfaceVariantSummary,
-                            )
-                            Text(
-                                text = "${stringResource(R.string.module_version)}: ${state.moduleVersion.ifBlank { "—" }}",
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = colorScheme.onSurfaceVariantSummary,
-                            )
-                            Text(
-                                text = "${stringResource(R.string.core_version)}: ${state.status.controllerVersion.ifBlank { "—" }}",
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = colorScheme.onSurfaceVariantSummary,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(
-                                    text = "GitHub",
-                                    onClick = {
-                                        runCatching {
-                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fuuuuckuwhobanmyacc/MioBPF"))
-                                            context.startActivity(intent)
-                                        }
-                                    },
-                                )
-                            }
                         }
+                    },
+                    CardItem("about_versions") {
+                        Column {
+                            InfoRow(
+                                title = stringResource(R.string.app_version),
+                                content = BuildConfig.VERSION_NAME,
+                            )
+                            InfoRow(
+                                title = stringResource(R.string.module_version),
+                                content = state.moduleVersion.ifBlank { "—" },
+                            )
+                            InfoRow(
+                                title = stringResource(R.string.core_version),
+                                content = state.status.controllerVersion.ifBlank { "—" },
+                            )
+                        }
+                    },
+                    CardItem("about_github") {
+                        ArrowPreference(
+                            title = stringResource(R.string.about_github),
+                            summary = stringResource(R.string.about_github_summary),
+                            onClick = {
+                                runCatching {
+                                    val intent = Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://github.com/fuuuuckuwhobanmyacc/MioBPF"),
+                                    )
+                                    context.startActivity(intent)
+                                }
+                            },
+                        )
                     },
                 ),
             )

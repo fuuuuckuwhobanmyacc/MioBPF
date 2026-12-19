@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
@@ -92,19 +93,25 @@ fun HintCard(
 
 /** Thin rounded usage bar. */
 @Composable
-fun UsageBar(fraction: Float, modifier: Modifier = Modifier, color: Color = colorScheme.primary) {
+fun UsageBar(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+    color: Color = colorScheme.primary,
+    height: Dp = 6.dp,
+) {
     val f = fraction.coerceIn(0f, 1f)
+    val shape = RoundedCornerShape(height / 2)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(6.dp)
-            .background(colorScheme.onSurface.copy(alpha = 0.10f), RoundedCornerShape(3.dp)),
+            .height(height)
+            .background(colorScheme.onSurface.copy(alpha = 0.10f), shape),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(f)
-                .height(6.dp)
-                .background(color, RoundedCornerShape(3.dp)),
+                .height(height)
+                .background(color, shape),
         )
     }
 }

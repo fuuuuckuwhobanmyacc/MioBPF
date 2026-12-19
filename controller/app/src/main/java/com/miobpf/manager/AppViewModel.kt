@@ -1,8 +1,11 @@
 package com.miobpf.manager
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.os.Build
+import android.os.PersistableBundle
 import android.service.quicksettings.TileService
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -24,6 +27,8 @@ import com.miobpf.manager.service.MioBpfTileService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,7 +36,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -40,6 +47,8 @@ import java.net.NetworkInterface
 import java.util.Locale
 
 private const val PERSIST_DEBOUNCE_MS = 400L
+/** Max concurrent `sub update <name>` processes for "update all". */
+private const val SUB_UPDATE_CONCURRENCY = 3
 
 data class UiState(
     val loading: Boolean = true,
@@ -72,6 +81,10 @@ data class UiState(
     val logsTarget: String = "core",
     val busy: Boolean = false,
     val transition: Boolean = false,
+    /** Subscriptions currently refreshing; only these cards show progress. */
+    val updatingIds: Set<String> = emptySet(),
+    /** True while the "update all" batch is running; guards the top-bar button. */
+    val updatingAll: Boolean = false,
     val moduleVersion: String = "",
     val noticeId: Long = 0,
     val notice: String? = null,
@@ -593,15 +606,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * The editor's only action: save and update.
+     * Save the subscription editor form and always refresh its nodes.
      * - New subscription: sub add already downloads/validates the first snapshot.
-     * - Existing subscription: sub edit saves settings, then sub update always
-     *   runs even when only the update interval changed.
+     * - Existing subscription: sub edit saves settings, then sub update runs so
+     *   the freshly saved settings/headers/metadata are applied immediately.
      * onResult(savedName, completed): onResult(savedName, false) means settings
      * were persisted but the follow-up update failed; the editor stays open and
      * syncs its current name so a retry renames/updates the right record.
      */
-    fun saveAndUpdateSubscription(
+    fun saveSubscription(
         originalName: String?,
         draft: SubscriptionDraft,
         onResult: (savedName: String?, completed: Boolean) -> Unit,
@@ -618,7 +631,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ?: draft.name.trim().takeIf { it.isNotBlank() }
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
-                notify(e.message ?: "保存并更新失败")
+                notify(e.message ?: "保存订阅失败")
                 onResult(null, false)
                 return@launch
             }
@@ -650,23 +663,87 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Refresh one subscription, or all of them concurrently.
+     *
+     * Fine-grained state: each card tracks its own progress via [updatingIds],
+     * so only the tapped card shows a spinner and other cards stay interactive.
+     * "Update all" fans out to N independent `sub update <name>` processes
+     * (bounded by SEMAPHORE) so downloads overlap; the CLI's UpdateOne keeps its
+     * file lock only around the short commit phase. Pending node selection is
+     * flushed once at the entry point, never inside the child tasks.
+     */
     fun updateSubscription(nameOrAll: String, modeOverride: String? = null) {
-        if (_state.value.busy) return
-        viewModelScope.launch {
-            update { it.copy(busy = true) }
-            try {
-                flushPendingSelection()
-                repo.subUpdate(nameOrAll, modeOverride)
-                update { it.copy(busy = false) }
-                notify(if (nameOrAll == "all") "订阅已全部更新" else "订阅 $nameOrAll 已更新")
+        val s = _state.value
+        if (nameOrAll == "all") {
+            if (s.updatingAll) return
+            val names = s.subs.map { it.name }
+            if (names.isEmpty()) return
+            viewModelScope.launch {
+                update { it.copy(updatingAll = true, updatingIds = names.toSet()) }
+                runCatching { flushPendingSelection() }
+                val semaphore = Semaphore(SUB_UPDATE_CONCURRENCY)
+                val okCount = java.util.concurrent.atomic.AtomicInteger(0)
+                val failCount = java.util.concurrent.atomic.AtomicInteger(0)
+                val failReasons = java.util.Collections.synchronizedList(mutableListOf<String>())
+                // One child coroutine per subscription; each refreshes its own
+                // card as soon as it finishes (first done, first spinner off).
+                val jobs = names.map { name ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            try {
+                                repo.subUpdate(name, modeOverride)
+                                okCount.incrementAndGet()
+                            } catch (e: Exception) {
+                                failCount.incrementAndGet()
+                                failReasons += "$name: ${e.message ?: "失败"}"
+                            } finally {
+                                // Per-card refresh + clear this card's spinner.
+                                loadSubscriptions(true)
+                                update { it.copy(updatingIds = it.updatingIds - name) }
+                            }
+                        }
+                    }
+                }
+                jobs.awaitAll()
+                update { it.copy(updatingAll = false, updatingIds = emptySet()) }
+                loadSubscriptions(true)
                 runCatching { doRefresh(true) }
-                loadSubscriptions(true)
                 loadNodes()
-            } catch (e: Exception) {
-                update { it.copy(busy = false) }
-                notify(e.message ?: "更新订阅失败")
-                loadSubscriptions(true)
+                val summary = if (failCount.get() == 0) {
+                    "已更新 ${okCount.get()}/${names.size} 个订阅"
+                } else {
+                    "已更新 ${okCount.get()}/${names.size} 个订阅，${failCount.get()} 个失败"
+                }
+                notify(summary)
+                if (failReasons.isNotEmpty()) {
+                    notify(failReasons.joinToString("\n"))
+                }
             }
+            return
+        }
+
+        // Single subscription.
+        if (nameOrAll in s.updatingIds) return
+        viewModelScope.launch {
+            update { it.copy(updatingIds = it.updatingIds + nameOrAll) }
+            runCatching { flushPendingSelection() }
+            var error: String? = null
+            try {
+                repo.subUpdate(nameOrAll, modeOverride)
+            } catch (e: Exception) {
+                error = e.message ?: "更新订阅失败"
+            }
+            // Refresh this card's data (node count / traffic / time / lastError)
+            // and clear its spinner; errors surface in the card's red lastError.
+            loadSubscriptions(true)
+            update { it.copy(updatingIds = it.updatingIds - nameOrAll) }
+            if (error == null) {
+                notify("订阅 $nameOrAll 已更新")
+            } else {
+                notify("订阅 $nameOrAll 更新失败：$error")
+            }
+            runCatching { doRefresh(true) }
         }
     }
 
@@ -685,6 +762,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
                 notify(e.message ?: "删除订阅失败")
+            }
+        }
+    }
+
+    /**
+     * Copy the full subscription URL to the clipboard. Does not take the global
+     * busy lock; `sub list` masks the URL, so the full value is read via `sub get`.
+     * The clip is marked sensitive so Android 13+ hides it from clipboard preview.
+     */
+    fun copySubscriptionUrl(name: String) {
+        viewModelScope.launch {
+            try {
+                val url = repo.subGet(name).url.trim()
+                if (url.isBlank() || url.contains("***")) {
+                    notify("复制失败")
+                    return@launch
+                }
+                withContext(Dispatchers.Main) {
+                    val cm = getApplication<Application>().getSystemService(ClipboardManager::class.java)
+                    val clip = ClipData.newPlainText("subscription", url)
+                    clip.description.extras = PersistableBundle().apply {
+                        putBoolean("android.content.extra.IS_SENSITIVE", true)
+                    }
+                    cm?.setPrimaryClip(clip)
+                }
+                notify("已复制订阅链接")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notify("复制失败")
             }
         }
     }

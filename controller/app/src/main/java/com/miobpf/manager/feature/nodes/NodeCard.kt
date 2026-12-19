@@ -194,8 +194,8 @@ private fun latencyLabel(value: String): String = when (value) {
 }
 
 /**
- * 延迟配色与原版一致：
- * 0~799 绿、800~1499 橙、≥1500 红，超时/失败用错误色。
+ * 延迟配色阈值：
+ * <300ms 绿、300~600ms 橙、>600ms 红，超时/失败用错误色。
  */
 @Composable
 private fun latencyColor(value: String): Color = when (value) {
@@ -203,8 +203,8 @@ private fun latencyColor(value: String): Color = when (value) {
     "failed", "timeout" -> colorScheme.error
     "idle" -> colorScheme.onSurfaceVariantSummary
     else -> when (value.toIntOrNull() ?: Int.MAX_VALUE) {
-        in 0..799 -> Color(0xFF32A852)
-        in 800..1499 -> Color(0xFFE39A20)
+        in 0..299 -> Color(0xFF32A852)
+        in 300..600 -> Color(0xFFE39A20)
         else -> Color(0xFFF05252)
     }
 }

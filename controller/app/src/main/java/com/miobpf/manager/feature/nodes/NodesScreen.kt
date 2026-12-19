@@ -1,8 +1,12 @@
 package com.miobpf.manager.feature.nodes
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -11,36 +15,44 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.miobpf.manager.AppViewModel
 import com.miobpf.manager.R
 import com.miobpf.manager.UiState
 import com.miobpf.manager.core.NodeInfo
+import com.miobpf.manager.core.activeSmartNodes
 import com.miobpf.manager.core.activeSubscriptionFor
 import com.miobpf.manager.core.nodeDisplayName
 import com.miobpf.manager.core.smartGroupName
-import com.miobpf.manager.ui.component.AdaptiveTopAppBar
 import com.miobpf.manager.ui.component.BlurredBar
 import com.miobpf.manager.ui.component.HintCard
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import com.miobpf.manager.ui.component.SingleRowTopAppBar
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TabRow
-import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -62,7 +74,6 @@ fun NodesScreen(
     blurBackdrop: LayerBackdrop?,
     bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
-    val scrollBehavior = MiuixScrollBehavior()
     val barColor = if (blurBackdrop != null) Color.Transparent else colorScheme.surface
 
     LaunchedEffect(Unit) {
@@ -101,13 +112,22 @@ fun NodesScreen(
         }
     }
 
+    // Active outbound nodes used by this subscription's Smart group, derived
+    // from /connections chains filtered by the exact "Smart · <sub>" group name.
+    val activeSmart = activeSmartNodes(state.traffic, currentSmart.orEmpty(), state.nodes)
+    val smartSummary = when {
+        activeSmart.isEmpty() -> stringResource(R.string.node_smart_idle)
+        activeSmart.size == 1 -> activeSmart[0]
+        else -> stringResource(R.string.node_smart_more, activeSmart[0], activeSmart.size - 1)
+    }
+
     val cardModels: List<NodeCardModel> = buildList {
         if (displaySub != null && currentSmart != null) {
             add(
                 NodeCardModel(
                     title = currentSmart,
                     protocol = "smart",
-                    summary = stringResource(R.string.node_smart_auto),
+                    summary = smartSummary,
                     key = currentSmart,
                     selectable = true,
                     isSpecial = true,
@@ -141,20 +161,29 @@ fun NodesScreen(
     Scaffold(
         topBar = {
             BlurredBar(blurBackdrop) {
-                AdaptiveTopAppBar(
+                SingleRowTopAppBar(
                     title = stringResource(R.string.nodes_title),
                     color = barColor,
-                    scrollBehavior = scrollBehavior,
                     actions = {
-                        TextButton(
-                            text = if (state.testingGroup != null) {
-                                stringResource(R.string.nodes_delay_testing)
-                            } else {
-                                stringResource(R.string.nodes_test_all)
-                            },
-                            enabled = state.testingGroup == null && currentSmart != null && state.status.reachable,
+                        val testing = state.testingGroup != null
+                        val canTest = !testing && currentSmart != null && state.status.reachable
+                        IconButton(
                             onClick = { currentSmart?.let { viewModel.testGroup(it) } },
-                        )
+                            enabled = canTest,
+                        ) {
+                            if (testing) {
+                                InfiniteProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = colorScheme.primary,
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_speed),
+                                    contentDescription = stringResource(R.string.nodes_test_all),
+                                    tint = if (canTest) colorScheme.onSurface else colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
                     },
                 )
             }
@@ -168,17 +197,17 @@ fun NodesScreen(
         ) {
             if (subNames.isNotEmpty()) {
                 val selectedIndex = subNames.indexOf(displaySub).coerceAtLeast(0)
-                TabRow(
-                    tabs = subNames,
-                    selectedTabIndex = selectedIndex,
-                    onTabSelected = { idx ->
-                        val chosen = subNames.getOrNull(idx) ?: return@TabRow
-                        viewedSub = chosen
-                        if (activeSub != chosen) viewModel.selectProxy(smartGroupName(chosen))
+                SubscriptionTabs(
+                    names = subNames,
+                    selectedIndex = selectedIndex,
+                    onSelected = { idx ->
+                        val chosen = subNames.getOrNull(idx)
+                        if (chosen != null) {
+                            viewedSub = chosen
+                            if (activeSub != chosen) viewModel.selectProxy(smartGroupName(chosen))
+                        }
                     },
-                    height = 40.dp,
-                    colors = TabRowDefaults.tabRowColors(backgroundColor = Color.Transparent),
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -236,6 +265,50 @@ fun NodesScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Subscription switcher: Miuix TabRow's selected style (thick outline) cannot be
+ * restyled, so this is a lightweight horizontal scroll row with the selected
+ * item highlighted in the theme primary color and unselected items in a soft
+ * neutral container.
+ */
+@Composable
+private fun SubscriptionTabs(
+    names: List<String>,
+    selectedIndex: Int,
+    onSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        names.forEachIndexed { index, name ->
+            val selected = index == selectedIndex
+            Text(
+                text = name,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (selected) colorScheme.primary.copy(alpha = 0.16f)
+                        else colorScheme.onSurface.copy(alpha = 0.06f)
+                    )
+                    .clickable { onSelected(index) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                style = MiuixTheme.textStyles.body2.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+                color = if (selected) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

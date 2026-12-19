@@ -71,14 +71,36 @@ object MihomoApi {
         return res.first in 200..299
     }
 
-    data class Traffic(val uploadTotal: Long, val downloadTotal: Long, val connections: Int)
+    data class Traffic(
+        val uploadTotal: Long,
+        val downloadTotal: Long,
+        val connections: Int,
+        /** Proxy chains per live connection; chains[0] is the real outbound node. */
+        val chains: List<List<String>> = emptyList(),
+    )
 
     suspend fun traffic(): Traffic? {
         val obj = getJson("/connections") ?: return null
+        val arr = obj.optJSONArray("connections")
+        val chains = buildList {
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val c = arr.optJSONObject(i) ?: continue
+                    val ch = c.optJSONArray("chains") ?: continue
+                    val list = ArrayList<String>(ch.length())
+                    for (j in 0 until ch.length()) {
+                        val name = ch.optString(j, "")
+                        if (name.isNotBlank()) list.add(name)
+                    }
+                    if (list.isNotEmpty()) add(list)
+                }
+            }
+        }
         return Traffic(
             uploadTotal = obj.optLong("uploadTotal", 0),
             downloadTotal = obj.optLong("downloadTotal", 0),
-            connections = obj.optJSONArray("connections")?.length() ?: 0,
+            connections = arr?.length() ?: 0,
+            chains = chains,
         )
     }
 

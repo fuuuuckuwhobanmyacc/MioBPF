@@ -3,6 +3,9 @@
 # 覆盖升级绝不覆盖已有用户配置。
 ipv6: true
 mode: rule
+# 统一延迟（RTT 口径）：测速只统计往返时间，消除 TCP/TLS/WS 握手的差异；
+# 只影响延迟测试，不影响正常转发。旧配置由 init 幂等补缺。
+unified-delay: true
 # 本机 mixed-port：订阅代理更新（update_mode=proxy / auto 重试）使用
 # http://127.0.0.1:<mixed-port>；只监听本机 loopback。旧配置由 init 幂等补缺。
 mixed-port: 7890

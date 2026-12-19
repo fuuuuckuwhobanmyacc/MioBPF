@@ -24,20 +24,20 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.miobpf.manager.AppViewModel
 import com.miobpf.manager.R
 import com.miobpf.manager.UiState
 import com.miobpf.manager.core.nodeDisplayName
 import com.miobpf.manager.core.SMART_GROUP_PREFIX
-import com.miobpf.manager.ui.component.AdaptiveTopAppBar
 import com.miobpf.manager.ui.component.AppCard
 import com.miobpf.manager.ui.component.BlurredBar
 import com.miobpf.manager.ui.component.HintCard
 import com.miobpf.manager.ui.component.InfoRow
+import com.miobpf.manager.ui.component.SingleRowTopAppBar
 import com.miobpf.manager.ui.component.StatusTag
 import com.miobpf.manager.ui.formatBytes
 import com.miobpf.manager.ui.formatIso
@@ -45,7 +45,6 @@ import com.miobpf.manager.ui.formatRate
 import com.miobpf.manager.ui.formatUptime
 import com.miobpf.manager.ui.parseIsoMillis
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
@@ -71,16 +70,14 @@ fun DashboardScreen(
     onOpenNodes: () -> Unit = {},
     onOpenSubscriptions: () -> Unit = {},
 ) {
-    val scrollBehavior = MiuixScrollBehavior()
     val barColor = if (blurBackdrop != null) Color.Transparent else colorScheme.surface
 
     Scaffold(
         topBar = {
             BlurredBar(blurBackdrop) {
-                AdaptiveTopAppBar(
+                SingleRowTopAppBar(
                     title = stringResource(R.string.dashboard_title),
                     color = barColor,
-                    scrollBehavior = scrollBehavior,
                 )
             }
         },
@@ -91,7 +88,6 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .scrollEndHaptic()
                 .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(horizontal = 12.dp),
             contentPadding = PaddingValues(
                 top = innerPadding.calculateTopPadding(),
@@ -138,13 +134,11 @@ fun DashboardScreen(
                     UsageCard(
                         title = stringResource(R.string.cpu_usage),
                         value = String.format(Locale.US, "%.1f%%", state.cpuPercent),
-                        detail = if (state.status.running) "pid ${state.status.pid}" else "",
                         modifier = Modifier.weight(1f),
                     )
                     UsageCard(
                         title = stringResource(R.string.mem_usage),
                         value = String.format(Locale.US, "%.1f%%", state.memPercent),
-                        detail = if (state.memBytes > 0) formatBytes(state.memBytes) else "",
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -219,7 +213,7 @@ private fun ServiceCard(state: UiState, viewModel: AppViewModel, modifier: Modif
                 ""
             }
             if (uptime.isNotBlank()) {
-                "${stringResource(R.string.status_running)} · ${stringResource(R.string.dashboard_uptime)} $uptime"
+                "${stringResource(R.string.dashboard_uptime)} $uptime"
             } else {
                 stringResource(R.string.status_running)
             }
@@ -292,16 +286,16 @@ private fun ServiceCard(state: UiState, viewModel: AppViewModel, modifier: Modif
 }
 
 @Composable
-private fun UsageCard(title: String, value: String, detail: String, modifier: Modifier = Modifier) {
+private fun UsageCard(title: String, value: String, modifier: Modifier = Modifier) {
     AppCard(modifier = modifier) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text(text = title, style = MiuixTheme.textStyles.body2, color = colorScheme.onSurface)
-            Spacer(Modifier.height(8.dp))
-            Text(text = value, style = MiuixTheme.textStyles.headline1, color = colorScheme.onSurfaceVariantSummary)
-            if (detail.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(text = detail, style = MiuixTheme.textStyles.footnote2, color = colorScheme.onSurfaceVariantSummary)
-            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = value,
+                style = MiuixTheme.textStyles.headline1.copy(fontSize = 30.sp, fontWeight = FontWeight.Bold),
+                color = colorScheme.onSurface,
+            )
         }
     }
 }

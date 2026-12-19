@@ -7,7 +7,7 @@
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-19 09:06）：模块 v1.0.17、控制器 v1.0.9。第 19 节为订阅更新提速：跳过 `mihomo -t`（BuildFast）、4s 探测超时 + 45s Body 兜底、auto 直连优先、loadCertPool 缓存、UpdateAll 三并发拉取+串行提交；真机单次更新 2697ms→约 1.3–1.5s、更新全部约 3.4s，核心正常。v1.0.16 的 DNS 回退修复见第 18 节。提交与 Release 状态以第 19 节为准。**
+**最新状态（2026-12-19 11:10）：模块 v1.0.18、控制器 v1.0.10。第 20 节为本轮成果：统一延迟 `unified-delay: true` 默认开启（新装默认 + `mihomoctl init` 幂等补写，真机已验证）；控制器四主 Tab 改单行顶层大标题（`SingleRowTopAppBar`）、节点页测速图标/自定义订阅切换栏/Smart 活跃节点副文案/延迟阈值、设置页去磁贴入口并重做关于页、订阅卡片改为图标操作方案 A（`↻` + `⋯` 面板/复制链接/整卡进编辑）、订阅编辑页改版（`SmallTopAppBar`、唯一「保存并更新」、中性输入框、折叠高级选项）。已重建 `dist/MioBPF-v1.0.18.zip` 并提交推送 `origin/main`；未创建 GitHub Release。**
 
 **v1.0.15 发布时状态（2026-12-18 20:30）：模块 v1.0.15、控制器 v1.0.9。第 17 节修复 direct 订阅的 FakeIP 劫持并让真正卸载默认清理持久数据，README 增加使用要求，ZIP 已重构建并通过 Go 单测、隔离卸载回归和真机验证。提交 `31cd10f` 已推送到 `origin/main`，GitHub Release `v1.0.15` 已发布（id `487862002`），ZIP 与 APK 附件均为 `uploaded`，`releases/latest` 当时指向 v1.0.15，详见 17.4。**
 
@@ -41,8 +41,8 @@ MioBPF 是面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 
   | `0c561c1` | v1.0.10 代理范围三选项 |
   | `70821c1` | v1.0.9 模块内置控制器 APK |
   | `31afe68` | v1.0.8 + 控制器 v1.0.4 同步 |
-- 发布渠道：GitHub Releases；当前标签 `v1.0.11`（另有 `v1.0.10`、`v1.0.9`）。
-- 工作区状态：干净（无未提交改动）。
+- 发布渠道：GitHub Releases（历史标签至 `v1.0.17`）；`v1.0.18` 尚未创建 Release。
+- 工作区状态：v1.0.18 / 控制器 v1.0.10 改动已提交并推送至 `origin/main`（不含 Release）。
 
 ### 2.2 关键目录
 
@@ -751,3 +751,31 @@ mihomoctl start
 
 - 模块 **v1.0.17**（versionCode `20261229`），控制器 **v1.0.9**（code 10）未变。`dist/MioBPF-v1.0.17.zip` 28,736,955 B / SHA-256 `b15580c06967d3d89d3fa76dbad865e545bd7159b9bff2794da8c4beb2ea1963`；内置 `build/mihomoctl-arm64` SHA-256 `36795f7cab507685f5d52f8812650862b8e8d86aefa9d2f79731f5ee304175c5`；控制器 APK SHA-256 `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`。
 - 提交与 Release 状态：见本文件开头“最新状态”及本轮同步记录。
+
+---
+
+## 20. v1.0.18 + 控制器 v1.0.10：统一延迟 + 控制器 UI 全面改版（2026-12-19）
+
+### 20.1 统一延迟（默认开启，App 不加开关）
+
+- `module/defaults/base.yaml` 新增 `unified-delay: true`（测速按 RTT 口径，不影响转发）。
+- `mihomoctl/internal/configx/unifieddelay.go`：`EnsureUnifiedDelayFragment(p)` 仅当 `unified-delay` 键缺失时写入 `true`，显式 `false` 不覆盖，保留注释/键序；`cmdInit` 调用并输出 `unified_delay_added`；旧安装升级时走既有 `Build → Commit → ReloadConfig` 自动热重载。新增 `unifieddelay_test.go`。
+- 真机：`init` 返回 `unified_delay_added:true`，`config/base.yaml:22` 与 `runtime/config.yaml:214` 均生效；二次 `init` 返回 `false`；热重载后核心 `reachable:true`。
+
+### 20.2 控制器 v1.0.10 UI 改版
+
+- 新增 `ui/component/SingleRowTopAppBar`：单行顶层大标题 + 同行 actions（`statusBarsPadding()` 在 `height(64.dp)` 之前；标题 `weight(1f)` + 单行省略）；四主 Tab 页替换 `AdaptiveTopAppBar` 并清掉 `scrollBehavior`/`nestedScroll`；二级页保持 `AdaptiveTopAppBar`。
+- 仪表盘：CPU/内存卡去 pid/MB，仅标题 + 30sp 加粗百分比；服务副标题去掉「运行中 ·」。
+- 设置页：移除「状态栏磁贴」入口并清理 `onRequestAddTile` 参数链；关于页改为 `MioBPF` 标题 + `InfoRow` 三行版本 + `ArrowPreference("GitHub 仓库")`。
+- 节点页：顶栏测速改 `IconButton` + `ic_speed.xml` 闪电图标（测速中原地 20dp 主题色转圈）；订阅切换栏改自定义 `Row+horizontalScroll`；`MihomoApi.Traffic` 解析 `/connections[].chains`，`activeSmartNodes()` 仅统计含 `Smart · <subName>` 的连接，取 `chains[0]` -> `节点名` / `节点名 (+N)` / 空闲 `自动`；延迟阈值 `<300 绿 / 300–600 橙 / >600 红`。
+- 订阅卡片（方案 A）：标题（正常无徽章，仅失败/未更新显示）+ 3dp 进度条（≥90% 橙 / 满额红）+ 左侧两行摘要（`used / total · N 节点`、`剩 X 天 / 今天到期 / 已过期 · 更新于 MM-DD HH:mm`，≤7 天橙、过期红，单行省略） + 右侧 36dp 圆形 `↻`（更新中原地转圈禁用）与 `⋯`（`OverlayDialog`：编辑 / 复制订阅链接 / 红色删除 -> 二次确认）；整卡点击进编辑（更新中禁用）。`copySubscriptionUrl` 用 `sub get` 取完整 URL + `ClipData` 的 `IS_SENSITIVE` 扩展位，不占 busy。`UsageBar` 新增 `height` 参数（默认 6dp，卡片传 3dp）。
+- 订阅编辑页：顶栏改 `SmallTopAppBar`（仅返回 + 紧凑标题）；去掉右上 ✓，底部 `bottomBar` 唯一整宽「保存并更新」（保存中原地转圈）；`saveSubscription(originalName, draft, onResult)` 去掉 `andUpdate`（编辑后总是更新）；输入框统一 `surfaceContainer` 背景 + 淡占位符；顺序改 自动更新 → 更新间隔（关闭置灰）→ 更新方式；「节点筛选 + 高级请求设置」合并为默认折叠的「高级选项」卡片（只包含 / 排除 / 自定义请求头 minLines=2）；名称提示精简为「留空则自动获取订阅名称」。
+
+### 20.3 验证与产物
+
+- `gofmt` 干净、`go test ./...` 全过；Gradle `testDebugUnitTest` + `assembleRelease` 通过；真机验证四页布局、节点测速/副文案、订阅卡片/菜单/复制/更新转圈、编辑页折叠展开与编辑态；证据在 `docs/v1019-ui/README.md` 与 `docs/v1018-ui/`。
+- 模块 **v1.0.18**（versionCode `20261230`），控制器 **v1.0.10**（versionCode 11）。
+  - `dist/MioBPF-v1.0.18.zip`：28,736,667 B，SHA-256 `219adc2bd9e96226ecc16699152a190462394810b99926bfcea8b353ebf2c79a`（内含 controller v1.0.10，无 webroot，`defaults/base.yaml` 含 `unified-delay: true`）
+  - `dist/MioBPF-Controller-v1.0.10.apk`：1,521,035 B，SHA-256 `80162735823cc37a32b916033873a6ddda71f6733a93a57a70297c5c810f8e15`
+  - 内置 `build/mihomoctl-arm64`：SHA-256 `6377ed2b692f19f6a848a01f66088da732ebff82ba63d8ec6f9b8c72618296ef`（与真机验证二进制一致）
+- 说明：本轮按要求仅提交推送 `origin/main`，**未创建 GitHub Release**；真机模块仍运行旧安装目录（模块 zip 未刷入），CLI 已为 v1.0.18 对应二进制并已启用 `unified-delay`，App 已是 v1.0.10。

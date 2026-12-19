@@ -63,6 +63,8 @@
     <string name="nodes_no_subs">暂无订阅，请先在“订阅”页添加，所有已导入订阅默认挂载</string>
     <string name="nodes_delay_testing">测速中…</string>
     <string name="nodes_delay_timeout">超时</string>
+    <string name="node_smart_idle">自动</string>
+    <string name="node_smart_more">%1$s (+%2$d)</string>
     <string name="node_smart_auto">SMART（自动选路）</string>
     <string name="node_direct">直连</string>
     <string name="node_none">未选择</string>
@@ -76,9 +78,18 @@
     <string name="subs_enable">启用</string>
     <string name="subs_in_use">使用中</string>
     <string name="subs_disabled">未启用</string>
-    <string name="subs_empty">还没有订阅，点击右上角 + 添加</string>
+    <string name="subs_empty">还没有订阅</string>
+    <string name="subs_more">更多</string>
+    <string name="subs_quota_nodes">%1$s / %2$s · %3$d 节点</string>
+    <string name="subs_used_nodes">已用 %1$s · %2$d 节点</string>
+    <string name="subs_expire_days">剩 %1$d 天</string>
+    <string name="subs_expire_today">今天到期</string>
+    <string name="subs_expired_days">已过期 %1$d 天</string>
+    <string name="subs_updated_short">更新于 %1$s</string>
+    <string name="subs_never_updated">未更新</string>
+    <string name="subs_copy_url">复制订阅链接</string>
     <string name="subs_name">订阅名称</string>
-    <string name="subs_name_hint">留空则使用机场名称：Profile-Title → 下载文件名 → 域名 → “订阅”</string>
+    <string name="subs_name_hint">留空则自动获取订阅名称</string>
     <string name="subs_url">订阅 URL</string>
     <string name="subs_ua">User-Agent（可选，默认 clash.meta）</string>
     <string name="subs_interval">更新间隔（小时，0 为不自动）</string>
@@ -100,10 +111,9 @@
     <string name="subs_edit_title">编辑订阅</string>
     <string name="subs_save_and_update">保存并更新</string>
     <string name="subs_section_basic">基本信息</string>
-    <string name="subs_section_filter">筛选与连接</string>
-    <string name="subs_section_advanced">高级请求设置</string>
+    <string name="subs_section_advanced">高级选项</string>
     <string name="subs_load_failed">读取订阅失败，请返回重试</string>
-    <string name="subs_interval_short">更新间隔（1–720 小时）</string>
+    <string name="subs_interval_short">更新间隔</string>
     <string name="subs_form_auto_update">自动更新</string>
     <string name="subs_form_filter">只包含（正则，可选）</string>
     <string name="subs_form_exclude">排除（正则，可选）</string>
@@ -127,9 +137,6 @@
     <string name="settings_core_summary">查看版本与 SHA，支持更新与自动回滚</string>
     <string name="settings_autostart">开机自启动</string>
     <string name="settings_autostart_summary">关闭后重启设备不会自动启动服务，可随时手动开启</string>
-    <string name="settings_tile">状态栏磁贴</string>
-    <string name="settings_tile_summary">一键启停 MioBPF</string>
-    <string name="settings_tile_hint">请在系统快捷开关编辑界面中手动添加 MioBPF 磁贴（长按磁贴可打开本应用）</string>
     <string name="settings_theme">主题</string>
     <string name="settings_logs">日志</string>
     <string name="settings_logs_summary">查看核心日志与服务日志</string>
@@ -139,9 +146,6 @@
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
-    <string name="tile_added">磁贴已添加</string>
-    <string name="tile_already_added">磁贴已存在</string>
-    <string name="tile_add_failed">未添加磁贴，请在快捷开关中手动添加</string>
 
     <!-- Apps -->
     <string name="apps_title">分应用代理</string>
@@ -182,6 +186,8 @@
 
     <!-- About -->
     <string name="about_desc">MioBPF 控制器 — 面向 mihomo eBPF 模块的图形化管理器</string>
+    <string name="about_github">GitHub 仓库</string>
+    <string name="about_github_summary">查看源码、更新与问题反馈</string>
     <string name="app_version">控制器版本</string>
     <string name="module_version">模块版本</string>
 </resources>

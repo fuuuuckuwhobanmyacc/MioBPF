@@ -325,6 +325,10 @@ func cmdInit(args []string) (any, error) {
 	if portErr != nil {
 		return fail(errs.Wrap(errs.CodeInternal, portErr, "ensure mixed-port in config/base.yaml"))
 	}
+	unifiedDelayAdded, udErr := configx.EnsureUnifiedDelayFragment(p)
+	if udErr != nil {
+		return fail(errs.Wrap(errs.CodeInternal, udErr, "ensure unified-delay in config/base.yaml"))
+	}
 	// Rebuild on every install/init when a runtime already exists. This is how
 	// config-generation changes without a meta schema bump (for example the
 	// UID 0 eBPF exclusion needed by direct subscription fetches) reach
@@ -356,19 +360,20 @@ func cmdInit(args []string) (any, error) {
 	}
 	// Remove leftover diagnostic bundles from older versions (the rotating
 	// logs stay; only temporary diagnostic JSON is cleared during upgrade).
-	if migratedSubs || portAdded {
+	if migratedSubs || portAdded || unifiedDelayAdded {
 		diagnosex.CleanupOldDiagnostics(p, "")
 	}
 	return obj(map[string]any{
-		"data_dir":          p.DataDir,
-		"module_dir":        p.ModuleDir,
-		"runtime_dir":       p.RuntimeDir,
-		"initialized":       initialized,
-		"preserved":         preserved,
-		"secret_generated":  secret != "",
-		"play_migration":    playMigration,
-		"sub_meta_migrated": migratedSubs,
-		"mixed_port_added":  portAdded,
+		"data_dir":            p.DataDir,
+		"module_dir":          p.ModuleDir,
+		"runtime_dir":         p.RuntimeDir,
+		"initialized":         initialized,
+		"preserved":           preserved,
+		"secret_generated":    secret != "",
+		"play_migration":      playMigration,
+		"sub_meta_migrated":   migratedSubs,
+		"mixed_port_added":    portAdded,
+		"unified_delay_added": unifiedDelayAdded,
 	}), nil
 }
 

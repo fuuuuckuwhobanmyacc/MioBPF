@@ -1,5 +1,7 @@
 package com.miobpf.manager.feature.subscriptions
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,13 +13,12 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,20 +37,23 @@ import com.miobpf.manager.R
 import com.miobpf.manager.UiState
 import com.miobpf.manager.core.SubInfo
 import com.miobpf.manager.core.SubscriptionDraft
-import com.miobpf.manager.ui.component.AdaptiveTopAppBar
 import com.miobpf.manager.ui.component.BackIconButton
 import com.miobpf.manager.ui.component.BlurredBar
 import com.miobpf.manager.ui.component.HintCard
 import com.miobpf.manager.ui.component.rememberBlurBackdrop
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -82,10 +87,9 @@ private fun editorFormOf(sub: SubInfo) = SubscriptionEditorForm(
 )
 
 /**
- * NetProxy-style full-screen subscription editor. The only action is the
- * top-right check ("保存并更新"): existing subscriptions are edited then
- * updated; a new subscription is created by `sub add`, which already performs
- * its first download/validation.
+ * NetProxy-style full-screen subscription editor.
+ * The only action is the bottom "保存并更新" button; the top bar is a compact
+ * secondary-page title with just a back button.
  */
 @Composable
 fun SubscriptionEditorScreen(
@@ -95,7 +99,6 @@ fun SubscriptionEditorScreen(
     onBack: () -> Unit,
 ) {
     val isNew = editName.isBlank()
-    val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
     val barColor = if (backdrop != null) Color.Transparent else colorScheme.surface
     var currentName by remember(editName) { mutableStateOf(editName) }
@@ -103,6 +106,7 @@ fun SubscriptionEditorScreen(
     var loading by remember(editName) { mutableStateOf(!isNew) }
     var loadFailed by remember(editName) { mutableStateOf(false) }
     var errorText by remember(editName) { mutableStateOf<String?>(null) }
+    var advancedExpanded by remember(editName) { mutableStateOf(false) }
 
     LaunchedEffect(editName) {
         if (editName.isBlank()) return@LaunchedEffect
@@ -131,6 +135,14 @@ fun SubscriptionEditorScreen(
     }
     val intervalLabels = remember(intervalOptions) { intervalOptions.map { "$it 小时" } }
 
+    // Match the neutral card surface; keep the placeholder clearly lighter
+    // than real input text so an empty field never reads as pre-filled.
+    val fieldColors = TextFieldDefaults.textFieldColors(
+        backgroundColor = colorScheme.surfaceContainer,
+        labelColor = colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f),
+        borderColor = colorScheme.primary,
+    )
+
     fun submit() {
         if (!canSubmit) return
         if (form.url.isBlank()) {
@@ -153,7 +165,7 @@ fun SubscriptionEditorScreen(
             headersText = form.headersText,
         )
         val original = currentName.takeIf { it.isNotBlank() }
-        viewModel.saveAndUpdateSubscription(original, draft) { savedName, completed ->
+        viewModel.saveSubscription(original, draft) { savedName, completed ->
             if (savedName != null) currentName = savedName
             if (completed && savedName != null) onBack()
         }
@@ -162,27 +174,41 @@ fun SubscriptionEditorScreen(
     Scaffold(
         topBar = {
             BlurredBar(backdrop) {
-                AdaptiveTopAppBar(
+                SmallTopAppBar(
                     title = stringResource(if (isNew) R.string.subs_add else R.string.subs_edit_title),
                     color = barColor,
-                    scrollBehavior = scrollBehavior,
                     navigationIcon = { BackIconButton(onClick = onBack) },
-                    actions = {
-                        if (saving) {
-                            Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                                InfiniteProgressIndicator(modifier = Modifier.size(22.dp))
-                            }
-                        } else {
-                            IconButton(onClick = { submit() }, enabled = canSubmit) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = stringResource(R.string.subs_save_and_update),
-                                    tint = if (canSubmit) colorScheme.onSurface else colorScheme.onSurfaceVariantSummary,
-                                )
-                            }
-                        }
-                    },
                 )
+            }
+        },
+        bottomBar = {
+            BlurredBar(backdrop) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(barColor)
+                        .navigationBarsPadding()
+                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+                ) {
+                    Button(
+                        onClick = { submit() },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = canSubmit,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) {
+                        if (saving) {
+                            InfiniteProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = colorScheme.primary,
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(R.string.subs_save_and_update),
+                                style = MiuixTheme.textStyles.button,
+                            )
+                        }
+                    }
+                }
             }
         },
         contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
@@ -192,10 +218,10 @@ fun SubscriptionEditorScreen(
             contentPadding = PaddingValues(
                 start = 12.dp,
                 end = 12.dp,
-                top = innerPadding.calculateTopPadding() + 6.dp,
-                bottom = innerPadding.calculateBottomPadding() + 8.dp,
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                bottom = innerPadding.calculateBottomPadding() + 16.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (loading) {
                 item {
@@ -222,6 +248,7 @@ fun SubscriptionEditorScreen(
                             onValueChange = { form = form.copy(name = it) },
                             label = stringResource(R.string.subs_name),
                             singleLine = true,
+                            colors = fieldColors,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         if (isNew) {
@@ -239,6 +266,7 @@ fun SubscriptionEditorScreen(
                             singleLine = false,
                             minLines = 2,
                             maxLines = 4,
+                            colors = fieldColors,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -246,20 +274,10 @@ fun SubscriptionEditorScreen(
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column {
-                            OverlayDropdownPreference(
-                                title = stringResource(R.string.subs_interval_short),
-                                items = intervalLabels,
-                                selectedIndex = intervalOptions.indexOf(form.updateIntervalHours).coerceAtLeast(0),
-                                enabled = !saving,
-                                onSelectedIndexChange = { index ->
-                                    intervalOptions.getOrNull(index)?.let { hours ->
-                                        form = form.copy(updateIntervalHours = hours)
-                                        errorText = null
-                                    }
-                                },
-                            )
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -276,6 +294,18 @@ fun SubscriptionEditorScreen(
                                 )
                             }
                             OverlayDropdownPreference(
+                                title = stringResource(R.string.subs_interval_short),
+                                items = intervalLabels,
+                                selectedIndex = intervalOptions.indexOf(form.updateIntervalHours).coerceAtLeast(0),
+                                enabled = form.autoUpdate && !saving,
+                                onSelectedIndexChange = { index ->
+                                    intervalOptions.getOrNull(index)?.let { hours ->
+                                        form = form.copy(updateIntervalHours = hours)
+                                        errorText = null
+                                    }
+                                },
+                            )
+                            OverlayDropdownPreference(
                                 title = stringResource(R.string.subs_update_mode),
                                 items = modeLabels,
                                 selectedIndex = updateModeValues.indexOf(form.updateMode).coerceAtLeast(0),
@@ -290,51 +320,67 @@ fun SubscriptionEditorScreen(
                     }
                 }
                 item {
-                    Text(
-                        text = stringResource(R.string.subs_section_filter),
-                        modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-                        style = MiuixTheme.textStyles.title4,
-                        color = colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextField(
-                            value = form.filter,
-                            onValueChange = { form = form.copy(filter = it) },
-                            label = stringResource(R.string.subs_form_filter),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        TextField(
-                            value = form.excludeFilter,
-                            onValueChange = { form = form.copy(excludeFilter = it) },
-                            label = stringResource(R.string.subs_form_exclude),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { advancedExpanded = !advancedExpanded }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.subs_section_advanced),
+                                    modifier = Modifier.weight(1f),
+                                    style = MiuixTheme.textStyles.body1,
+                                    color = colorScheme.onSurface,
+                                )
+                                Icon(
+                                    imageVector = MiuixIcons.ChevronForward,
+                                    contentDescription = null,
+                                    modifier = Modifier.graphicsLayer {
+                                        rotationZ = if (advancedExpanded) -90f else 90f
+                                    },
+                                    tint = colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                            if (advancedExpanded) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    TextField(
+                                        value = form.filter,
+                                        onValueChange = { form = form.copy(filter = it) },
+                                        label = stringResource(R.string.subs_form_filter),
+                                        singleLine = true,
+                                        colors = fieldColors,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    TextField(
+                                        value = form.excludeFilter,
+                                        onValueChange = { form = form.copy(excludeFilter = it) },
+                                        label = stringResource(R.string.subs_form_exclude),
+                                        singleLine = true,
+                                        colors = fieldColors,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    TextField(
+                                        value = form.headersText,
+                                        onValueChange = { form = form.copy(headersText = it) },
+                                        label = stringResource(R.string.subs_form_headers),
+                                        singleLine = false,
+                                        minLines = 2,
+                                        maxLines = 6,
+                                        colors = fieldColors,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
                     }
-                }
-                item {
-                    Text(
-                        text = stringResource(R.string.subs_section_advanced),
-                        modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-                        style = MiuixTheme.textStyles.title4,
-                        color = colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                item {
-                    TextField(
-                        value = form.headersText,
-                        onValueChange = { form = form.copy(headersText = it) },
-                        label = stringResource(R.string.subs_form_headers),
-                        singleLine = false,
-                        minLines = 1,
-                        maxLines = 6,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
                 errorText?.let { msg ->
                     item {

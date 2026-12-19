@@ -1,12 +1,8 @@
 package com.miobpf.manager
 
-import android.app.StatusBarManager
-import android.graphics.drawable.Icon
-import android.content.ComponentName
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -50,7 +46,6 @@ import com.miobpf.manager.feature.subscriptions.SubscriptionsScreen
 import com.miobpf.manager.feature.subscriptions.SubscriptionEditorScreen
 import com.miobpf.manager.navigation.MainBottomBar
 import com.miobpf.manager.navigation.MainTab
-import com.miobpf.manager.service.MioBpfTileService
 import com.miobpf.manager.ui.component.rememberBlurBackdrop
 import com.miobpf.manager.ui.theme.MioBpfTheme
 import com.miobpf.manager.ui.theme.THEME_SYSTEM
@@ -160,7 +155,6 @@ class MainActivity : ComponentActivity() {
                                 onTabChanged = { mainTab = it },
                                 themeMode = themeMode,
                                 onThemeChange = { themeMode = it },
-                                onRequestAddTile = { requestAddTile() },
                                 onOpenApps = { push(Route.Apps) },
                                 onOpenRules = { push(Route.Rules) },
                                 onOpenProbe = { push(Route.Probe) },
@@ -189,33 +183,6 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
-    private fun requestAddTile() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching {
-                val sbm = getSystemService(StatusBarManager::class.java)
-                val component = ComponentName(this, MioBpfTileService::class.java)
-                sbm.requestAddTileService(
-                    component,
-                    getString(R.string.tile_label),
-                    Icon.createWithResource(this, R.drawable.ic_qs_inactive),
-                    mainExecutor,
-                ) { result ->
-                    val msg = when (result) {
-                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> getString(R.string.tile_added)
-                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> getString(R.string.tile_already_added)
-                        else -> getString(R.string.tile_add_failed)
-                    }
-                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                }
-            }.onFailure {
-                Toast.makeText(this, R.string.tile_add_failed, Toast.LENGTH_SHORT).show()
-            }
-        } else {
-            Toast.makeText(this, R.string.settings_tile_hint, Toast.LENGTH_LONG).show()
-        }
-    }
-
 }
 
 @Composable
@@ -226,7 +193,6 @@ private fun MainPager(
     onTabChanged: (Int) -> Unit,
     themeMode: String,
     onThemeChange: (String) -> Unit,
-    onRequestAddTile: () -> Unit,
     onOpenApps: () -> Unit,
     onOpenRules: () -> Unit,
     onOpenProbe: () -> Unit,
@@ -298,7 +264,6 @@ private fun MainPager(
                     blurBackdrop = backdrop,
                     themeMode = themeMode,
                     onThemeChange = onThemeChange,
-                    onRequestAddTile = onRequestAddTile,
                     onOpenApps = onOpenApps,
                     onOpenRules = onOpenRules,
                     onOpenProbe = onOpenProbe,

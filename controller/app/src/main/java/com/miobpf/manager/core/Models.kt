@@ -123,6 +123,42 @@ fun nodeDisplayName(node: NodeInfo): String =
         } else node.name
     }
 
+/** Strip a leading "[provider] " prefix from a raw proxy name. */
+fun stripProviderPrefix(name: String): String =
+    name.replace(Regex("^\\[[^\\]]+] "), "")
+
+/**
+ * Distinct outbound node display names actively used by one Smart group.
+ *
+ * A connection belongs to a Smart group only when its chains contain the
+ * exact group name (manual per-node selections have no Smart chain, so their
+ * traffic is never attributed here). chains[0] is the real outbound node.
+ */
+fun activeSmartNodes(
+    traffic: MihomoApi.Traffic?,
+    smartGroup: String,
+    nodes: NodesData,
+): List<String> {
+    val chains = traffic?.chains ?: return emptyList()
+    return chains.asSequence()
+        .filter { smartGroup in it }
+        .mapNotNull { it.firstOrNull() }
+        .filter { raw ->
+            raw.isNotBlank() &&
+                raw != "DIRECT" &&
+                raw != "REJECT" &&
+                raw != "REJECT-DROP" &&
+                raw != "PASS" &&
+                raw != "COMPATIBLE" &&
+                !raw.startsWith(SMART_GROUP_PREFIX)
+        }
+        .map { raw ->
+            nodes.nodes[raw]?.let { nodeDisplayName(it) } ?: stripProviderPrefix(raw)
+        }
+        .distinct()
+        .toList()
+}
+
 data class SubscriptionDraft(
     val name: String = "",
     val url: String = "",
