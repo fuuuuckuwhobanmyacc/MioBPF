@@ -1,5 +1,7 @@
 # MioBPF 开发与工程说明
 
+> **v1.0.23 更新（2026-12-19，模块/控制器 v1.0.23）**：阶段 1A–2c + `metrics.proc` 收尾：免 Root UDS 常驻守护进程（`@miobpf_ctl` + `SO_PEERCRED` + 帧协议/命令白名单/`api.request`/`logs.tail`/`file.read`/`metrics.proc`）、`DaemonClient` 与 `ModuleRepository`/`MihomoApi`/`procMetrics` 迁移及 `RootShell` fallback、`service.sh` 常驻 daemon（`autostart=off` 仍常驻）与 `uninstall.sh` 清理、`delay` 白名单、`dns-guard.sh` IPv4/IPv6 独立 MARK 与规则校验；`core update/rollback` 等仍持 `LockFile`（未拆）。详见 [phase2-daemon-design.md](phase2-daemon-design.md)。
+>
 > **v1.0.22 更新（2026-12-19，模块/控制器 v1.0.22）**：修复全新安装默认关闭自启时，手动启动核心后热点/USB 下联网卡晚出现不自动挂载的问题。`module/service.sh` 的 `--rules-watch` 循环每 15 秒在规则检查后无条件执行 `"$CTL" shared sync >/dev/null 2>&1 || true`（不 grep YAML，不依赖开机主循环；是否共享模式由 `iface.ModeOf(cfg)` 判断 eBPF listener，local 为快速 no-op）；`mihomoctl shared sync` 新增 `sharedSyncDelta`：同时比对 detected、inbound fragment declared 与 runtime `shared.interface`，`added` 或 `missing_runtime` 非空即 `Build→Commit→ReloadConfig` 热重载（不重启核心），输出新增 `missing_runtime`；其余不变。详见 [handover.md](handover.md) 第 25 节。
 >
 > **v1.0.21 更新（2026-12-19，控制器 v1.0.21）**：离线规则集每 24 小时自动更新：`config/rules-auto-update.conf`（默认 on）+ `data/rules-auto-update.json` + `data/rules-auto-update.next`（epoch）；`mihomoctl start/restart` 成功后单实例拉起 `service.sh --rules-watch`（核心停止自动退出）；仅当核心运行且可达、到期才调 `rules update --if-due`；自动任务拆锁（独立 auto 锁无锁下载，直连 15s 失败转本机 mixed-port 45s，再拿全局锁复查 due/SHA/核心状态），SHA-256 相同 `unchanged` 不写盘/不重载/不重启，`cn_ip` 变化才经 `proc.RestartIfNotStopped` 单锁守卫重启；核心被用户停止则回滚并跳过、不计失败；失败 1h→2h→4h→6h 退避。CLI 新增 `rules update --if-due`、`rules auto-update [on|off]`、`rules list` 附 `auto_update`；控制器规则集页新增开关与状态。同版本二级页/设置页 UI 重构：新增共享 `SecondaryTopBar`（单行 ←+标题+actions，`statusBarsPadding` 在 `height(64.dp)` 前保证 `innerPadding` 对齐）、`SelectionTabs`（节点订阅切换与日志等分 Tab 复用）、`CircleActionButton`（订阅与规则卡复用）；`BlurredBar` blend alpha 0.8→0.94、设置/二级页顶栏 `surface.copy(alpha=0.92f)`；`rules list` 对缺失源补 `missing:true`；控制器 `UiState.rulesUpdating/rulesUpdatingAll` 驱动顶栏与卡片转圈。详见第 4.7 节与 [handover.md](handover.md) 第 23 节；日志页定稿（最新在上、核心按行倒序、服务日志块级倒序且多行 JSON 整块保序、`formatLogsNewestFirst` / `formatServiceLogsNewestFirst`、`loadLogs` 成功回调回顶、Tab 固定在 `Column` 顶部、`DetailScaffold(barColor=…)` 日志页不透明顶栏）与最终产物/发布记录见 [handover.md](handover.md) 第 24 节。
@@ -21,8 +23,8 @@
 
 | 路径 | 说明 |
 |---|---|
-| `dist/MioBPF-v1.0.22.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集与内置控制器 APK；GitHub Release 唯一附件 |
-| `dist/MioBPF-Controller-v1.0.22.apk` | Android 控制器 App 本地构建中间产物（同时已内置于模块包，不随 Release 单独发布） |
+| `dist/MioBPF-v1.0.23.zip` | 可刷入模块包（Magisk / KernelSU / APatch），含固定核心、CLI、默认配置、离线规则集与内置控制器 APK；GitHub Release 唯一附件 |
+| `dist/MioBPF-Controller-v1.0.23.apk` | Android 控制器 App 本地构建中间产物（同时已内置于模块包，不随 Release 单独发布） |
 | `controller/` | 控制器 App 源码（Kotlin + Jetpack Compose + Miuix 0.9.4） |
 | `module/` | 模块源目录（`module.prop`、`defaults/`、`bin/mihomo`、脚本） |
 | `mihomoctl/` | Go 控制 CLI 源码（`gopkg.in/yaml.v3` Node API、单元测试） |
@@ -36,10 +38,10 @@
 
 当前构建哈希：
 
-- `dist/MioBPF-v1.0.22.zip`：`45892b76a0bea3485290f7fc8f4ea28d4b46dff7bef5889583318ba041f9d5d2`（29,832,454 字节）
-- `dist/MioBPF-Controller-v1.0.22.apk`：`159513a51ae4ba1a676f6f67c4542b327e333a2fb42b02d972b8622754f66e5b`（1,604,991 字节）
+- `dist/MioBPF-v1.0.23.zip`：`72790e845d4d0b4725b8467b756065195ce1c55f0f8e2814ad4080a66bde7564`（29,901,859 字节）
+- `dist/MioBPF-Controller-v1.0.23.apk`：`facf307cfe24e61c7a9ab10088828a9dac86afaaf7709ffb7e4467a34edcb894`（1,604,991 字节）
 - `module/bin/mihomo`（固定核心）：`d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`
-- `build/mihomoctl-arm64`：`e04fd802b4183c610a8de240bf202be8d835ba643457353e0d30a5e16cf9d649`
+- `build/mihomoctl-arm64`：`4af3a5de9a752cd560b483e2264f61e3dd41ed9be10776e4ffbf7faa7873b684`
 - 离线规则：`cn_ip.mrs` `aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7`；`cn_domain.mrs` `0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6`
 
 命名约定：模块显示名与仓库名为 **MioBPF**；Magisk 模块 id 与持久数据路径仍为 `mihomo-ebpf`（`/data/adb/modules/mihomo-ebpf/`、`/data/adb/mihomo-ebpf/`），以兼容既有安装与覆盖升级。

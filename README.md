@@ -5,9 +5,18 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.0.22**（内置控制器 v1.0.22，与模块同版本号）
+- 当前版本：**模块 v1.0.23**（内置控制器 v1.0.23，与模块同版本号）
 - 适用：Android arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
+
+## v1.0.23 更新说明
+
+- **免 Root UDS 守护进程（重点）**：模块新增常驻 root 守护进程 `mihomoctl daemon run`，监听抽象 UDS `@miobpf_ctl`，通过 `SO_PEERCRED` 校验 App UID，带 4 字节大端长度头 + JSON 帧、`meta.version` 协议握手与命令白名单。控制器新增 `DaemonClient`，状态、启停、节点测速（`delay`）、订阅、规则、分应用、核心管理、日志/诊断与 `api.request` 优先走 daemon；仪表盘 CPU/内存由只读 `metrics.proc` 提供，**日常从打开到轮询全程零 `su`，不给 App 授 Root 也能完整使用**。已在 OnePlus PKG110（Android 17）与 vivo V2217A（Android 16）的 KernelSU + SELinux Enforcing 下验证，无相关 `avc: denied`。
+- **`autostart=off` 时 daemon 常驻**：`service.sh` 在读取 `autostart.conf` 之前启动并守护 daemon（单实例锁 + 崩溃退避重启）；关闭自启只表示不自动拉起核心，daemon 仍常驻，App 可随时免 Root 手动启动/停止核心。`uninstall.sh` 会先停 supervisor 再停 daemon。
+- **RootShell fallback 保留**：daemon 不可达/协议不匹配时，`ModuleRepository`、`MihomoApi` 与 `procMetrics` 回退 `RootShell`（该路径需要 App 的 Root 授权）；daemon 恢复后同一 App 进程自动切回（真机实测约 2 秒），无需重启。
+- **`dns-guard.sh` 双栈修复**：IPv4/IPv6 按各自出口网卡独立记录 MARK；规则新增/删除做存在性校验，并报告 `active` / `partial` / `inactive` 状态，修复双栈 DNS 防漏规则残留与误判。
+- **稳定性**：`RootShell` 命令超时真正结束进程并区分 `timeout` / `no_su` / `exec_failed`；核心更新/回滚改为流式复制、磁盘快照并透传回滚错误；配置/核心构建缓存复用；HTTP 按地址使用独立超时；控制器 API 401 自动重读 secret 后重试一次。
+- 本版同时包含 v1.0.22（热点/USB 网卡晚出现自动同步、规则集自动更新、日志页最新在上等）的全部功能；阶段 3 的 `.git` 历史瘦身与发布签名切换另行决策，不在本版。
 
 ---
 
@@ -16,7 +25,7 @@
 | 要求 | 说明 |
 |---|---|
 | **设备架构** | 仅支持 **arm64-v8a（AArch64）Android**；不支持 armeabi-v7a、x86 或纯 32 位系统 |
-| **Root 权限** | 必须已安装并能正常使用 **Magisk / KernelSU / APatch**，且允许模块和控制器 App 取得 Root；没有 Root、Root 管理器无法加载模块或 App 未获授权时不可用 |
+| **Root 权限** | 必须已安装并能正常使用 **Magisk / KernelSU / APatch**（模块与核心自身需要 Root）。控制器 App 的日常操作与仪表盘显示通过常驻 UDS daemon 完成，**无需给 App 授 Root**；仅当 daemon 不可达/协议不匹配回退 RootShell 时才需要允许 App 取得 Root |
 | **内核 eBPF 能力** | 内核必须启用 cgroup v2、BPF 系统调用和 cgroup BPF hook（通常需要 `CONFIG_BPF`、`CONFIG_BPF_SYSCALL`、`CONFIG_CGROUP_BPF`），并能加载 mihomo eBPF 所需的 hooks、maps 与 helpers；Root 进程需能加载 BPF 并调整 cgroup/网络配置（涉及 `CAP_BPF` 或 `CAP_SYS_ADMIN`、`CAP_NET_ADMIN` 等内核能力）。**只有 Root 不等于支持**：厂商裁剪内核、未启用 cgroup v2 或缺少相应 hook/helper 的设备可能无法启动核心，本模块不修改内核 |
 | **热点 / USB 共享** | 基础本机代理使用 `local.data-plane: cgroup`；共享模式还依赖可用的下游网卡及所选共享数据面所需的 netns / TC / `bpf_sk_assign` 等能力，缺失时只能使用仅本机模式 |
 | **私人 DNS** | 必须设为 **关闭**（不要选“自动”）；否则 DNS 可能绕过 eBPF 劫持。修改后建议开关一次 Wi-Fi |
@@ -42,11 +51,12 @@
 | **分应用代理** | 按应用（含多用户/分身）选择走代理或直连 |
 | **出站模式** | 规则 / 全局 / 直连，下拉切换并即时生效 |
 | **控制器 App** | NetProxy 同款 Miuix 界面：仪表盘、节点、订阅、设置四页 |
+| **免 Root 控制通道** | 常驻 root UDS daemon（`@miobpf_ctl` + `SO_PEERCRED` 鉴权 + 帧协议/白名单）；App 通过 `DaemonClient` 完成状态、启停、测速、订阅、规则、日志、核心 API 与 CPU/内存指标；`autostart=off` 时 daemon 仍常驻；daemon 不可达自动回退 RootShell |
 | **状态栏磁贴** | 下拉一键启停代理；状态缓存防闪烁，长按打开 App |
 | **通话 / 应用兼容** | 默认豁免电话与 IMS；Google Play 下载已修复可完整安装 APK |
 | **ColorOS / Oplus 兼容** | 自动探测 Oplus netd 的 pinned UID 限制表；命中时清除 GMS / Play 商店 / GSF / ConfigUpdater 的限制 key，开机前 5 分钟 5 秒节奏自愈；其他机型零开销跳过（`config/oplus-gms.conf` 写 `off` 可关闭） |
 | **规则集自动更新** | 离线 `cn_ip` / `cn_domain` 每 24 小时自动检查一次（仅核心运行时；`cn_domain` 热重载，`cn_ip` 内容变化才重启核心，未变化零重启）；「设置 → 规则集」可开关并查看最近/下次时间 |
-| **开机自启** | 默认关闭（全新刷入后重启不会自动拉起核心）；可在设置页随时开启 |
+| **开机自启** | 默认关闭（全新刷入后重启不会自动拉起核心）；但免 Root UDS daemon 仍常驻，可在 App 随时手动启动核心；也可在设置页开启自启 |
 | **安全与脱敏** | 订阅/诊断输出自动脱敏；配置校验失败自动回滚 |
 
 ---
@@ -69,14 +79,14 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.22.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.23.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
    控制器 App 已内置在模块包中，刷入时自动安装/升级，无需单独下载 APK。
 
 3. **打开 App**  
-   启动 **MioBPF**，在 Root 管理器中允许一次 Root 权限。
+   启动 **MioBPF**。日常使用无需给 App 授 Root（控制操作由模块的常驻 UDS daemon 代理）；仅当 daemon 不可达回退 RootShell 时，才需要在 Root 管理器中允许 App 取得 Root。
 
 4. **关闭私人 DNS**  
    系统设置 → 网络 → 私人 DNS → **关闭**（不要选“自动”）。改完建议开关一次 Wi-Fi。
@@ -182,12 +192,12 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.0.22.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件 |
+| [MioBPF-v1.0.23.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件 |
 
 校验（当前版本）：
 
-- `MioBPF-v1.0.22.zip`
-  `45892b76a0bea3485290f7fc8f4ea28d4b46dff7bef5889583318ba041f9d5d2`
+- `MioBPF-v1.0.23.zip`
+  `72790e845d4d0b4725b8467b756065195ce1c55f0f8e2814ad4080a66bde7564`
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 
@@ -200,7 +210,7 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 | 项目 | 说明 |
 |---|---|
 | 架构 | 仅 **arm64-v8a** |
-| Root | 必需（Magisk / KernelSU / APatch） |
+| Root | 模块必需（Magisk / KernelSU / APatch）；控制器 App 日常无需授权，仅 daemon 回退 RootShell 时需要 |
 | 私人 DNS | 须设为「关闭」，否则 DNS 可能绕过接管 |
 | 同类模块 | 不可与 NetProxy、FlClash 模块等 eBPF/TUN 方案同时开启 |
 | 核心 | 固定 liuran001/mihomo eBPF 构建，请勿混用官方主线 |

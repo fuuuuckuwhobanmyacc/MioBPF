@@ -1,5 +1,7 @@
 # MioBPF 控制器（Android App）
 
+> **v1.0.23 更新（模块/控制器 v1.0.23，2026-12-19）**：免 Root UDS 守护进程（`mihomoctl daemon run`，抽象 `@miobpf_ctl`，`SO_PEERCRED` 校验 App UID，帧协议 v1 + `meta.version` 握手 + 命令白名单）；控制器新增 `DaemonClient`，状态/启停/测速/订阅/规则/日志/诊断/`api.request` 与 `metrics.proc`（仪表盘 CPU/内存）优先走 daemon，日常零 `su`、不给 App 授 Root 也可用；daemon 不可达/协议不匹配回退 RootShell，恢复后自动切回。`service.sh` 在 autostart 判断前启动常驻 daemon（单实例锁 + 崩溃退避），autostart=off 时 daemon 仍常驻供 App 启停核心；`dns-guard.sh` IPv4/IPv6 按网卡独立 MARK 并校验规则/状态；`RootShell` 超时与核心更新回滚等稳定性修复。
+>
 > **v1.0.22 更新（模块/控制器 v1.0.22，2026-12-19）**：修复全新安装（默认关闭自启）手动启动核心时，热点/USB 下联网卡晚出现后无法自动代理的问题。模块侧 `service.sh --rules-watch` 每 15 秒无条件静默调用 `mihomoctl shared sync`（不解析 YAML，由 `iface.ModeOf(cfg)` 判断 eBPF listener 模式，local 快速 no-op）；`shared sync` 同时比对 detected 与 inbound declared 及 runtime `shared.interface`，任一缺失即 `Build→Commit→ReloadConfig` 热重载（不重启核心）。控制器界面无改动，版本随模块同号 1.0.22 / 20261234。
 >
 > **v1.0.21 更新（控制器 v1.0.21，2026-12-19）**：规则集页新增「每 24 小时自动更新」开关与状态：仅在核心运行且 API 可达、距上次成功满 24 小时时自动检查；下载走直连→本机 mixed-port 兜底，先比对 SHA-256（未变化不写盘、不重载、不重启；手动更新也提示「已是最新」）；`cn_domain` 变化走热重载，`cn_ip` 被 `bypass-rule-set` 引用且内容变化才重启核心；失败按 1h→2h→4h→6h 退避；核心停止/未就绪/锁繁忙静默跳过；全新安装/升级首个自动检查在 24 小时后（`init` 写基线）。同版本二级页 UI 统一：规则集/运行环境/核心管理/日志改用单行顶栏（← + 标题 + 右侧操作）并提高顶栏不透明度；规则集页顶栏 ↻ 更新全部、规则卡改为左标题+摘要/右 36dp 圆形 ↻（18dp 转圈）、隐藏「有效」徽章仅缺失/失败显示红徽章；运行环境改为 2 张分组卡 + 细分割线、取消底部按钮、顶栏 ↻ 重新探测；核心管理固定版本 ✓ 与文本同行、核心版本去掉 `Mihomo Meta ` 前缀完整展示；日志页 2 等分 Tab（核心/服务）与顶栏 ↻（最终改为最新在上：核心日志按行倒序、服务日志按块倒序且多行 JSON 整块保序；等分 Tab 固定在顶栏下方不再随日志滚动，日志页顶栏改纯不透明 surface，刷新 ↻ 成功或切 Tab 后自动回顶）；设置页主题改为与代理范围同款 Miuix 下拉；设置/二级页顶栏滚动不再透字（其它二级页仍为 0.92f，仅日志页 1.0f）。
@@ -16,9 +18,9 @@
 
 面向 MioBPF（mihomo eBPF 模块）的图形化控制器，界面与布局参照 NetProxy（`Fanju6/NetProxy-Magisk`，用户设备上的 v8.6.2）的仪表盘 / 节点 / 订阅 / 设置四页结构，并支持状态栏快捷磁贴。
 
-- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.0.22`（versionCode 20261234，与模块同号，统一由 `module/module.prop` 驱动）
-- 产物：`dist/MioBPF-Controller-v1.0.22.apk`（debug 签名，1,604,991 B，SHA-256 `159513a51ae4ba1a676f6f67c4542b327e333a2fb42b02d972b8622754f66e5b`）；仅为 `build.sh` 打包的本地中间产物，**不随 GitHub Release 单独发布**。
-- 已内置于模块：`dist/MioBPF-v1.0.22.zip` 内含 `controller/MioBPF-Controller.apk` 与 `controller/version.txt`；刷入/升级模块时自动安装或升级控制器，已安装同版本或更高版本则跳过。
+- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.0.23`（versionCode 20261235，与模块同号，统一由 `module/module.prop` 驱动）
+- 产物：`dist/MioBPF-Controller-v1.0.23.apk`（debug 签名，1,604,991 B，SHA-256 `facf307cfe24e61c7a9ab10088828a9dac86afaaf7709ffb7e4467a34edcb894`）；仅为 `build.sh` 打包的本地中间产物，**不随 GitHub Release 单独发布**。
+- 已内置于模块：`dist/MioBPF-v1.0.23.zip` 内含 `controller/MioBPF-Controller.apk` 与 `controller/version.txt`；刷入/升级模块时自动安装或升级控制器，已安装同版本或更高版本则跳过。
 - 源码：`controller/`（Kotlin + Jetpack Compose + Miuix 0.9.4，与 NetProxy 同款组件库）
 - 最低系统：Android 8.0（API 26）；targetSdk 37；arm64 设备通用（纯 Kotlin，无 native 库）
 
@@ -27,12 +29,12 @@
 ```sh
 # 常规方式：直接刷入模块，控制器会随模块自动安装/升级，无需单独下载 APK
 # 仅本地开发时手动安装（从模块 zip 解压或使用本地构建产物）：
-adb install -r dist/MioBPF-Controller-v1.0.22.apk
+adb install -r dist/MioBPF-Controller-v1.0.23.apk
 # 或把 APK 拷到手机点击安装
 ```
 
-1. 先刷入 `dist/MioBPF-v1.0.22.zip`（Magisk / KernelSU / APatch）并重启；安装日志会显示控制器安装/跳过状态。
-2. 打开 **MioBPF**，首次会通过 KernelSU / Magisk 申请一次 Root 授权，点允许即可（所有管理动作都是 `su -c /data/adb/modules/mihomo-ebpf/bin/mihomoctl ...`）。若未授权会弹出 Root 权限引导对话框：KernelSU / APatch 需在管理器「超级用户」中手动开启，Magisk 点「请求 / 重新检测」触发系统授权框；可先点「暂不」查看界面，授权后切回 App 会自动恢复。
+1. 先刷入 `dist/MioBPF-v1.0.23.zip`（Magisk / KernelSU / APatch）并重启；安装日志会显示控制器安装/跳过状态。
+2. 打开 **MioBPF**。模块常驻的 root UDS daemon 会接管日常管理（状态/启停/测速/订阅/规则/日志/诊断与 CPU/内存指标），**无需给 App 授 Root**。只有 daemon 不可达/协议不匹配回退 RootShell 时才会申请 Root 授权（KernelSU / APatch 在管理器「超级用户」中手动开启；Magisk 点「请求 / 重新检测」）。
 3. **Android 设置 → 网络 → 私人 DNS 设为“关闭”**；若此前是“自动”，修改后建议开关一次 Wi-Fi 让解析器立即切回 53 端口劫持（否则可能出现 DoT 泄露或解析到 IPv6 后首包失败）。App「设置 → 运行环境探测」里 `私人 DNS` 显示 `off` 即为正确。
 4. 在「订阅」页点右上角 `+` 添加订阅，或在「节点」页直接选择已有节点。
 
@@ -52,7 +54,7 @@ adb install -r dist/MioBPF-Controller-v1.0.22.apk
 ## 状态栏磁贴
 
 - 组件：`com.miobpf.manager/.service.MioBpfTileService`；在「设置 → 状态栏磁贴」点击后按系统提示添加，或手动编辑快捷开关把 **MioBPF** 拖入面板。
-- 状态：`ACTIVE`（明确运行且控制器可达，显示带下划线的 M 图标）/ `INACTIVE`（明确停止）/ `UNAVAILABLE`（Root 未授权、模块缺失或过渡态）。
+- 状态：`ACTIVE`（明确运行且控制器可达，显示带下划线的 M 图标）/ `INACTIVE`（明确停止）/ `UNAVAILABLE`（模块缺失、daemon 不可达且回退 Root 未授权或过渡态）。
 - 点击：先确认当前状态再执行 `start` / `stop`，避免状态过期造成反向操作；结果未知时只回读状态不重发。操作后轮询状态更新磁贴。
 - 防闪烁（v1.0.6）：上次已知状态持久化到 SharedPreferences；`onStartListening()` 不再先重置为 `INACTIVE/UNAVAILABLE`，而是立即恢复缓存状态并在后台校验；只有 state/label/icon 变化时才调用 `updateTile()`，并取消旧刷新任务防止竞态覆写。
 - 长按磁贴会打开 App（`QS_TILE_PREFERENCES`）。
@@ -83,7 +85,7 @@ VERSION_CODE=20261223 bash build.sh
 ## 已知限制（v1.0.6）
 
 - 切换“代理范围”会重建 eBPF listener，当前连接会中断；这是内核数据面切换，不属于平滑热重载。
-- 需要一次 Root 授权（未实现模块本地 HTTP 管理守护进程，因此不是免 Root 管理器）。
+- 模块与核心仍需 Root；控制器 App 日常通过免 Root UDS daemon 控制，无需给 App 授 Root。仅 daemon 不可达/协议不匹配回退 RootShell 时才需要一次授权。
 - 订阅抓取由 `mihomoctl` 直接发起（不经代理）；若订阅域名在当前网络被阻断，请用可直连的机场地址或本地文件导入。`sub update` 失败时保留旧节点与旧用量。
 - 订阅用量/到期信息来自机场响应头 `Subscription-Userinfo`，只在添加或更新订阅时刷新，不是实时计费；机场不返回时显示“未提供”。
 - SMART 组实际节点由核心内部启发式决定，`/proxies/SMART` 的 `now` 在分叉版中返回占位串 `Smart - Select`，控制器只能识别为“SMART（自动选路）”；订阅归属优先按 PROXY 选中节点或 `default-selected` 推断。
