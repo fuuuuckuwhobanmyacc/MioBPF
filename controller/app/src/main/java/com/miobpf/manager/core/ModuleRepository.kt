@@ -6,15 +6,28 @@ import org.json.JSONObject
 /** Typed wrapper over mihomoctl + mihomo API used by the controller UI. */
 class ModuleRepository {
 
-    suspend fun probeRoot(timeoutSec: Long = 20): RootShell.RootProbe = RootShell.probe(timeoutSec)
+    suspend fun probeRoot(timeoutSec: Long = 20): RootShell.RootProbe {
+        // A reachable daemon is sufficient for all privileged operations; the
+        // root/su probe is only needed for the fallback path.
+        if (DaemonClient.isAvailable()) {
+            return RootShell.RootProbe(root = true, module = true, suAvailable = true)
+        }
+        return RootShell.probe(timeoutSec)
+    }
 
     private fun cliErr(e: RootShell.CmdResult): Nothing =
         throw RootShell.ModuleCommandException(e.code.ifBlank { "cmd_failed" }, e.message.ifBlank { "操作失败" })
 
+    /** Daemon first; RootShell only when the daemon is unreachable/unsupported. */
+    private suspend fun cli(vararg args: String, timeoutSec: Long = 30, stdin: String? = null): RootShell.CmdResult {
+        DaemonClient.exec(args, stdin, timeoutSec * 1000L + 3000L)?.let { return it }
+        return RootShell.runCli(*args, timeoutSec = timeoutSec, stdin = stdin)
+    }
+
     // ---- service ----
 
     suspend fun status(): ServiceStatus {
-        val j = RootShell.runCli("status").requireOk()
+        val j = cli("status").requireOk()
         val eff = j.optJSONObject("effective") ?: JSONObject()
         val cfg = j.optJSONObject("configured") ?: JSONObject()
         val es = eff.optJSONObject("effective_state") ?: JSONObject()
@@ -40,54 +53,54 @@ class ModuleRepository {
     }
 
     suspend fun start() {
-        val r = RootShell.runCli("start", "--timeout", "30", timeoutSec = 50)
+        val r = cli("start", "--timeout", "30", timeoutSec = 50)
         if (!r.ok) cliErr(r)
     }
 
     suspend fun stop() {
-        val r = RootShell.runCli("stop", timeoutSec = 25)
+        val r = cli("stop", timeoutSec = 25)
         if (!r.ok) cliErr(r)
     }
 
     suspend fun restart() {
-        val r = RootShell.runCli("restart", "--timeout", "30", timeoutSec = 70)
+        val r = cli("restart", "--timeout", "30", timeoutSec = 70)
         if (!r.ok) cliErr(r)
     }
 
     suspend fun reload() {
-        val r = RootShell.runCli("reload", timeoutSec = 50)
+        val r = cli("reload", timeoutSec = 50)
         if (!r.ok) cliErr(r)
     }
 
     suspend fun mode(): String {
-        val j = RootShell.runCli("mode").requireOk()
+        val j = cli("mode").requireOk()
         return j.optString("mode", "rule")
     }
 
     suspend fun setMode(mode: String) {
-        val r = RootShell.runCli("mode", mode, timeoutSec = 60)
+        val r = cli("mode", mode, timeoutSec = 60)
         if (!r.ok) cliErr(r)
     }
 
     suspend fun sharedMode(): String {
-        val j = RootShell.runCli("shared", "mode").requireOk()
+        val j = cli("shared", "mode").requireOk()
         return j.optString("data_paths", "local")
     }
 
     suspend fun setSharedMode(mode: String) {
-        val r = RootShell.runCli("shared", "mode", mode, timeoutSec = 90)
+        val r = cli("shared", "mode", mode, timeoutSec = 90)
         if (!r.ok) cliErr(r)
     }
 
     suspend fun setAutostart(enabled: Boolean) {
-        val r = RootShell.runCli("autostart", if (enabled) "on" else "off", timeoutSec = 30)
+        val r = cli("autostart", if (enabled) "on" else "off", timeoutSec = 30)
         if (!r.ok) cliErr(r)
     }
 
     // ---- nodes ----
 
     suspend fun nodes(): NodesData {
-        val j = RootShell.runCli("nodes", "list").requireOk()
+        val j = cli("nodes", "list").requireOk()
         val groups = mutableListOf<GroupInfo>()
         val ga = j.optJSONArray("groups")
         if (ga != null) {
@@ -125,12 +138,12 @@ class ModuleRepository {
 
     /** Lightweight stopped-core persistence: yaml.v3 patch only, never builds. */
     suspend fun preselectProxy(node: String) {
-        val r = RootShell.runCli("nodes", "preselect", "PROXY", node)
+        val r = cli("nodes", "preselect", "PROXY", node)
         if (!r.ok) cliErr(r)
     }
 
     suspend fun delayGroup(group: String, timeoutMs: Int = 5000): Map<String, Long> {
-        val r = RootShell.runCli("delay", "group", group, "--timeout", timeoutMs.toString(), timeoutSec = 70)
+        val r = cli("delay", "group", group, "--timeout", timeoutMs.toString(), timeoutSec = 70)
         if (!r.ok) cliErr(r)
         val delays = r.json!!.optJSONObject("delays") ?: JSONObject()
         val out = linkedMapOf<String, Long>()
@@ -150,7 +163,7 @@ class ModuleRepository {
     }
 
     suspend fun delayProxy(node: String, timeoutMs: Int = 5000): Long? {
-        val r = RootShell.runCli("delay", "proxy", node, "--timeout", timeoutMs.toString(), timeoutSec = 20)
+        val r = cli("delay", "proxy", node, "--timeout", timeoutMs.toString(), timeoutSec = 20)
         if (!r.ok) return null
         val j = r.json!!
         if (j.has("delay_ms")) return j.optLong("delay_ms").takeIf { it > 0 }
@@ -201,7 +214,7 @@ class ModuleRepository {
     )
 
     suspend fun subList(): List<SubInfo> {
-        val j = RootShell.runCli("sub", "list").requireOk()
+        val j = cli("sub", "list").requireOk()
         val arr = j.optJSONArray("subscriptions") ?: return emptyList()
         val out = mutableListOf<SubInfo>()
         for (i in 0 until arr.length()) {
@@ -219,7 +232,7 @@ class ModuleRepository {
     }
 
     suspend fun subGet(name: String): SubInfo {
-        val r = RootShell.runCli("sub", "get", name).requireOk()
+        val r = cli("sub", "get", name).requireOk()
         return parseSub(r.optJSONObject("subscription") ?: JSONObject())
     }
 
@@ -234,7 +247,7 @@ class ModuleRepository {
             args.add("--headers-stdin")
             stdin = draft.headersText
         }
-        val r = RootShell.runCli(*args.toTypedArray(), timeoutSec = 180, stdin = stdin)
+        val r = cli(*args.toTypedArray(), timeoutSec = 180, stdin = stdin)
         if (!r.ok) cliErr(r)
         return r.json!!
     }
@@ -258,7 +271,7 @@ class ModuleRepository {
                 stdin = draft.headersText
             }
         }
-        val r = RootShell.runCli(*args.toTypedArray(), timeoutSec = 120, stdin = stdin)
+        val r = cli(*args.toTypedArray(), timeoutSec = 120, stdin = stdin)
         if (!r.ok) cliErr(r)
         return r.json!!
     }
@@ -268,7 +281,7 @@ class ModuleRepository {
         if (!modeOverride.isNullOrBlank()) {
             args.add("--mode"); args.add(modeOverride)
         }
-        val r = RootShell.runCli(*args.toTypedArray(), timeoutSec = 210)
+        val r = cli(*args.toTypedArray(), timeoutSec = 210)
         val arr = r.json?.optJSONArray("updated") ?: r.json?.optJSONArray("results")
         if (arr != null) {
             val failed = (0 until arr.length()).mapNotNull { i ->
@@ -283,7 +296,7 @@ class ModuleRepository {
     }
 
     suspend fun subRemove(name: String) {
-        val r = RootShell.runCli("sub", "remove", name, timeoutSec = 60)
+        val r = cli("sub", "remove", name, timeoutSec = 60)
         if (!r.ok) cliErr(r)
     }
 
@@ -292,7 +305,7 @@ class ModuleRepository {
         if (nodeHint.isNotBlank()) {
             args.add("--node"); args.add(nodeHint)
         }
-        val j = RootShell.runCli(*args.toTypedArray()).requireOk()
+        val j = cli(*args.toTypedArray()).requireOk()
         val cur = j.optJSONObject("current") ?: return null
         val ui = parseUserInfo(cur.optJSONObject("userinfo"))
         return CurrentSubscription(
@@ -314,7 +327,7 @@ class ModuleRepository {
     // ---- rules ----
 
     suspend fun rulesList(): Triple<List<RuleFileInfo>, Map<String, String>, RulesAutoStatus> {
-        val j = RootShell.runCli("rules", "list").requireOk()
+        val j = cli("rules", "list").requireOk()
         val files = mutableListOf<RuleFileInfo>()
         val fa = j.optJSONArray("files")
         if (fa != null) {
@@ -362,7 +375,7 @@ class ModuleRepository {
     }
 
     suspend fun rulesSetAutoUpdate(enabled: Boolean) {
-        val r = RootShell.runCli("rules", "auto-update", if (enabled) "on" else "off", timeoutSec = 30)
+        val r = cli("rules", "auto-update", if (enabled) "on" else "off", timeoutSec = 30)
         if (!r.ok) cliErr(r)
     }
 
@@ -372,7 +385,7 @@ class ModuleRepository {
         if (url.isNotBlank()) {
             args.add("--url"); args.add(url.trim())
         }
-        val r = RootShell.runCli(*args.toTypedArray(), timeoutSec = 120)
+        val r = cli(*args.toTypedArray(), timeoutSec = 120)
         if (!r.ok) cliErr(r)
         val one = r.json?.optJSONObject("result")
         if (one != null) {
@@ -393,7 +406,7 @@ class ModuleRepository {
     // ---- apps ----
 
     suspend fun appsPolicy(): AppsPolicy {
-        val j = RootShell.runCli("apps", "list").requireOk()
+        val j = cli("apps", "list").requireOk()
         val entries = mutableListOf<AppPolicyEntry>()
         val ea = j.optJSONArray("entries")
         if (ea != null) {
@@ -422,19 +435,19 @@ class ModuleRepository {
     }
 
     suspend fun appsSet(spec: String, mode: String) {
-        val r = RootShell.runCli("apps", "set", spec, mode, timeoutSec = 60)
+        val r = cli("apps", "set", spec, mode, timeoutSec = 60)
         if (!r.ok) cliErr(r)
     }
 
     suspend fun appsRemove(spec: String) {
-        val r = RootShell.runCli("apps", "remove", spec, timeoutSec = 60)
+        val r = cli("apps", "remove", spec, timeoutSec = 60)
         if (!r.ok) cliErr(r)
     }
 
     // ---- probe / diagnose ----
 
     suspend fun probe(): List<ProbeItem> {
-        val j = RootShell.runCli("probe").requireOk()
+        val j = cli("probe").requireOk()
         val r = j.optJSONObject("result") ?: JSONObject()
         val labels = linkedMapOf(
             "kernel" to "内核",
@@ -475,7 +488,7 @@ class ModuleRepository {
     }
 
     suspend fun diagnose(): DiagnosticResult {
-        val j = RootShell.runCli("diagnose", timeoutSec = 45).requireOk()
+        val j = cli("diagnose", timeoutSec = 45).requireOk()
         return DiagnosticResult(
             bundlePath = j.optString("bundle_path", ""),
             bytes = j.optLong("bytes", 0),
@@ -486,7 +499,7 @@ class ModuleRepository {
     // ---- core ----
 
     suspend fun coreStatus(): CoreStatus {
-        val j = RootShell.runCli("core", "status").requireOk()
+        val j = cli("core", "status").requireOk()
         val s = j.optJSONObject("status") ?: JSONObject()
         return CoreStatus(
             path = s.optString("path", ""),
@@ -501,7 +514,7 @@ class ModuleRepository {
     }
 
     suspend fun coreRollback() {
-        val r = RootShell.runCli("core", "rollback", timeoutSec = 90)
+        val r = cli("core", "rollback", timeoutSec = 90)
         if (!r.ok) cliErr(r)
     }
 
@@ -510,18 +523,24 @@ class ModuleRepository {
         if (sha256.isNotBlank()) {
             args.add("--sha256"); args.add(sha256.trim())
         }
-        val r = RootShell.runCli(*args.toTypedArray(), timeoutSec = 180)
+        val r = cli(*args.toTypedArray(), timeoutSec = 180)
         if (!r.ok) cliErr(r)
     }
 
     // ---- misc ----
 
     suspend fun moduleVersion(): String {
-        val r = RootShell.raw("cat ${RootShell.quote(RootShell.MODULE_DIR + "/module.prop")}", 15)
+        val path = RootShell.MODULE_DIR + "/module.prop"
+        DaemonClient.fileRead(path)?.let { text ->
+            return Regex("""(?m)^version=(.+)$""").find(text)?.groupValues?.get(1)?.trim() ?: ""
+        }
+        val r = RootShell.raw("cat ${RootShell.quote(path)}", 15)
         return Regex("""(?m)^version=(.+)$""").find(r.stdout)?.groupValues?.get(1)?.trim() ?: ""
     }
 
     suspend fun logs(which: String, lines: Int = 400): String {
+        val target = if (which == "service") "service" else "core"
+        DaemonClient.logsTail(target, lines)?.let { return it }
         val file = if (which == "service") {
             RootShell.DATA_DIR + "/data/logs/service.log"
         } else {
@@ -532,6 +551,7 @@ class ModuleRepository {
     }
 
     suspend fun readFile(path: String, timeoutSec: Long = 30): String {
+        DaemonClient.fileRead(path, (timeoutSec * 1000L).toInt())?.let { return it }
         return RootShell.raw("cat ${RootShell.quote(path)}", timeoutSec).stdout
     }
 

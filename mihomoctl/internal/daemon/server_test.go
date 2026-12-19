@@ -50,7 +50,6 @@ func TestHandleExecPolicyAndBadParams(t *testing.T) {
 		{"help"},
 		{"daemon", "run"},
 		{"__logpipe", "/tmp/x"},
-		{"delay", "group", "PROXY"},
 		{"smart", "flush"},
 		{"oplus-gms", "clear"},
 		{"shared", "sync"},
@@ -105,6 +104,7 @@ func TestExecAllowlistTable(t *testing.T) {
 		{"apps", "list"}, {"apps", "set", "0:com.example", "proxy"}, {"apps", "remove", "0:com.example"},
 		{"shared", "status"}, {"shared", "mode"}, {"shared", "mode", "both"},
 		{"shared", "mode", "local"}, {"shared", "mode", "shared"},
+		{"delay", "group", "PROXY"}, {"delay", "proxy", "node-a", "--timeout", "5000"},
 	}
 	for _, argv := range allowed {
 		if !execAllowed(argv) {
@@ -126,7 +126,9 @@ func TestExecAllowlistTable(t *testing.T) {
 		{"apps", "set"}, {"apps", "remove"}, {"apps", "list", "x"},
 		{"shared", "sync"}, {"shared", "mode", "bad"}, {"shared", "status", "x"},
 		{"diagnose", "--out", "/tmp/x"},
-		{"delay", "group", "PROXY"}, {"smart", "flush"}, {"oplus-gms", "clear"},
+		{"delay", "group"}, {"delay", "weight", "x"}, {"delay", "group", "PROXY", "--timeout", "abc"},
+		{"delay", "group", "PROXY", "--url", "x"}, {"delay", "group", "PROXY", "--timeout", "0"},
+		{"smart", "flush"}, {"oplus-gms", "clear"},
 	}
 	for _, argv := range denied {
 		if execAllowed(argv) {

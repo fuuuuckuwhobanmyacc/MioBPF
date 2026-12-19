@@ -1,12 +1,15 @@
 # 阶段 2 daemon 设计基线（UDS + SO_PEERCRED）
 
-状态：step 1（`69cbeed`）已定稿；step 2a（`b665600`）只读切片与 step 2b 内置 RPC/写白名单已实现
-（`feat/daemon-uds`）。本文固定 **帧协议** 与 **读写锁分离**；`DaemonClient`、`service.sh` 接入是后续步骤。
+状态：step 1（`69cbeed`）、step 2a（`b665600`）只读切片、step 2b 内置 RPC/写白名单与 step 2c
+接入 `service.sh`/Android `DaemonClient` 均已实现（`feat/daemon-uds`）。本文固定 **帧协议**、
+**读写锁分离** 与接入方式。
 
 Step 2a（第 4 节）：`Dispatch(args, stdin)` 显式 stdin、帧编解码与长度先校验、`packages.list`
 认证与冷却重读、`SO_PEERCRED`（`SyscallConn().Control`）、32 连接上限、`meta.version` 与只读
 `exec` 白名单。Step 2b（第 5 节）：`api.request` / `logs.tail` / `file.read` 与写命令白名单，
-以及 `autostart`/`rules auto-update`/`init` 的 `LockFile` 补齐。
+以及 `autostart`/`rules auto-update`/`init` 的 `LockFile` 补齐。Step 2c（第 6 节）：`delay`
+白名单、daemon 常驻 supervisor、`DaemonClient.kt` 与 `ModuleRepository`/`MihomoApi` 迁移（保留
+RootShell fallback）。
 
 ## 0. Step 1 已完成的铺垫
 
@@ -224,8 +227,8 @@ RPC 层错误码（不走 `ErrorInfo`）：`bad_frame`、`frame_too_large`、`ba
     `sub add|edit|update|remove`（任意参数中含 `--headers-file`/`--headers-file=…` → not_allowed）、
     `rules list`、`rules update …`、`rules auto-update [on|off]`、`core status|update …|rollback`、
     `apps list|set …|remove …`、`diagnose`（无参，拒绝 `--out`）。
-  - 仍拒绝：`init`、`merge`、`cleanup`、`help`、`__logpipe`、`daemon`、`delay`、`smart`、`oplus-gms`、
-    `shared sync` 及任何未列出的 argv 形态。`delay`/`smart` 的 App 调用需在 2c 再决定是否加入。
+  - 仍拒绝：`init`、`merge`、`cleanup`、`help`、`__logpipe`、`daemon`、`smart`、`oplus-gms`、
+    `shared sync` 及任何未列出的 argv 形态。`delay` 在 step 2c 加入（见第 6 节）；`smart` 仍未放行。
   - `--headers-stdin` 在 `handleExec` 中要求 `params.stdin` 非 nil，否则 `bad_params`；`Dispatch`
     对 nil reader 仍有 usage 兜底。`params.stdin` 来自帧内 JSON 字符串，绝不读 daemon 的 stdin。
 - **补锁**：`cmdAutostart` 写分支、`cmdRules` 的 `auto-update on|off` 写分支、`cmdInit`
@@ -235,3 +238,55 @@ RPC 层错误码（不走 `ErrorInfo`）：`bad_frame`、`frame_too_large`、`ba
 - 测试：`api_test.go`（401 改密重试一次、secret 注入顺序、method/path/timeout 校验）、
   `builtins_test.go`（logs 行/字节限制与 target 枚举、file.read 白名单/穿越/symlink/大小）、
   `server_test.go`（2b 白名单表、写命令 now allowed 策略、headers-file 拒绝、缺 stdin → bad_params）。
+
+## 6. Step 2c：service.sh 常驻 + Android DaemonClient 接入
+
+### 6.1 Go 白名单
+- `execAllowed` 加入 `delay`：仅 `delay group|proxy <target>`（3 个 argv）或
+  `delay group|proxy <target> --timeout <正整数>`（5 个 argv）；其余 `delay` 形式仍拒绝。
+  `smart` 尚未放行（按需再议）。
+
+### 6.2 service.sh 生命周期 / uninstall
+- `service.sh` 在 `--rules-watch` 分支与 autostart.conf 判断**之前**调用 `ensure_daemon`；
+  即使 autostart=off、service.sh 主循环退出，daemon 仍保持常驻，App 可免 Root 启停核心。
+- supervisor：`$RT/daemon-watch.lock/pid` 是 detached 子 shell 的 PID（原子 mkdir + PID 存活检查防
+  重复）；子 shell 内 `trap '' HUP`、stdio 全部重定向 `/dev/null`；循环启动 `$CTL daemon run`，
+  写 `$RT/daemon.pid`，`wait` 后按 `1→2→4→…→30s` 封顶退避重启；daemon 自身监听抽象 socket，
+  第二实例 bind 失败自动退出（binding 即单实例保护）。
+- `--rules-watch` 逻辑没有迁移，`cmdStart` 的 `spawnRulesWatch` 保留，不产生双 watcher。
+- `uninstall.sh` 先 kill supervisor（防止重生），再 kill `$RT/daemon.pid`，之后才执行原有
+  dns-guard disable / mihomoctl stop 等清理，避免卸载后 daemon 被重新拉起。
+- 旧版部署无这些 pid 文件时 uninstall 为 no-op。
+
+### 6.3 Android DaemonClient / Repository 迁移
+- 新增 `controller/app/src/main/java/com/miobpf/manager/core/DaemonClient.kt`：
+  - `android.net.LocalSocket`，`LocalSocketAddress("miobpf_ctl", Namespace.ABSTRACT)`；
+  - 4 字节大端长度头 + JSON，请求/响应 8 MiB 上限，`soTimeout` 由调用方传入 timeout 预算；
+  - 首次/30s 后缓存校验 `meta.version`（v=1 且 `result.protocol=1`）；失败负缓存 2s；
+  - `exec`、`apiRequest`、`logsTail`、`fileRead`；`exec` 的响应映射为 `RootShell.CmdResult`
+    （partial 保留 result 载荷；timeout 直接返回 error result，不重放可能已执行的写操作）。
+- `ModuleRepository`：所有 `RootShell.runCli` 调用经私有 `cli()`：先走 `DaemonClient.exec`，
+  仅当不可达/协议不匹配/不支持（`unsupported_method`/`not_allowed`/`unsupported_version`）才
+  回退 `RootShell.runCli`；`probeRoot` 在 daemon 可用时直接视为 root/module ready（不再需要 su）；
+  `logs`→`logs.tail`、`readFile`/`moduleVersion`→`file.read`，失败回退原 RootShell.raw。
+- `MihomoApi.request`：先 `DaemonClient.apiRequest`；`ApiReply.Ok` 直接用，`Unavailable` 才回退
+  原 HttpURLConnection + RootShell secret（含 401 重读）路径；`ApiReply.Error` 返回 null。
+- RootShell fallback 完整保留；`AppViewModel.procMetrics` 仍使用 RootShell.raw（仅 CPU/内存指标；
+  daemon 可用但无 su 时指标为空，不影响核心管理）。
+- 旧 daemon（2a/2b）不支持 `delay` 等新方法时会回落 RootShell，不会报 not_allowed 卡死。
+
+### 6.4 真机 smoke（OnePlus PKG110，Android 17，KernelSU，Enforcing）
+- 替换 `module/bin/mihomoctl`、`service.sh`、`uninstall.sh` 为 2c 版本（旧文件本地备份）。
+- `service.sh`（autostart=off）执行后返回；`service.log` 记录 `autostart disabled`，daemon 仍常驻
+  （`daemon.pid`=31416，supervisor `daemon-watch.lock/pid`=31048）；重复执行 service.sh 返回
+  343ms，supervisor/daemon pid 不变（单实例）。
+- kill daemon 31050 后 1.6s 内自动重启为新 pid 31416（1s 退避，日志 `daemon exited rc=0; restarting in 1s`）。
+- 模块新二进制 `mihomoctl daemon exec -- delay group PROXY --timeout 1000` 成功（ok:true，有 delays），
+  验证 `delay` 白名单已在真机生效；核心仍运行 pid 28805。
+- 干净 2c APK（sha `1ca9f2ac…2ab1`）安装后临时探测 Activity 调真实 DaemonClient：
+  isAvailable=true；`exec status` ok=true；`api.request GET /version` 200；`logs.tail` 293 chars；
+  `file.read` module.prop 249 chars；`Repository().probeRoot()` root=true/module=true（未调 su），
+  `repo.status()` running=true pid=28805；`MihomoApi.traffic()` true，12 conns。
+  清理临时 Activity 后重装干净 2c APK，启动 MainActivity 正常，仪表盘显示运行中（截图
+  `D:\deepseek\phase2c-device\screen-main.png`，本地）。
+- 未在 vivo V2217A 上复测 SELinux/连接（设备未连接）。

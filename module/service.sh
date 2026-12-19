@@ -52,6 +52,57 @@ run_logged() {
   return "$rc"
 }
 
+# ---- always-on control daemon --------------------------------------------
+# The root daemon is independent of autostart: it must stay available even
+# when autostart=off so the App can start/stop the core without root.
+# A detached supervisor keeps it alive with capped exponential backoff.
+DAEMON_WATCH_LOCK="$RT/daemon-watch.lock"
+DAEMON_PID_FILE="$RT/daemon.pid"
+
+daemon_supervisor() {
+  (
+    trap '' HUP
+    backoff=1
+    while true; do
+      "$CTL" daemon run >> "$LOG" 2>&1 &
+      dpid=$!
+      echo "$dpid" > "$DAEMON_PID_FILE" 2>/dev/null
+      wait "$dpid"
+      rc=$?
+      rm -f "$DAEMON_PID_FILE" 2>/dev/null
+      log "daemon exited rc=$rc; restarting in ${backoff}s"
+      sleep "$backoff"
+      if [ "$backoff" -lt 30 ]; then
+        backoff=$((backoff * 2))
+        [ "$backoff" -gt 30 ] && backoff=30
+      fi
+    done
+  ) </dev/null >/dev/null 2>&1 &
+  echo "$!" > "$DAEMON_WATCH_LOCK/pid" 2>/dev/null
+}
+
+ensure_daemon() {
+  [ -x "$CTL" ] || return 0
+  mkdir -p "$RT" 2>/dev/null
+  if mkdir "$DAEMON_WATCH_LOCK" 2>/dev/null; then
+    daemon_supervisor
+    return 0
+  fi
+  old_pid="$(cat "$DAEMON_WATCH_LOCK/pid" 2>/dev/null | tr -d '\r\n ')"
+  if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+    return 0
+  fi
+  rm -rf "$DAEMON_WATCH_LOCK" 2>/dev/null
+  if mkdir "$DAEMON_WATCH_LOCK" 2>/dev/null; then
+    daemon_supervisor
+  fi
+  return 0
+}
+
+# Must happen before the autostart.conf check below: off only means "do not
+# start the core", never "do not run the daemon".
+ensure_daemon
+
 # --rules-watch: lightweight scheduler spawned by `mihomoctl start/restart`
 # (running or already_running). Single instance (atomic mkdir lock); exits as
 # soon as the core stops; reads the next-attempt epoch file in shell so the CLI

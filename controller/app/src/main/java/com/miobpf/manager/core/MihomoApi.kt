@@ -33,7 +33,16 @@ object MihomoApi {
         return v
     }
 
-    private suspend fun request(method: String, path: String, body: String? = null, timeoutMs: Int = 5000): Pair<Int, String>? =
+    private suspend fun request(method: String, path: String, body: String? = null, timeoutMs: Int = 5000): Pair<Int, String>? {
+        when (val reply = DaemonClient.apiRequest(method, path, body, timeoutMs)) {
+            is DaemonClient.ApiReply.Ok -> return reply.status to reply.body
+            is DaemonClient.ApiReply.Unavailable -> Unit // fall back to direct HTTP + RootShell secret
+            is DaemonClient.ApiReply.Error -> return null
+        }
+        return legacyRequest(method, path, body, timeoutMs)
+    }
+
+    private suspend fun legacyRequest(method: String, path: String, body: String? = null, timeoutMs: Int = 5000): Pair<Int, String>? =
         withContext(Dispatchers.IO) {
             val sec = secret() ?: return@withContext null
             val first = execute(method, path, body, timeoutMs, sec) ?: return@withContext null

@@ -15,6 +15,21 @@ export MIHOMO_MODULE_DIR="$MODDIR"
 export MIHOMO_DATA_DIR="$DATA"
 export MIHOMO_RUNTIME_DIR="$RT"
 
+# Stop the daemon supervisor first (otherwise it would respawn the daemon),
+# then the daemon itself. Older installs have neither pid file: no-op.
+if [ -d "$RT/daemon-watch.lock" ]; then
+  spid=$(cat "$RT/daemon-watch.lock/pid" 2>/dev/null | tr -d '\r\n ')
+  if [ -n "$spid" ]; then
+    kill "$spid" 2>/dev/null
+  fi
+fi
+dpid=$(cat "$RT/daemon.pid" 2>/dev/null | tr -d '\r\n ')
+if [ -n "$dpid" ]; then
+  kill "$dpid" 2>/dev/null
+  sleep 1
+  kill -9 "$dpid" 2>/dev/null
+fi
+
 if [ -x "$MODDIR/dns-guard.sh" ]; then
   "$MODDIR/dns-guard.sh" disable >/dev/null 2>&1
 fi

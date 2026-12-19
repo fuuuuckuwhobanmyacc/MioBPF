@@ -325,6 +325,33 @@ func execAllowed(argv []string) bool {
 			}
 		}
 		return false
+	case "delay":
+		// ModuleRepository's node latency calls: delay group|proxy <name>
+		// [--timeout <ms>]. No other delay flags are exposed.
+		if len(argv) != 3 && len(argv) != 5 {
+			return false
+		}
+		if argv[1] != "group" && argv[1] != "proxy" {
+			return false
+		}
+		if len(argv) == 5 {
+			if argv[3] != "--timeout" || !positiveDecimal(argv[4]) {
+				return false
+			}
+		}
+		return true
 	}
 	return false
+}
+
+func positiveDecimal(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return s != "" && strings.TrimLeft(s, "0") != ""
 }
