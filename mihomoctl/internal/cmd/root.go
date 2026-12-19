@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -43,13 +44,13 @@ func obj(kv map[string]any) map[string]any {
 
 func fail(err error) (any, error) { return nil, err }
 
-func printJSON(v any) {
+func writeJSON(w io.Writer, v any) {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "marshal output: %v\n", err)
 		return
 	}
-	fmt.Println(string(b))
+	fmt.Fprintln(w, string(b))
 }
 
 const usageText = `mihomoctl — mihomo eBPF Magisk/KernelSU module control CLI (v` + Version + `)
@@ -134,6 +135,76 @@ Environment overrides: MIHOMO_DEV_ROOT, MIHOMO_MODULE_DIR, MIHOMO_DATA_DIR,
   MIHOMO_RUNTIME_DIR, MIHOMO_CORE_BIN.
 `
 
+// HelpResult is the plain-text help returned by Dispatch for help requests.
+// It is not a JSON command result.
+type HelpResult struct {
+	Text string
+}
+
+// Dispatch routes a command and returns its structured value without writing
+// to stdout/stderr. It is the shared entry point for both the CLI and the
+// daemon RPC layer. The CLI-only streaming helper __logpipe is handled by Run,
+// not here; an exec request for it is rejected as an unknown command.
+func Dispatch(args []string) (any, error) {
+	if len(args) == 0 {
+		return nil, errs.New(errs.CodeUsage, "missing command; run `mihomoctl help`")
+	}
+	cmd := args[0]
+	rest := args[1:]
+	switch cmd {
+	case "help", "--help", "-h":
+		return HelpResult{Text: usageText}, nil
+	case "version", "--version":
+		return obj(map[string]any{"name": "mihomoctl", "version": Version}), nil
+	case "init":
+		return cmdInit(rest)
+	case "merge":
+		return cmdMerge(rest, false)
+	case "reload":
+		return cmdMerge(rest, true)
+	case "start":
+		return cmdStart(rest)
+	case "stop":
+		return cmdStop(rest)
+	case "restart":
+		return cmdRestart(rest)
+	case "status":
+		return cmdStatus(rest)
+	case "mode":
+		return cmdMode(rest)
+	case "autostart":
+		return cmdAutostart(rest)
+	case "probe":
+		return cmdProbe(rest)
+	case "diagnose":
+		return cmdDiagnose(rest)
+	case "cleanup":
+		return cmdCleanup(rest)
+	case "nodes":
+		return cmdNodes(rest)
+	case "sub":
+		return cmdSub(rest)
+	case "rules":
+		return cmdRules(rest)
+	case "core":
+		return cmdCore(rest)
+	case "delay":
+		return cmdDelay(rest)
+	case "smart":
+		return cmdSmart(rest)
+	case "apps":
+		return cmdApps(rest)
+	case "shared":
+		return cmdShared(rest)
+	case "oplus-gms":
+		return cmdOplusGms(rest)
+	default:
+		return nil, errs.New(errs.CodeUsage, "unknown command %q; run `mihomoctl help`", cmd)
+	}
+}
+
+// Run is the CLI entry point. It handles the CLI-only streaming helper and
+// prints Dispatch's outcome in the historical JSON/text format.
 func Run(args []string) int {
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, usageText)
@@ -142,80 +213,49 @@ func Run(args []string) int {
 	if args[0] == "__logpipe" {
 		return runLogPipe(args[1:])
 	}
-	cmd := args[0]
-	rest := args[1:]
-	var (
-		val any
-		err error
-	)
-	switch cmd {
-	case "help", "--help", "-h":
-		fmt.Print(usageText)
-		return 0
-	case "version", "--version":
-		printJSON(obj(map[string]any{"name": "mihomoctl", "version": Version}))
-		return 0
-	case "init":
-		val, err = cmdInit(rest)
-	case "merge":
-		val, err = cmdMerge(rest, false)
-	case "reload":
-		val, err = cmdMerge(rest, true)
-	case "start":
-		val, err = cmdStart(rest)
-	case "stop":
-		val, err = cmdStop(rest)
-	case "restart":
-		val, err = cmdRestart(rest)
-	case "status":
-		val, err = cmdStatus(rest)
-	case "mode":
-		val, err = cmdMode(rest)
-	case "autostart":
-		val, err = cmdAutostart(rest)
-	case "probe":
-		val, err = cmdProbe(rest)
-	case "diagnose":
-		val, err = cmdDiagnose(rest)
-	case "cleanup":
-		val, err = cmdCleanup(rest)
-	case "nodes":
-		val, err = cmdNodes(rest)
-	case "sub":
-		val, err = cmdSub(rest)
-	case "rules":
-		val, err = cmdRules(rest)
-	case "core":
-		val, err = cmdCore(rest)
-	case "delay":
-		val, err = cmdDelay(rest)
-	case "smart":
-		val, err = cmdSmart(rest)
-	case "apps":
-		val, err = cmdApps(rest)
-	case "shared":
-		val, err = cmdShared(rest)
-	case "oplus-gms":
-		val, err = cmdOplusGms(rest)
-	default:
-		err = errs.New(errs.CodeUsage, "unknown command %q; run `mihomoctl help`", cmd)
+	val, err := Dispatch(args)
+	return printResult(os.Stdout, val, err)
+}
+
+// PartialValue reports whether err carries a partial result and returns the
+// machine-readable payload the CLI prints for it (with exit code 1).
+func PartialValue(err error) (any, bool) {
+	if pf, ok := err.(*partialFailure); ok {
+		return pf.Value, true
 	}
+	return nil, false
+}
+
+// ErrorInfo classifies an error returned by Dispatch into the code, message
+// and exit code used by the CLI JSON error object. The daemon RPC layer uses
+// the same classification; partial results should be checked with PartialValue
+// first.
+func ErrorInfo(err error) (code, message string, exit int) {
+	if _, ok := PartialValue(err); ok {
+		return "partial_failure", "one or more items failed", 1
+	}
+	code = errs.CodeInternal
+	exit = 1
+	message = redact.String(err.Error())
+	if e, ok := err.(*errs.Error); ok {
+		code = e.Code
+		if e.Exit != 0 {
+			exit = e.Exit
+		}
+		message = redact.String(e.Message)
+	}
+	return code, message, exit
+}
+
+// printResult is the only CLI formatting layer for Dispatch outcomes.
+func printResult(out io.Writer, val any, err error) int {
 	if err != nil {
-		if pf, ok := err.(*partialFailure); ok {
-			printJSON(pf.Value)
+		if payload, ok := PartialValue(err); ok {
+			writeJSON(out, payload)
 			return 1
 		}
-		code := errs.CodeInternal
-		exit := 1
-		msg := redact.String(err.Error())
-		if e, ok := err.(*errs.Error); ok {
-			code = e.Code
-			if e.Exit != 0 {
-				exit = e.Exit
-			}
-			msg = redact.String(e.Message)
-		}
-		printJSON(map[string]any{
+		code, msg, exit := ErrorInfo(err)
+		writeJSON(out, map[string]any{
 			"ok": false,
 			"error": map[string]any{
 				"code":    code,
@@ -224,7 +264,11 @@ func Run(args []string) int {
 		})
 		return exit
 	}
-	printJSON(val)
+	if help, ok := val.(HelpResult); ok {
+		fmt.Fprint(out, help.Text)
+		return 0
+	}
+	writeJSON(out, val)
 	return 0
 }
 
