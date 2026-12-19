@@ -7,7 +7,7 @@
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-19 14:05）：模块 v1.0.21、控制器 v1.0.21（versionCode 20261233，统一由 `module/module.prop` 驱动）。第 24 节为本轮最终成果：日志页最新在上（核心日志按行倒序；服务日志块级倒序，多行 JSON 整块保序）；核心/服务 Tab 固定在顶栏下方不再随日志滚动；日志页顶栏纯不透明；刷新 ↻ 成功与切 Tab 均自动回顶（仅 App 展示层，日志文件/CLI/diagnose 不变）。最终产物已重建：`dist/MioBPF-v1.0.21.zip`（29,831,827 B，SHA-256 `0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e`）与 `dist/MioBPF-Controller-v1.0.21.apk`（1,604,991 B，SHA-256 `0ab3dec101394fd551b1449cbd6700397fd044126cd985258e339b651b6866df`）；控制器 11 项单测与 Release 构建通过，vivo 真机验证 UI。提交、推送与 Release 记录见 24.4。**
+**最新状态（2026-12-19 14:05）：模块 v1.0.21、控制器 v1.0.21（versionCode 20261233，统一由 `module/module.prop` 驱动）。第 24 节为本轮最终成果：日志页最新在上（核心日志按行倒序；服务日志块级倒序，多行 JSON 整块保序）；核心/服务 Tab 固定在顶栏下方不再随日志滚动；日志页顶栏纯不透明；刷新 ↻ 成功与切 Tab 均自动回顶（仅 App 展示层，日志文件/CLI/diagnose 不变）。最终产物已重建：`dist/MioBPF-v1.0.21.zip`（29,831,827 B，SHA-256 `0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e`）与 `dist/MioBPF-Controller-v1.0.21.apk`（1,604,991 B，SHA-256 `0ab3dec101394fd551b1449cbd6700397fd044126cd985258e339b651b6866df`）；控制器 11 项单测与 Release 构建通过，vivo 真机验证 UI。已提交 `be0e6fb310471a99ba89b9abecddc269f5fb7b1a` 并推送 `origin/main`，附注标签 `v1.0.21`（tag 对象 `4f669603f6eb0a1aa9a233edb05d251ddbda3fd6`）；GitHub Release `v1.0.21` 已发布（id `488828515`，<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.21>），唯一附件 `MioBPF-v1.0.21.zip`（asset id `904668693`，`state=uploaded`，digest `sha256:0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e` 与本地一致）；API `releases/latest` 已指向 `v1.0.21`。**
 
 **v1.0.21 中期状态（2026-12-19 13:30，历史）：模块 v1.0.21、控制器 v1.0.21（versionCode 20261233，统一由 `module/module.prop` 驱动）。第 23 节为当时成果：离线规则集每 24 小时自动更新——仅核心运行时检查；`rules update --if-due` 拆锁（auto 锁无锁下载，直连 15s 失败转本机 mixed-port 45s；全局锁内复查 due/SHA/核心与 stopped 标记）；SHA 相同 `unchanged` 不写盘/不重载/不重启，`cn_domain` 热重载、`cn_ip` 变化才经 `proc.RestartIfNotStopped` 单 `ServiceLock` 守卫重启；核心停止/未就绪/锁忙跳过且不进退避；失败 1h→2h→4h→6h 退避；`start/restart` 拉起单实例 `service.sh --rules-watch`，核心停止自动退出；控制器规则集页新增开关与状态；二级页（规则集/运行环境/核心管理/日志）与设置页 UI 统一重构（单行顶栏+更高不透明度、规则卡新样式与 36dp 圆形刷新、运行环境 2 张分组卡、核心固定版本 ✓ 同行与版本去前缀、日志等分 Tab、主题 Miuix 下拉）。当时构建 `dist/MioBPF-v1.0.21.zip`（29,197,806 B，SHA-256 `3b953aa524c854d2ae7edf113aba06541c21ad2662a1533805c89672da23468c`）与 `dist/MioBPF-Controller-v1.0.21.apk`（1,604,991 B，SHA-256 `49b44f71293706f4a34e4c3bfd115e8a9af10765b43d5b6592a0611300beeb5a`）；Go 全量单测、Gradle 单测/Release、host CLI init/`--if-due`/auto-update、watch 门控脚本均验证通过；新控制器 APK 已 sideload 到一加 PKG110 并完成 UI 真机截图验收（规则集/运行环境/核心管理/日志/主题下拉均符合预期，见 23.5）。这些哈希已被第 24 节最终构建取代。**
 
@@ -955,5 +955,9 @@ mihomoctl start
 
 ### 24.4 提交与发布
 
-- 发布完成后回填：release commit / tag / GitHub Release id / asset id / digest / published_at。
+- 提交 `be0e6fb310471a99ba89b9abecddc269f5fb7b1a`（`MioBPF v1.0.21 + controller v1.0.21: rules auto-update, unified secondary UI, newest-first logs with pinned tabs`）：包含最终代码、文档与 `dist/MioBPF-v1.0.21.zip`、`dist/MioBPF-Controller-v1.0.21.apk`；已推送 `origin/main`（`git ls-remote` 回读 `refs/heads/main` = `be0e6fb…`）。附注标签 `v1.0.21` 的 tag 对象为 `4f669603f6eb0a1aa9a233edb05d251ddbda3fd6`，peel 到同一提交 `be0e6fb…`，已推送。
+- GitHub Release `v1.0.21` 已发布：<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.21>，release id `488828515`，tag/commit `be0e6fb`，`draft=false`、`prerelease=false`，`published_at=2026-12-19T06:06:55Z`（GMT+8 14:06:55）；API `releases/latest` 回读指向 `v1.0.21`。
+- 唯一附件 `MioBPF-v1.0.21.zip`（asset id `904668693`，29,831,827 B，`state=uploaded`，GitHub digest `sha256:0f71337f6723d7912b4611c9f6d26aa4782167505cdbf7cc78363e4433a95c7e`，与本地 SHA-256 一致，`content_type=application/zip`）；按约定不再单独上传控制器 APK。Release 正文为中文 UTF-8（回读含「日志页最新在上」与最终 zip 哈希）。
+- 信息回填后另作一次 docs 提交并推送 `origin/main`，tag 仍指向 release 提交 `be0e6fb`。
+- 推送备注：首次 `git push` 在 14:02 挂起于到 github.com 的旧 TCP 连接；终止后网络恢复，带 `GIT_HTTP_LOW_SPEED_TIME=20` 重试推送成功。
 - 设备状态：一加 PKG110 模块仍为 v1.0.20（最终 zip 未刷入）；vivo V2217A 仅安装最终 APK 做 UI 验证；两机模块行为未在本轮重新刷机验证。
