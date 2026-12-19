@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -27,17 +28,29 @@ var androidCertDirs = []string{
 	"/system/etc/security/cacerts",        // classic Android system roots
 }
 
+var (
+	certPoolOnce   sync.Once
+	cachedCertPool *x509.CertPool
+)
+
 func loadCertPool() *x509.CertPool {
-	pool, err := x509.SystemCertPool()
-	if err != nil || pool == nil {
-		pool = x509.NewCertPool()
-	}
-	// Go's default loading already honored SSL_CERT_DIR / SSL_CERT_FILE above;
-	// do not add Android's directories on top of an explicit user choice.
-	if os.Getenv("SSL_CERT_DIR") == "" && os.Getenv("SSL_CERT_FILE") == "" {
-		appendCertDirs(pool, androidCertDirs)
-	}
-	return pool
+	// Android exposes ~300 PEM files across the two system stores. Reading and
+	// parsing them on every httpc.New() is pure overhead within one process, so
+	// build the pool once and reuse it. SSL_CERT_DIR / SSL_CERT_FILE are
+	// process-level settings and do not change during mihomoctl's lifetime.
+	certPoolOnce.Do(func() {
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		// Go's default loading already honored SSL_CERT_DIR / SSL_CERT_FILE above;
+		// do not add Android's directories on top of an explicit user choice.
+		if os.Getenv("SSL_CERT_DIR") == "" && os.Getenv("SSL_CERT_FILE") == "" {
+			appendCertDirs(pool, androidCertDirs)
+		}
+		cachedCertPool = pool
+	})
+	return cachedCertPool
 }
 
 func appendCertDirs(pool *x509.CertPool, dirs []string) {
@@ -78,6 +91,11 @@ type Options struct {
 	// It is used only when ProxyURL is nil; an explicit local proxy must keep
 	// receiving the original target hostname.
 	DirectResolver HostResolver
+	// ProbeTimeout, when positive, bounds only the connect / TLS handshake /
+	// response-header phases. It deliberately does NOT cap body download time:
+	// callers pair it with a request context (e.g. 45s) that bounds the whole
+	// exchange so a large subscription body can still stream.
+	ProbeTimeout time.Duration
 }
 
 func New(opts Options) *http.Client {
@@ -87,7 +105,15 @@ func New(opts Options) *http.Client {
 		tr.Proxy = http.ProxyURL(opts.ProxyURL)
 	} else if opts.DirectResolver != nil {
 		dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
-		tr.DialContext = newDirectDialer(opts.DirectResolver, dialer.DialContext)
+		if opts.ProbeTimeout > 0 {
+			tr.DialContext = newDirectDialerWithTimeout(opts.DirectResolver, dialer.DialContext, opts.ProbeTimeout)
+		} else {
+			tr.DialContext = newDirectDialer(opts.DirectResolver, dialer.DialContext)
+		}
+	}
+	if opts.ProbeTimeout > 0 {
+		tr.TLSHandshakeTimeout = opts.ProbeTimeout
+		tr.ResponseHeaderTimeout = opts.ProbeTimeout
 	}
 	tr.TLSClientConfig = &tls.Config{RootCAs: loadCertPool()}
 	return &http.Client{Transport: tr, Timeout: opts.Timeout}

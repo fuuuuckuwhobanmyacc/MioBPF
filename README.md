@@ -5,7 +5,7 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.0.16**（内置控制器 v1.0.9）
+- 当前版本：**模块 v1.0.17**（内置控制器 v1.0.9）
 - 适用：Android arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
@@ -66,7 +66,7 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.16.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.17.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
@@ -166,13 +166,13 @@ mihomoctl nodes preselect PROXY "[订阅名] 节点名"
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.0.16.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、控制器 APK） |
+| [MioBPF-v1.0.17.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、控制器 APK） |
 | [MioBPF-Controller-v1.0.9.apk](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 控制器 App（模块已内置，可选手动安装） |
 
 校验（当前 Release）：
 
-- `MioBPF-v1.0.16.zip`
-  `78481ec3f4230f49ce073f56ce7e15e072b285ed29577f967604bcbde674c436`
+- `MioBPF-v1.0.17.zip`
+  `b15580c06967d3d89d3fa76dbad865e545bd7159b9bff2794da8c4beb2ea1963`
 - `MioBPF-Controller-v1.0.9.apk`  
   `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`
 

@@ -1,6 +1,7 @@
 package subx
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,16 @@ import (
 	"mihomoctl/internal/httpc"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
+)
+
+const (
+	// subscriptionProbeTimeout bounds connect / TLS handshake / response-header
+	// phases only. A slow or black-holed host fails fast so auto can switch
+	// transport. It does not limit body download of a large subscription.
+	subscriptionProbeTimeout = 4 * time.Second
+	// subscriptionFetchTimeout bounds the whole exchange (including body read)
+	// so a 200 response whose body stalls mid-stream cannot hang forever.
+	subscriptionFetchTimeout = 45 * time.Second
 )
 
 type fetched struct {
@@ -88,7 +99,9 @@ func fetchAttempt(p paths.Paths, src string, headers map[string]string, route fe
 		_ = os.Chmod(tmpPath, 0o600)
 		defer os.Remove(tmpPath)
 
-		req, err := http.NewRequest(http.MethodGet, src, nil)
+		ctx, cancel := context.WithTimeout(context.Background(), subscriptionFetchTimeout)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
 		if err != nil {
 			_ = tmp.Close()
 			return nil, fetchErr(false, errs.CodeUsage, "invalid subscription URL: %v", err)
@@ -108,7 +121,7 @@ func fetchAttempt(p paths.Paths, src string, headers map[string]string, route fe
 		if !uaSet {
 			req.Header.Set("User-Agent", DefaultUA)
 		}
-		client := httpc.New(httpc.Options{Timeout: 45 * time.Second, DirectResolver: newDirectHostResolver(p)})
+		client := httpc.New(httpc.Options{ProbeTimeout: subscriptionProbeTimeout, DirectResolver: newDirectHostResolver(p)})
 		if route.proxyURL != "" {
 			u, perr := httpc.ProxyURLFromString(route.proxyURL)
 			if perr != nil {
@@ -117,7 +130,7 @@ func fetchAttempt(p paths.Paths, src string, headers map[string]string, route fe
 			}
 			// Proxy mode must keep resolving targets at the core. Only the
 			// direct transport bypasses FakeIP with a real-address dial.
-			client = httpc.New(httpc.Options{Timeout: 45 * time.Second, ProxyURL: u})
+			client = httpc.New(httpc.Options{ProbeTimeout: subscriptionProbeTimeout, ProxyURL: u})
 		}
 		resp, err := client.Do(req)
 		if err != nil {
@@ -247,26 +260,39 @@ func fetchWithMode(p paths.Paths, sub *Sub, override string, headers map[string]
 		}
 		return f, UpdateModeProxy, nil
 	case UpdateModeAuto:
-		f, derr := fetchAttempt(p, sub.URL, headers, direct)
-		if derr == nil {
-			return f, UpdateModeDirect, nil
-		}
-		if !isRetryableFetch(derr) || !coreRunning(p) {
-			return nil, UpdateModeDirect, derr
-		}
-		port, perr := localMixedPort(p)
-		if perr != nil {
-			return nil, UpdateModeDirect, derr
-		}
-		proxy.proxyURL = httpc.ProxyURL(port).String()
-		f2, ferr := fetchAttempt(p, sub.URL, headers, proxy)
-		if ferr != nil {
-			return nil, UpdateModeProxy, errs.New(errs.CodeFetch, "direct update failed: %v; proxy retry through local mixed-port failed (the current PROXY node may be unable to reach the subscription source; switch node/DIRECT or use direct): %v", derr, ferr)
-		}
-		return f2, UpdateModeProxy, nil
+		return fetchAuto(p, sub, headers, direct, proxy)
 	default:
 		return nil, "", errs.New(errs.CodeUsage, "invalid update_mode %q", mode)
 	}
+}
+
+// fetchAuto implements auto transport: always try direct first, then fall back
+// to the local proxy only on retryable transport failures (network / DNS / TLS
+// / timeout under the 4s probe). Direct-first is deliberate: refreshing a
+// subscription is commonly done exactly when the current proxy node is down,
+// so the update must not depend on a possibly broken proxy chain. The 4s probe
+// bounds a direct-blocked source, so the original "wait 15-30s" problem is
+// already solved without remembering the last channel. last_update_mode is
+// recorded for diagnostics only and never influences this choice. HTTP status
+// errors and validation errors are never retried.
+func fetchAuto(p paths.Paths, sub *Sub, headers map[string]string, direct, proxy fetchRoute) (*fetched, string, error) {
+	f, derr := fetchAttempt(p, sub.URL, headers, direct)
+	if derr == nil {
+		return f, UpdateModeDirect, nil
+	}
+	if !isRetryableFetch(derr) || !coreRunning(p) {
+		return nil, UpdateModeDirect, derr
+	}
+	port, perr := localMixedPort(p)
+	if perr != nil {
+		return nil, UpdateModeDirect, derr
+	}
+	proxy.proxyURL = httpc.ProxyURL(port).String()
+	f2, ferr := fetchAttempt(p, sub.URL, headers, proxy)
+	if ferr != nil {
+		return nil, UpdateModeProxy, errs.New(errs.CodeFetch, "direct update failed: %v; proxy retry through local mixed-port failed (the current PROXY node may be unable to reach the subscription source; switch node/DIRECT or use direct): %v", derr, ferr)
+	}
+	return f2, UpdateModeProxy, nil
 }
 
 func ParseHeadersInput(content []byte) (map[string]string, error) {

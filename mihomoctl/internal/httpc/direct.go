@@ -16,11 +16,23 @@ type HostResolver func(ctx context.Context, host string) ([]netip.Addr, error)
 const directDialAttemptTimeout = 5 * time.Second
 
 // newDirectDialer builds the DialContext used only for direct HTTP requests.
-// The connection stays a plain TCP socket: http.Transport still performs TLS
-// with the original hostname as SNI and sends the original Host header. Only
-// the address handed to the kernel changes from a FakeIP to a real address.
+// It uses the default per-address attempt timeout.
 func newDirectDialer(resolve HostResolver, dial func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
+	return newDirectDialerWithTimeout(resolve, dial, directDialAttemptTimeout)
+}
+
+// newDirectDialerWithTimeout bounds both the resolver call and each connect
+// attempt by attemptTimeout. The connection stays a plain TCP socket:
+// http.Transport still performs TLS with the original hostname as SNI and
+// sends the original Host header. Only the address handed to the kernel
+// changes from a FakeIP to a real address.
+func newDirectDialerWithTimeout(resolve HostResolver, dial func(context.Context, string, string) (net.Conn, error), attemptTimeout time.Duration) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if attemptTimeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, attemptTimeout)
+			defer cancel()
+		}
 		if network != "tcp" && network != "tcp4" && network != "tcp6" {
 			return nil, fmt.Errorf("direct dial: unsupported network %q", network)
 		}

@@ -7,7 +7,7 @@
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-18 20:50）：模块 v1.0.16、控制器 v1.0.9。第 18 节修复 v1.0.15 核心停止时的 Android 系统 DNS 回退（纯 Go 默认解析误连 `[::1]:53`），改读当前网络的系统 DNS 服务器；已构建并通过真机核心关闭场景的隔离新增订阅验证。提交 `b0e50b0` 已推送到 `origin/main`，GitHub Release `v1.0.16` 已发布（id `487885638`），ZIP 与 APK 附件均为 `uploaded`，`releases/latest` 已指向 v1.0.16，详见 18.4。**
+**最新状态（2026-12-19 09:06）：模块 v1.0.17、控制器 v1.0.9。第 19 节为订阅更新提速：跳过 `mihomo -t`（BuildFast）、4s 探测超时 + 45s Body 兜底、auto 直连优先、loadCertPool 缓存、UpdateAll 三并发拉取+串行提交；真机单次更新 2697ms→约 1.3–1.5s、更新全部约 3.4s，核心正常。v1.0.16 的 DNS 回退修复见第 18 节。提交与 Release 状态以第 19 节为准。**
 
 **v1.0.15 发布时状态（2026-12-18 20:30）：模块 v1.0.15、控制器 v1.0.9。第 17 节修复 direct 订阅的 FakeIP 劫持并让真正卸载默认清理持久数据，README 增加使用要求，ZIP 已重构建并通过 Go 单测、隔离卸载回归和真机验证。提交 `31cd10f` 已推送到 `origin/main`，GitHub Release `v1.0.15` 已发布（id `487862002`），ZIP 与 APK 附件均为 `uploaded`，`releases/latest` 当时指向 v1.0.15，详见 17.4。**
 
@@ -714,3 +714,40 @@ mihomoctl start
 - 模块 **v1.0.16**（versionCode `20261228`），控制器 **v1.0.9**（code 10）未变。`dist/MioBPF-v1.0.16.zip` 28,732,987 B / SHA-256 `78481ec3f4230f49ce073f56ce7e15e072b285ed29577f967604bcbde674c436`；`build/mihomoctl-arm64` 7,471,264 B / SHA-256 `dd6d7dc01e3e0c5b9c03b67b692d58a63893187451978096206b1298914f9d2e`；控制器 APK SHA-256 仍为 `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`。
 - 提交 `b0e50b00c118b86a93e08ba8a5c9e978c09482f5`（`MioBPF v1.0.16: fix Android system DNS fallback when core is stopped`）已推送到 `origin/main`；附注标签 `v1.0.16` 的 tag 对象为 `1eef11cb356d2896ad184b99769bcd3a0352fe33`，peel 到同一提交。
 - GitHub Release `v1.0.16` 已发布：<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.16>，release id `487885638`，创建时间 `2026-12-18T12:48:13Z`，发布时间 `2026-12-18T12:48:29Z`，`draft=false`、`prerelease=false`，`releases/latest` 已指向它。附件 `MioBPF-v1.0.16.zip`（28,732,987 B，`uploaded`，digest `sha256:78481ec3f4230f49ce073f56ce7e15e072b285ed29577f967604bcbde674c436`）与 `MioBPF-Controller-v1.0.9.apk`（1,519,111 B，`uploaded`，digest `sha256:a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`）均与本地文件一致。
+
+---
+
+## 19. v1.0.17：订阅更新提速（2026-12-19）
+
+### 19.1 背景与根因
+
+用户反馈订阅更新慢。真机（vivo V2217A / Android 16 / KernelSU）实测单次 `sub update` 端到端 2697ms，分段：
+
+| 环节 | 实测 | 结论 |
+|---|---|---|
+| `mihomo -t`（`configx.Build`） | 1057ms | 最大头，更新已有订阅节点文件完全不需要 |
+| `mihomoctl merge` | 1448ms | 含 `-t` |
+| `/dns/query` A / AAAA | 各 ~4ms | 已并发，非瓶颈 |
+| provider 热重载 PUT | 43ms | 非瓶颈 |
+| CA 文件 | 149×2=298 | 每次 `httpc.New()` 全扫 |
+
+3 个订阅均 `update_mode=auto` 且 `last_update_mode=direct`（直连可用），故“被墙订阅白等 direct 超时”当前未触发，但 45s 超时设计存在风险。
+
+### 19.2 改动（纯 Go CLI，未动 App/模块配置）
+
+1. **`internal/subx/update.go`**：`configx.Build`→`BuildFast`（跳过 `mihomo -t`）；PUT 失败 `snap.Restore()` 回滚；`prepareUpdate`（无锁 fetch+validate）与 `commitUpdate`（持 CLI 锁 snapshot+写+BuildFast+commit+SaveMeta+PUT）两段拆分；`UpdateAll` 用 3 worker 并发拉取、串行提交；提交前复查订阅仍在 meta.json，避免并发删除后复活。
+2. **`internal/subx/fetch.go`**：`fetchAuto` 永远先 direct、失败（仅网络/DNS/TLS/超时）才 proxy；`last_update_mode` 仅记录诊断、不参与选路；4s 分阶段超时（连接/TLS/响应头）；每请求 `context.WithTimeout(45s)` 兜底 Body 卡死；HTTP 状态/空节点/坏 YAML 不重试。
+3. **`internal/httpc/httpc.go`、`direct.go`**：`Options.ProbeTimeout` + `newDirectDialerWithTimeout`（DNS+连接一起压到 4s）；`loadCertPool` 加 `sync.Once` 缓存。
+
+设计取舍：最初实现过 auto 优先 `last_update_mode=proxy`，后按用户判断回退——更新订阅常因节点挂了，不能依赖可能坏掉的代理链路；且 4s 探测已解决直连被墙痛点。回退见 19.4 测试。
+
+### 19.3 验证
+
+- 新增 5 个单测：PUT 失败回滚恢复 provider + runtime backup、auto 直连优先（`last=proxy` 仍先 direct）、auto 网络失败才 fallback、prepare 不落盘、并发删除不复活、慢 Body 不被 4s 截断。全量 `go test ./...` 通过，`gofmt -l` 空。
+- 真机：单次 `sub update` 2697ms→1284–1538ms；`sub update all`（3 家）约 3408ms（旧串行约 8s）；auto 强制 proxy 后改回直连优先，更新报 `last_update_mode=direct`；核心全程 `reachable:true`。
+- 新 CLI SHA-256 `36795f7cab507685f5d52f8812650862b8e8d86aefa9d2f79731f5ee304175c5`，已 mv 替换到模块路径（直接 cp 报 `Text file busy`，须 mv）。
+
+### 19.4 版本产物与发布
+
+- 模块 **v1.0.17**（versionCode `20261229`），控制器 **v1.0.9**（code 10）未变。`dist/MioBPF-v1.0.17.zip` 28,736,955 B / SHA-256 `b15580c06967d3d89d3fa76dbad865e545bd7159b9bff2794da8c4beb2ea1963`；内置 `build/mihomoctl-arm64` SHA-256 `36795f7cab507685f5d52f8812650862b8e8d86aefa9d2f79731f5ee304175c5`；控制器 APK SHA-256 `a07cc549b7361e8b086505542d0b5ec38b0c74c7b5241d9f63203e8d21790db2`。
+- 提交与 Release 状态：见本文件开头“最新状态”及本轮同步记录。
