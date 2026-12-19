@@ -7,7 +7,7 @@
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-19 12:20）：模块 v1.0.20、控制器 v1.0.20（版本号同步，统一由 `module/module.prop` 驱动）。第 22 节为本轮成果：全新刷入默认关闭开机自启（`defaults/autostart.conf=off`，init 写入且不覆盖已有选择，`service.sh`/CLI/App 缺失即关闭）；控制器订阅页空态极简（居中淡灰「暂无订阅」+「点击右上角 + 添加」），添加/编辑页去掉底部大按钮恢复右上角 `✓`（URL 空置灰、提交中转圈；新建保存并更新、编辑只保存不自动更新；自动更新关闭时收起更新间隔）；GitHub Release 不再单独发布控制器 APK，只上传模块 zip。已本地构建 `dist/MioBPF-v1.0.20.zip` 与 `dist/MioBPF-Controller-v1.0.20.apk`（后者仅本地中间产物）并通过单测/解包/init 行为验证；**已在一加 PKG110 刷入验证**：模块/控制器自动升级到 v1.0.20（code 20261232）、重启后自启关闭生效（核心未自启，`service.log` 记录 `autostart disabled`）、手动 `mihomoctl start` 成功（`reachable:true`、baidu 200）、App 正常打开；未提交、未推送、未发 Release。**
+**最新状态（2026-12-19 12:20）：模块 v1.0.20、控制器 v1.0.20（版本号同步，统一由 `module/module.prop` 驱动）。第 22 节为本轮成果：全新刷入默认关闭开机自启（`defaults/autostart.conf=off`，init 写入且不覆盖已有选择，`service.sh`/CLI/App 缺失即关闭）；控制器订阅页空态极简（居中淡灰「暂无订阅」+「点击右上角 + 添加」），添加/编辑页去掉底部大按钮恢复右上角 `✓`（URL 空置灰、提交中转圈；新建保存并更新、编辑只保存不自动更新；自动更新关闭时收起更新间隔）；GitHub Release 不再单独发布控制器 APK，只上传模块 zip。已本地构建 `dist/MioBPF-v1.0.20.zip` 与 `dist/MioBPF-Controller-v1.0.20.apk`（后者仅本地中间产物）并通过单测/解包/init 行为验证；**已在一加 PKG110 刷入验证**：模块/控制器自动升级到 v1.0.20（code 20261232）、重启后自启关闭生效（核心未自启，`service.log` 记录 `autostart disabled`）、手动 `mihomoctl start` 成功（`reachable:true`、baidu 200）、App 正常打开；代码与文档已提交 `201df85` 并推送 `origin/main`；GitHub Release `v1.0.20`（id `488774352`）已发布，仅含 `MioBPF-v1.0.20.zip`（`uploaded`，digest 与本地一致）。**
 
 **v1.0.19 状态（2026-12-19 11:58）：模块 v1.0.19、控制器 v1.0.11。第 21 节为本轮成果：控制器新增 Root 权限引导（分层探测、OverlayDialog 引导、请求/重新检测、暂不、ON_RESUME 自动恢复、未授权不轮询 su、操作快速返回）；模块新增 ColorOS/Oplus GMS 联网限制自愈（`mihomoctl oplus-gms status|clear`，`os.Stat` 探三张 pinned map 门控，`cilium/ebpf` 删除 Google 包 UID key，`start`/`restart` 后执行一次 + `service.sh` 命中表前 5 分钟 5 秒/之后 15 秒巡检，`config/oplus-gms.conf` 默认 on）。已重建 `dist/MioBPF-v1.0.19.zip` 与 `dist/MioBPF-Controller-v1.0.11.apk`，提交 `44922cf` 已推送 `origin/main`（未创建 GitHub Release）；**已在一加 PKG110（ColorOS 17 / Android 17 / 内核 6.1.157）刷入验证**：模块/控制器自动升级成功、核心启动 `reachable:true`、baidu 200，开机后 service 循环自动清除系统重写的 6 个 GMS/Play key（`deleted=6`），手动写回 key 9 秒内被巡检自动清掉（`deleted=1`）。**
 
@@ -854,7 +854,7 @@ mihomoctl start
   - 控制器 `:app:testDebugUnitTest` 通过、`assembleRelease` 成功、`aapt2 dump badging` 版本为 1.0.20 / 20261232。
   - `build.sh` 成功（aapt2 版本校验通过）；解包核对 `module.prop`、`controller/version.txt`、`defaults/autostart.conf=off`、`service.sh` 自启判断均正确。
   - 临时 data 目录执行 host `mihomoctl init`：生成 `config/autostart.conf=off`；写为 `on` 后再 init 保持 `on`；全新 data 下 `mihomoctl autostart` 返回 `enabled:false`。
-- 状态：本地改动、构建与验证完成，并已刷入一加真机（见 22.3）；未提交、未推送、未创建 GitHub Release。设备上已有 `autostart.conf` 的值（若有）不受影响。
+- 状态：本地改动、构建与验证完成，已刷入一加真机（见 22.3），已提交推送并发布 GitHub Release `v1.0.20`（见 22.4）。设备上已有 `autostart.conf` 的值（若有）不受影响。
 
 ### 22.3 一加刷入 v1.0.20 验证（2026-12-19 12:20）
 
@@ -864,3 +864,9 @@ mihomoctl start
 - 手动 `mihomoctl start --timeout 30` 成功：`started:true`、`pid 9154`、`running:true`；随后 `status` 为 `running:true / reachable:true`、`ebpf_mode hybrid`、`shared mode both`；`curl https://www.baidu.com` 返回 `200`。
 - 控制器 App `am start` 正常打开（`topResumedActivity=com.miobpf.manager/.MainActivity`，进程存活）。
 - 新图标 APK 更新：重建控制器 `dist/MioBPF-Controller-v1.0.20.apk`（1,600,487 B，versionName 1.0.20 / versionCode 20261232，`aapt2 dump resources` 含 `mipmap/ic_launcher`、`mipmap/ic_launcher_foreground`、`mipmap/ic_launcher_round`）；`adb push` 后在设备 `su -c pm install -r` 成功（`lastUpdateTime=2026-12-19 12:25:34`），并同步覆盖模块目录内 `controller/MioBPF-Controller.apk`；同步重建了 `dist/MioBPF-v1.0.20.zip`（29,182,134 B）。
+
+### 22.4 提交与发布（2026-12-19 12:28）
+
+- 提交 `201df85847472c675cbe8a9cb8b4b143711425eb`（`MioBPF v1.0.20 + controller v1.0.20: default-off autostart, unified version, new adaptive icon, release simplification`）：包含代码、Adaptive Icon 资源（移除旧 `drawable/ic_launcher.xml`）、`module/defaults/autostart.conf`、文档与 `dist/MioBPF-v1.0.20.zip`、`dist/MioBPF-Controller-v1.0.20.apk`；已推送 `origin/main`。
+- GitHub Release `v1.0.20` 已发布：<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.20>，release id `488774352`，tag/commit `201df85`，`draft=false`、`prerelease=false`，`published_at=2026-12-19T04:28:14Z`；`releases/latest` 已指向 `v1.0.20`。
+- 唯一附件 `MioBPF-v1.0.20.zip`（asset id `904394916`，29,182,134 B，`state=uploaded`，GitHub digest `sha256:887a88995bf5f791381074e517e6248f894a7aa9e6831861549960df6faf0458`，与本地 SHA-256 一致）；按新约定不再上传控制器 APK。
