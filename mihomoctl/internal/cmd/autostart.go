@@ -53,11 +53,14 @@ func cmdAutostart(args []string) (any, error) {
 	if want != "on" && want != "off" {
 		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl autostart [on|off]"))
 	}
-	before, _, _ := readAutostart(p)
-	if err := fsx.AtomicWriteFile(p.AutostartFile(), []byte(want+"\n"), 0o600); err != nil {
-		return fail(errs.Wrap(errs.CodeInternal, err, "write autostart.conf"))
-	}
-	info := autostartInfo(p)
-	info["changed"] = before != (want == "on")
-	return obj(info), nil
+	res, err := withLock(p, func() (any, error) {
+		before, _, _ := readAutostart(p)
+		if err := fsx.AtomicWriteFile(p.AutostartFile(), []byte(want+"\n"), 0o600); err != nil {
+			return nil, errs.Wrap(errs.CodeInternal, err, "write autostart.conf")
+		}
+		info := autostartInfo(p)
+		info["changed"] = before != (want == "on")
+		return obj(info), nil
+	})
+	return res, err
 }

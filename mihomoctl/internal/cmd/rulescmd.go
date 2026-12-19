@@ -98,13 +98,16 @@ func cmdRules(args []string) (any, error) {
 		if want != "on" && want != "off" {
 			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl rules auto-update [on|off]"))
 		}
-		changed, serr := rulesx.SetAutoUpdateEnabled(p, want == "on")
-		if serr != nil {
-			return fail(errs.Wrap(errs.CodeInternal, serr, "write rules-auto-update.conf"))
-		}
-		st := rulesx.AutoUpdateStatus(p)
-		st["changed"] = changed
-		return obj(st), nil
+		res, rerr := withLock(p, func() (any, error) {
+			changed, serr := rulesx.SetAutoUpdateEnabled(p, want == "on")
+			if serr != nil {
+				return nil, errs.Wrap(errs.CodeInternal, serr, "write rules-auto-update.conf")
+			}
+			st := rulesx.AutoUpdateStatus(p)
+			st["changed"] = changed
+			return obj(st), nil
+		})
+		return res, rerr
 	case "update":
 		a, err := nest.Parse(args[1:], "quiet", "if-due")
 		if err != nil {

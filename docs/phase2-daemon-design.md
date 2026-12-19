@@ -1,11 +1,12 @@
 # 阶段 2 daemon 设计基线（UDS + SO_PEERCRED）
 
-状态：step 1（`69cbeed`）已定稿；step 2a 只读切片已实现（`feat/daemon-uds`）。本文固定 **帧协议** 与
-**读写锁分离**；`DaemonClient`、写 RPC、`service.sh` 接入是后续步骤。
+状态：step 1（`69cbeed`）已定稿；step 2a（`b665600`）只读切片与 step 2b 内置 RPC/写白名单已实现
+（`feat/daemon-uds`）。本文固定 **帧协议** 与 **读写锁分离**；`DaemonClient`、`service.sh` 接入是后续步骤。
 
-Step 2a 已落地（详见第 4 节）：`Dispatch(args, stdin)` 显式 stdin、帧编解码与长度先校验、
-`packages.list` 认证与冷却重读、`SO_PEERCRED`（`SyscallConn().Control`）、32 连接上限、
-`meta.version` 与只读 `exec` 白名单。`api.request` / `logs.tail` / `file.read` 仍未实现。
+Step 2a（第 4 节）：`Dispatch(args, stdin)` 显式 stdin、帧编解码与长度先校验、`packages.list`
+认证与冷却重读、`SO_PEERCRED`（`SyscallConn().Control`）、32 连接上限、`meta.version` 与只读
+`exec` 白名单。Step 2b（第 5 节）：`api.request` / `logs.tail` / `file.read` 与写命令白名单，
+以及 `autostart`/`rules auto-update`/`init` 的 `LockFile` 补齐。
 
 ## 0. Step 1 已完成的铺垫
 
@@ -67,7 +68,7 @@ Step 2a 已落地（详见第 4 节）：`Dispatch(args, stdin)` 显式 stdin、
 | `exec` | `argv`: 非空字符串数组（不含 `mihomoctl` 二进制名）；`stdin`: 可选字符串 | `cmd.Dispatch(argv)` 返回的 JSON 值（与 CLI 打印的值一致） |
 | `meta.version` | 无 | `{"protocol":1,"version":"<cmd.Version>","pid":<daemon pid>}` |
 | `api.request` | `method`: `GET` 或 `PUT`；`path`: 以 `/` 开头的 controller 路径；`body`: 可选字符串；`timeout_ms`: 可选，默认 5000，范围 100..15000 | `{"status":<HTTP status>,"body":"<响应文本>"}` |
-| `logs.tail` | `target`: `core` / `service` / `mihomoctl`；`lines`: 1..2000（默认 400） | `{"text":"<tail 文本>"}` |
+| `logs.tail` | `target`: `core` / `service`；`lines`: 1..2000（默认 400） | `{"text":"<tail 文本>"}` |
 | `file.read` | `path`: 绝对路径（必须命中白名单） | `{"text":"<文本>"}` |
 
 **方法限制**：
@@ -78,13 +79,17 @@ Step 2a 已落地（详见第 4 节）：`Dispatch(args, stdin)` 显式 stdin、
   `--out` 任意路径）。白名单同时校验参数形态：例如 `shared status|mode|sync`、`sub` 的合法子命令
   等；不匹配 → `not_allowed`（未知命令仍是 `usage` 错误，由 `ErrorInfo` 给出）。
   `--headers-stdin` 所需的输入走 `params.stdin`；整个帧受 8 MiB 限制。
-- `api.request`: 服务器从当前配置解析 controller 地址，只允许 loopback（`127.0.0.1`/`localhost`）；
-  `path` 不得含 `://`、空白或 CR/LF；**secret 由 daemon 注入，永不下发到 App**。401 时强制从当前
-  配置重读 secret 并重试一次；`timeout_ms` 只限制该 HTTP 请求，不经过任何命令写锁。
+- `api.request`: 目标固定为本机 loopback controller `http://127.0.0.1:9090`；`path` 不得含
+  `://`、空白或 CR/LF 且解析后的 host 必须仍是该固定 endpoint；**secret 由 daemon 用
+  `configx.ControllerInfo`/`ControllerFromDisk` 读出并注入，永不下发到 App**。401 时强制从当前
+  配置重读 secret 并重试一次；`timeout_ms` 只限制该 HTTP 请求，不经过任何命令写锁。响应 body
+  上限 4 MiB。
 - `file.read` 白名单仅两个形态：`/data/adb/modules/mihomo-ebpf/module.prop`，以及
-  `/data/adb/mihomo-ebpf/data/logs/diagnose-*.json`（basename 必须匹配该模式，无符号链接/`..`）。
-  只读常规文件，最多返回 1 MiB。其他路径 → `not_allowed`。
-- `logs.tail` 只读三个固定日志文件，不执行 shell，不持有写锁。
+  `/data/adb/mihomo-ebpf/data/logs/diagnose-*.json`（basename 必须匹配该模式；目标必须是常规文件；
+  经 `EvalSymlinks` 后的规范化路径必须仍命中白名单，符号链接逃逸/`..` 越界被拒绝）。最多返回
+  2 MiB，超限 `file_too_large`。其他路径 → `not_allowed`。
+- `logs.tail` 只允许 `core` / `service` 两个固定日志文件，`lines` 1..2000、字节上限 1 MiB，
+  复用 `fsx.TailFile`；不执行 shell，不持有写锁。
 
 ### 2.2 响应
 
@@ -147,7 +152,7 @@ RPC 层错误码（不走 `ErrorInfo`）：`bad_frame`、`frame_too_large`、`ba
 | 配置/运行时写（内部 `p.LockFile()`） | `mode <x>`、`shared mode <x>`、`shared sync`、`nodes preselect`、`sub add/edit/update/remove`、`rules update`、`apps set/remove`、`reload`、`merge` | 命令内部细粒度锁 |
 | 生命周期（内部 `p.ServiceLock`） | `start`、`stop`、`restart` | 命令内部锁；彼此串行属预期 |
 | 核心更新（现有 `p.LockFile()`，待拆分） | `core update`、`core rollback` | 现状整段持锁；见上，不改读路径 |
-| 写但暂未持 `LockFile`（需在 daemon 开放写前补） | `autostart on|off`、`rules auto-update on|off`、`init`（安装期，不在 daemon 白名单） | 现状仅原子写；审计后在**命令内部**补锁，不加 daemon 全局锁 |
+| 写（step 2b 已补 `LockFile`） | `autostart on|off`、`rules auto-update on|off`、`init`（安装期，不在 daemon 白名单） | 已在命令内部用 `withLock` 补锁；不加 daemon 全局锁 |
 
 - 写写冲突：沿用现有锁语义（`AcquireLock` 等最多 5 秒后报占用/`another mihomoctl operation
   holds ...`）；**不要**给 daemon 增加"先等全局锁再进入 Dispatch"的入口，也不要让读操作为了
@@ -197,3 +202,36 @@ RPC 层错误码（不走 `ErrorInfo`）：`bad_frame`、`frame_too_large`、`ba
   若其它 ROM 出现拒绝，再按 `sepolicy.rule` 补对应 domain 的 `unix_stream_socket connectto`。
 - **清理**：临时 App 端探测 Activity 仅存在于临时 APK，验证后已删除并重新安装干净 1A APK；
   daemon 测试进程与 `/data/local/tmp/phase2a` 已删除，模块目录仍为 1A 二进制。
+
+## 5. Step 2b 实现记录（内置 RPC、写白名单、补锁）
+
+- **内置 RPC**（`api.go` / `logs.go`）：
+  - `api.request`: 固定 `http://127.0.0.1:9090`（测试可替换的内部变量，生产常量不变）；仅 `GET`/`PUT`，
+    path 必须 `/` 开头、无空白/CRLF，`url.Parse(base+path)` 的 host 必须等于 base host；`body`
+    可选、timeout_ms 100..15000（默认 5000，总预算）；secret 从 `configx.ControllerFromDisk`
+    （runtime → base）读出，`Authorization: Bearer …` 注入；401 时强制重读 `ControllerFromDisk`
+    并重试一次；`body` 读取上限 4 MiB；网络/超时错误 → `api_error`，超大 → `response_too_large`。
+    结果 `{"status":<int>,"body":"<text>"}` 即使 HTTP 4xx/5xx 也是 RPC `ok:true`。
+  - `logs.tail`: 只允许 `core`/`service`；lines 默认 400，1..2000；`fsx.TailFile(path, lines, 1 MiB)`；
+    结果 `{"text":"..."}`。
+  - `file.read`: `module.prop` + `logs/diagnose-*.json` 白名单；`Lstat` 拒绝符号链接目标、要求常规
+    文件；`EvalSymlinks` 后必须命中允许目录/精确 module.prop；先 `Stat` 大小，>2 MiB →
+    `file_too_large`；读用 `LimitReader(max+1)` 防 TOCTOU；结果 `{"text":"..."}`。
+- **写命令白名单**（`execAllowed`，显式、默认拒绝）：
+  - `status|probe|version`（无参）、`start|restart`（无参或 `--timeout 1..120`）、`stop|reload`
+    （无参）、`mode [rule|global|direct]`、`autostart [on|off]`、`shared status|mode [local|shared|both]`、
+    `nodes list`、`nodes preselect PROXY <node>`、`sub list|get|current`、
+    `sub add|edit|update|remove`（任意参数中含 `--headers-file`/`--headers-file=…` → not_allowed）、
+    `rules list`、`rules update …`、`rules auto-update [on|off]`、`core status|update …|rollback`、
+    `apps list|set …|remove …`、`diagnose`（无参，拒绝 `--out`）。
+  - 仍拒绝：`init`、`merge`、`cleanup`、`help`、`__logpipe`、`daemon`、`delay`、`smart`、`oplus-gms`、
+    `shared sync` 及任何未列出的 argv 形态。`delay`/`smart` 的 App 调用需在 2c 再决定是否加入。
+  - `--headers-stdin` 在 `handleExec` 中要求 `params.stdin` 非 nil，否则 `bad_params`；`Dispatch`
+    对 nil reader 仍有 usage 兜底。`params.stdin` 来自帧内 JSON 字符串，绝不读 daemon 的 stdin。
+- **补锁**：`cmdAutostart` 写分支、`cmdRules` 的 `auto-update on|off` 写分支、`cmdInit`
+    整体（拆出 `cmdInitLocked` 后由 `withLock(p)` 包裹）都在命令内部获取 `p.LockFile()`；
+    读分支不加锁。既有长持锁（`corex.Update/Rollback`、手工 `rulesx.updateOne` 网络/健康等待）
+    暂未拆分，写写竞争仍按 CLI 语义；读/状态/`api.request` 不受影响。**App 切换前需再评估。**
+- 测试：`api_test.go`（401 改密重试一次、secret 注入顺序、method/path/timeout 校验）、
+  `builtins_test.go`（logs 行/字节限制与 target 枚举、file.read 白名单/穿越/symlink/大小）、
+  `server_test.go`（2b 白名单表、写命令 now allowed 策略、headers-file 拒绝、缺 stdin → bad_params）。

@@ -157,6 +157,12 @@ func (s *Server) handleRequest(req *Request) *Response {
 		}
 	case "exec":
 		return handleExec(req)
+	case "api.request":
+		return handleAPIRequest(req)
+	case "logs.tail":
+		return handleLogsTail(req)
+	case "file.read":
+		return handleFileRead(req)
 	default:
 		return newErrorResponse(req.ID, "unsupported_method", fmt.Sprintf("unsupported method %q", req.Method))
 	}
@@ -175,8 +181,11 @@ func handleExec(req *Request) *Response {
 	if len(p.Argv) == 0 {
 		return newErrorResponse(req.ID, "bad_params", "exec requires a non-empty params.argv")
 	}
-	if !readOnlyExecAllowed(p.Argv) {
-		return newErrorResponse(req.ID, "not_allowed", "command is not in the read-only exec allowlist")
+	if !execAllowed(p.Argv) {
+		return newErrorResponse(req.ID, "not_allowed", "command is not in the exec allowlist")
+	}
+	if usesHeadersStdin(p.Argv) && p.Stdin == nil {
+		return newErrorResponse(req.ID, "bad_params", "--headers-stdin requires params.stdin")
 	}
 	var stdin io.Reader
 	if p.Stdin != nil {
@@ -195,19 +204,78 @@ func handleExec(req *Request) *Response {
 	return &Response{V: ProtocolVersion, ID: req.ID, OK: true, Result: val}
 }
 
-// readOnlyExecAllowed is the explicit step 2a argv allowlist. Only read-only
-// command forms are accepted; every write form (and every write command) is
-// rejected. It intentionally allows only the exact shapes the controller uses
-// for read-only queries.
-func readOnlyExecAllowed(argv []string) bool {
+func usesHeadersStdin(argv []string) bool {
+	for _, a := range argv {
+		if a == "--headers-stdin" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasHeadersFileArg(argv []string) bool {
+	for _, a := range argv {
+		if a == "--headers-file" || strings.HasPrefix(a, "--headers-file=") {
+			return true
+		}
+	}
+	return false
+}
+
+func validModeArg(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "rule", "global", "direct":
+		return true
+	}
+	return false
+}
+
+func validTimeoutArgs(argv []string) bool {
+	if len(argv) == 1 {
+		return true
+	}
+	if len(argv) != 3 || argv[1] != "--timeout" {
+		return false
+	}
+	n := 0
+	for _, c := range argv[2] {
+		if c < '0' || c > '9' {
+			return false
+		}
+		n = n*10 + int(c-'0')
+		if n > 120 {
+			return false
+		}
+	}
+	return n >= 1
+}
+
+// execAllowed is the explicit step 2b argv allowlist. It accepts only the
+// exact read-only and write command shapes the controller uses: read forms can
+// run anytime, write forms rely on the existing per-command file locks and the
+// daemon adds no outer global lock. Unknown argv shapes are denied by default.
+func execAllowed(argv []string) bool {
 	if len(argv) == 0 {
 		return false
 	}
 	switch argv[0] {
-	case "status", "probe", "version", "mode", "autostart":
+	case "status", "probe", "version":
 		return len(argv) == 1
+	case "start", "restart":
+		return validTimeoutArgs(argv)
+	case "stop", "reload":
+		return len(argv) == 1
+	case "diagnose":
+		return len(argv) == 1
+	case "mode":
+		return len(argv) == 1 || (len(argv) == 2 && validModeArg(argv[1]))
+	case "autostart":
+		return len(argv) == 1 || (len(argv) == 2 && (argv[1] == "on" || argv[1] == "off"))
 	case "nodes":
-		return len(argv) == 2 && argv[1] == "list"
+		if len(argv) == 2 && argv[1] == "list" {
+			return true
+		}
+		return len(argv) == 4 && argv[1] == "preselect"
 	case "sub":
 		if len(argv) < 2 {
 			return false
@@ -215,16 +283,48 @@ func readOnlyExecAllowed(argv []string) bool {
 		switch argv[1] {
 		case "list", "get", "current":
 			return true
+		case "add", "edit", "update", "remove":
+			// Header values must come from params.stdin, never from a file path
+			// chosen by the RPC caller.
+			return !hasHeadersFileArg(argv)
 		}
 		return false
 	case "rules":
-		return len(argv) == 2 && (argv[1] == "list" || argv[1] == "auto-update")
+		switch {
+		case len(argv) == 2 && argv[1] == "list":
+			return true
+		case len(argv) == 2 && argv[1] == "auto-update":
+			return true
+		case len(argv) == 3 && argv[1] == "auto-update" && (argv[2] == "on" || argv[2] == "off"):
+			return true
+		case len(argv) >= 3 && argv[1] == "update":
+			return true
+		}
+		return false
 	case "core":
-		return len(argv) == 2 && argv[1] == "status"
+		if len(argv) == 2 && (argv[1] == "status" || argv[1] == "rollback") {
+			return true
+		}
+		return len(argv) >= 3 && argv[1] == "update"
 	case "apps":
-		return len(argv) == 2 && argv[1] == "list"
+		if len(argv) == 2 && argv[1] == "list" {
+			return true
+		}
+		return len(argv) >= 3 && (argv[1] == "set" || argv[1] == "remove")
 	case "shared":
-		return len(argv) == 2 && (argv[1] == "status" || argv[1] == "mode")
+		if len(argv) == 2 && argv[1] == "status" {
+			return true
+		}
+		if len(argv) == 2 && argv[1] == "mode" {
+			return true
+		}
+		if len(argv) == 3 && argv[1] == "mode" {
+			switch argv[2] {
+			case "local", "shared", "both":
+				return true
+			}
+		}
+		return false
 	}
 	return false
 }

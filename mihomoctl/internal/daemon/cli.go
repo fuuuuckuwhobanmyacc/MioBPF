@@ -29,7 +29,7 @@ func commonFlags(name string) (*flag.FlagSet, *string) {
 // before cmd.Run so it is never reachable through the daemon exec allowlist.
 func Main(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: mihomoctl daemon run|ping|exec ...")
+		fmt.Fprintln(os.Stderr, "usage: mihomoctl daemon run|ping|exec|call ...")
 		return 2
 	}
 	switch args[0] {
@@ -39,8 +39,10 @@ func Main(args []string) int {
 		return pingCLI(args[1:])
 	case "exec":
 		return execCLI(args[1:])
+	case "call":
+		return callCLI(args[1:])
 	default:
-		fmt.Fprintln(os.Stderr, "usage: mihomoctl daemon run|ping|exec ...")
+		fmt.Fprintln(os.Stderr, "usage: mihomoctl daemon run|ping|exec|call ...")
 		return 2
 	}
 }
@@ -135,6 +137,41 @@ func execCLI(args []string) int {
 	resp, err := callDaemon(*sock, req, 60*time.Second)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "daemon exec: %v\n", err)
+		return 2
+	}
+	printResponse(resp)
+	if !resp.OK {
+		return 1
+	}
+	return 0
+}
+
+// callCLI sends a pre-built request JSON file. It is a debugging helper for
+// the non-exec RPCs (api.request/logs.tail/file.read) and is never exposed
+// through the RPC allowlist.
+func callCLI(args []string) int {
+	fs, sock := commonFlags("daemon call")
+	reqPath := fs.String("request", "", "path to a request JSON file")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *reqPath == "" || fs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "usage: mihomoctl daemon call --request FILE [--socket ADDR]")
+		return 2
+	}
+	data, err := os.ReadFile(*reqPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "daemon call: %v\n", err)
+		return 2
+	}
+	var req Request
+	if err := json.Unmarshal(data, &req); err != nil {
+		fmt.Fprintf(os.Stderr, "daemon call: invalid request JSON: %v\n", err)
+		return 2
+	}
+	resp, err := callDaemon(*sock, &req, 240*time.Second)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "daemon call: %v\n", err)
 		return 2
 	}
 	printResponse(resp)

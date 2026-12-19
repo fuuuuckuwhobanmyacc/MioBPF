@@ -41,20 +41,31 @@ func TestHandleExecReadOnlyVersion(t *testing.T) {
 	}
 }
 
-func TestHandleExecRejectsWritesAndBadParams(t *testing.T) {
+func TestHandleExecPolicyAndBadParams(t *testing.T) {
 	s := NewServer(ServerOptions{})
 	for _, argv := range [][]string{
-		{"stop"},
-		{"start"},
-		{"mode", "rule"},
-		{"shared", "mode", "both"},
-		{"sub", "update", "all"},
-		{"sub", "add", "--headers-stdin"},
-		{"rules", "update", "cn_domain"},
-		{"core", "update", "https://example.invalid/core"},
-		{"apps", "set", "0:com.example", "proxy"},
+		{"init"},
+		{"merge"},
+		{"cleanup"},
+		{"help"},
 		{"daemon", "run"},
 		{"__logpipe", "/tmp/x"},
+		{"delay", "group", "PROXY"},
+		{"smart", "flush"},
+		{"oplus-gms", "clear"},
+		{"shared", "sync"},
+		{"sub", "add", "--headers-file", "/etc/passwd"},
+		{"sub", "edit", "x", "--headers-file=/etc/passwd"},
+		{"sub", "update", "all", "--headers-file", "x"},
+		{"rules", "auto-update", "maybe"},
+		{"core", "update"},
+		{"shared", "mode", "bad"},
+		{"diagnose", "--out", "/tmp/x"},
+		{"start", "--timeout", "0"},
+		{"start", "--timeout", "121"},
+		{"start", "--timeout", "abc"},
+		{"stop", "extra"},
+		{"nodes", "preselect", "PROXY"},
 	} {
 		resp := s.handleRequest(execRequest(t, argv...))
 		if resp.OK || resp.Error == nil || resp.Error.Code != "not_allowed" {
@@ -62,40 +73,64 @@ func TestHandleExecRejectsWritesAndBadParams(t *testing.T) {
 		}
 	}
 
+	// --headers-stdin is allowed to the handler but must come with params.stdin.
+	resp := s.handleRequest(execRequest(t, "sub", "add", "--url", "https://example.invalid/sub", "--headers-stdin"))
+	if resp.OK || resp.Error == nil || resp.Error.Code != "bad_params" {
+		t.Fatalf("headers-stdin without params.stdin = %#v, want bad_params", resp)
+	}
+
 	malformed := &Request{V: ProtocolVersion, ID: "x", Method: "exec", Params: json.RawMessage(`{"argv":"status"}`)}
 	if resp := s.handleRequest(malformed); resp.OK || resp.Error == nil || resp.Error.Code != "bad_params" {
 		t.Fatalf("malformed exec params response = %#v", resp)
 	}
-	if resp := s.handleRequest(&Request{V: ProtocolVersion, ID: "x", Method: "api.request"}); resp.OK || resp.Error == nil || resp.Error.Code != "unsupported_method" {
+	if resp := s.handleRequest(&Request{V: ProtocolVersion, ID: "x", Method: "no.such.method"}); resp.OK || resp.Error == nil || resp.Error.Code != "unsupported_method" {
 		t.Fatalf("unknown method response = %#v", resp)
 	}
 }
 
-func TestReadOnlyExecAllowlistTable(t *testing.T) {
+func TestExecAllowlistTable(t *testing.T) {
 	allowed := [][]string{
-		{"status"}, {"probe"}, {"version"}, {"mode"}, {"autostart"},
-		{"nodes", "list"}, {"sub", "list"}, {"sub", "get", "sub-a"}, {"sub", "current"},
-		{"rules", "list"}, {"rules", "auto-update"}, {"core", "status"},
-		{"apps", "list"}, {"shared", "status"}, {"shared", "mode"},
+		{"status"}, {"probe"}, {"version"}, {"diagnose"},
+		{"mode"}, {"mode", "rule"}, {"mode", "GLOBAL"}, {"mode", "direct"},
+		{"autostart"}, {"autostart", "on"}, {"autostart", "off"},
+		{"start"}, {"start", "--timeout", "30"}, {"restart", "--timeout", "30"},
+		{"stop"}, {"reload"},
+		{"nodes", "list"}, {"nodes", "preselect", "PROXY", "node-a"},
+		{"sub", "list"}, {"sub", "get", "sub-a"}, {"sub", "current"},
+		{"sub", "add", "--url", "https://example.invalid/sub", "--headers-stdin"},
+		{"sub", "edit", "sub-a", "--name", "b"}, {"sub", "update", "all"}, {"sub", "remove", "sub-a"},
+		{"rules", "list"}, {"rules", "auto-update"}, {"rules", "auto-update", "on"},
+		{"rules", "update", "cn_domain"}, {"rules", "update", "all"}, {"rules", "update", "--if-due"},
+		{"core", "status"}, {"core", "update", "https://example.invalid/core"}, {"core", "rollback"},
+		{"apps", "list"}, {"apps", "set", "0:com.example", "proxy"}, {"apps", "remove", "0:com.example"},
+		{"shared", "status"}, {"shared", "mode"}, {"shared", "mode", "both"},
+		{"shared", "mode", "local"}, {"shared", "mode", "shared"},
 	}
 	for _, argv := range allowed {
-		if !readOnlyExecAllowed(argv) {
-			t.Errorf("readOnlyExecAllowed(%v) = false, want true", argv)
+		if !execAllowed(argv) {
+			t.Errorf("execAllowed(%v) = false, want true", argv)
 		}
 	}
 	denied := [][]string{
-		{}, {"init"}, {"merge"}, {"reload"}, {"cleanup"}, {"diagnose"}, {"help"}, {"__logpipe", "x"},
-		{"mode", "rule"}, {"autostart", "on"}, {"nodes", "preselect", "PROXY", "x"},
-		{"sub", "add", "--url", "x"}, {"sub", "edit", "a"}, {"sub", "update", "all"}, {"sub", "remove", "a"},
-		{"rules", "update", "cn_domain"}, {"rules", "auto-update", "on"}, {"core", "update", "x"}, {"core", "rollback"},
-		{"apps", "set", "0:x", "proxy"}, {"apps", "remove", "0:x"},
-		{"shared", "sync"}, {"shared", "mode", "both"},
-		{"delay", "group", "PROXY"}, {"smart", "flush"},
-		{"status", "extra"},
+		{}, {"init"}, {"merge"}, {"cleanup"}, {"help"}, {"__logpipe", "x"}, {"daemon", "run"},
+		{"mode", "bogus"}, {"autostart", "maybe"},
+		{"start", "--timeout", "0"}, {"start", "--timeout", "121"}, {"start", "--timeout", "abc"},
+		{"start", "--other"}, {"stop", "x"}, {"reload", "x"},
+		{"nodes", "preselect", "PROXY"}, {"nodes", "preselect", "PROXY", "x", "extra"},
+		{"sub", "add", "--headers-file", "/etc/hosts"},
+		{"sub", "edit", "x", "--headers-file=/etc/hosts"},
+		{"sub", "remove", "x", "--headers-file", "y"},
+		{"sub", "enable", "x"}, {"sub", "disable", "x"},
+		{"rules", "auto-update", "maybe"}, {"rules", "update"},
+		{"core", "status", "x"}, {"core", "rollback", "x"},
+		{"apps", "set"}, {"apps", "remove"}, {"apps", "list", "x"},
+		{"shared", "sync"}, {"shared", "mode", "bad"}, {"shared", "status", "x"},
+		{"diagnose", "--out", "/tmp/x"},
+		{"delay", "group", "PROXY"}, {"smart", "flush"}, {"oplus-gms", "clear"},
 	}
 	for _, argv := range denied {
-		if readOnlyExecAllowed(argv) {
-			t.Errorf("readOnlyExecAllowed(%v) = true, want false", argv)
+		if execAllowed(argv) {
+			t.Errorf("execAllowed(%v) = true, want false", argv)
 		}
 	}
 }

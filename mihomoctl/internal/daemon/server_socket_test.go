@@ -76,14 +76,14 @@ func TestServerMetaVersionAndReadOnlyExec(t *testing.T) {
 		t.Fatalf("exec version result = %#v", resp.Result)
 	}
 
-	// A write command must be rejected before Dispatch runs any handler.
-	params, _ = json.Marshal(execParams{Argv: []string{"stop"}})
+	// A command outside the allowlist must be rejected before Dispatch runs.
+	params, _ = json.Marshal(execParams{Argv: []string{"daemon", "run"}})
 	resp, err = callDaemon(sock, &Request{V: ProtocolVersion, ID: "e2", Method: "exec", Params: params}, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if resp.OK || resp.Error == nil || resp.Error.Code != "not_allowed" {
-		t.Fatalf("exec stop response = %#v", resp)
+		t.Fatalf("exec daemon run response = %#v", resp)
 	}
 }
 

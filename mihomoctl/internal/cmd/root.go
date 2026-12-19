@@ -294,6 +294,13 @@ func cmdInit(args []string) (any, error) {
 		return fail(errs.Wrap(errs.CodeUsage, err, "init"))
 	}
 	p := paths.Load()
+	return withLock(p, func() (any, error) {
+		return cmdInitLocked(p)
+	})
+}
+
+// cmdInitLocked performs the init work. The caller must hold p.LockFile().
+func cmdInitLocked(p paths.Paths) (any, error) {
 	if err := p.EnsureDataDirs(); err != nil {
 		return fail(errs.Wrap(errs.CodeInternal, err, "create data dirs"))
 	}
