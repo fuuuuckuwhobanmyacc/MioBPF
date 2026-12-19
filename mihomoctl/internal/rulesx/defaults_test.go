@@ -119,3 +119,55 @@ func TestDefaultConfigPlayExceptions(t *testing.T) {
 		}
 	}
 }
+
+// TestDefaultDNSDoesNotMixOverseasAndDomesticResolvers locks the resolver
+// jurisdiction boundary. mihomo's matchPolicy is first-match and batchExchange
+// races every entry in the chosen list (NXDOMAIN counts as a response), so the
+// global nameserver list must stay proxy-only; a domestic fallback list would
+// let a fast domestic answer race an overseas query.
+func TestDefaultDNSDoesNotMixOverseasAndDomesticResolvers(t *testing.T) {
+	defaults := filepath.Join("..", "..", "..", "module", "defaults")
+	data := readFile(t, filepath.Join(defaults, "dns.yaml"))
+
+	var raw struct {
+		DNS map[string]any `yaml:"dns"`
+	}
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("parse default dns.yaml: %v", err)
+	}
+	for _, key := range []string{"fallback", "direct-nameserver"} {
+		if _, exists := raw.DNS[key]; exists {
+			t.Errorf("default dns.yaml must not configure dns.%s: overseas and domestic resolvers could race", key)
+		}
+	}
+
+	var doc struct {
+		DNS struct {
+			EnhancedMode string   `yaml:"enhanced-mode"`
+			Nameserver   []string `yaml:"nameserver"`
+		} `yaml:"dns"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("parse default dns.yaml resolvers: %v", err)
+	}
+	if doc.DNS.EnhancedMode != "redir-host" {
+		t.Errorf("default enhanced-mode=%q, want redir-host", doc.DNS.EnhancedMode)
+	}
+	if len(doc.DNS.Nameserver) == 0 {
+		t.Fatal("default dns.yaml has no global nameserver")
+	}
+	domestic := []string{
+		"223.5.5.5", "223.6.6.6", "119.29.29.29", "114.114.114.114",
+		"dns.alidns.com", "doh.pub", "doh.360.cn", "dns.114dns.com",
+	}
+	for _, server := range doc.DNS.Nameserver {
+		if !strings.Contains(server, "://") || !strings.HasSuffix(server, "#PROXY") {
+			t.Errorf("global nameserver %q must be a proxy-routed DoH/DoT URL ending in #PROXY", server)
+		}
+		for _, token := range domestic {
+			if strings.Contains(strings.ToLower(server), token) {
+				t.Errorf("global nameserver %q mixes in domestic resolver %q; overseas queries could leak or race", server, token)
+			}
+		}
+	}
+}
