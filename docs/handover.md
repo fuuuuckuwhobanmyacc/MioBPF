@@ -7,7 +7,7 @@
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-19 11:10）：模块 v1.0.18、控制器 v1.0.10。第 20 节为本轮成果：统一延迟 `unified-delay: true` 默认开启（新装默认 + `mihomoctl init` 幂等补写，真机已验证）；控制器四主 Tab 改单行顶层大标题（`SingleRowTopAppBar`）、节点页测速图标/自定义订阅切换栏/Smart 活跃节点副文案/延迟阈值、设置页去磁贴入口并重做关于页、订阅卡片改为图标操作方案 A（`↻` + `⋯` 面板/复制链接/整卡进编辑）、订阅编辑页改版（`SmallTopAppBar`、唯一「保存并更新」、中性输入框、折叠高级选项）。已重建 `dist/MioBPF-v1.0.18.zip` 并提交推送 `origin/main`；未创建 GitHub Release。**
+**最新状态（2026-12-19 11:10）：模块 v1.0.18、控制器 v1.0.10。第 20 节为本轮成果：统一延迟 `unified-delay: true` 默认开启（新装默认 + `mihomoctl init` 幂等补写，真机已验证）；控制器四主 Tab 改单行顶层大标题（`SingleRowTopAppBar`）、节点页测速图标/自定义订阅切换栏/Smart 活跃节点副文案/延迟阈值、设置页去磁贴入口并重做关于页、订阅卡片改为图标操作方案 A（`↻` + `⋯` 面板/复制链接/整卡进编辑）、订阅编辑页改版（`SmallTopAppBar`、唯一「保存并更新」、中性输入框、折叠高级选项）。已重建 `dist/MioBPF-v1.0.18.zip`，提交 `c0ae642` 推送 `origin/main`，并已创建 GitHub Release `v1.0.18`（id `488731230`），ZIP 与 APK 附件均 `uploaded`、digest 与本地一致。**
 
 **v1.0.15 发布时状态（2026-12-18 20:30）：模块 v1.0.15、控制器 v1.0.9。第 17 节修复 direct 订阅的 FakeIP 劫持并让真正卸载默认清理持久数据，README 增加使用要求，ZIP 已重构建并通过 Go 单测、隔离卸载回归和真机验证。提交 `31cd10f` 已推送到 `origin/main`，GitHub Release `v1.0.15` 已发布（id `487862002`），ZIP 与 APK 附件均为 `uploaded`，`releases/latest` 当时指向 v1.0.15，详见 17.4。**
 
@@ -41,8 +41,8 @@ MioBPF 是面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 
   | `0c561c1` | v1.0.10 代理范围三选项 |
   | `70821c1` | v1.0.9 模块内置控制器 APK |
   | `31afe68` | v1.0.8 + 控制器 v1.0.4 同步 |
-- 发布渠道：GitHub Releases（历史标签至 `v1.0.17`）；`v1.0.18` 尚未创建 Release。
-- 工作区状态：v1.0.18 / 控制器 v1.0.10 改动已提交并推送至 `origin/main`（不含 Release）。
+- 发布渠道：GitHub Releases；当前标签 `v1.0.18`（最新，[Release](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.18)）。
+- 工作区状态：v1.0.18 / 控制器 v1.0.10 改动与发布记录已提交推送至 `origin/main`；Release `v1.0.18` 已发布。
 
 ### 2.2 关键目录
 
@@ -778,4 +778,4 @@ mihomoctl start
   - `dist/MioBPF-v1.0.18.zip`：28,736,667 B，SHA-256 `219adc2bd9e96226ecc16699152a190462394810b99926bfcea8b353ebf2c79a`（内含 controller v1.0.10，无 webroot，`defaults/base.yaml` 含 `unified-delay: true`）
   - `dist/MioBPF-Controller-v1.0.10.apk`：1,521,035 B，SHA-256 `80162735823cc37a32b916033873a6ddda71f6733a93a57a70297c5c810f8e15`
   - 内置 `build/mihomoctl-arm64`：SHA-256 `6377ed2b692f19f6a848a01f66088da732ebff82ba63d8ec6f9b8c72618296ef`（与真机验证二进制一致）
-- 说明：本轮按要求仅提交推送 `origin/main`，**未创建 GitHub Release**；真机模块仍运行旧安装目录（模块 zip 未刷入），CLI 已为 v1.0.18 对应二进制并已启用 `unified-delay`，App 已是 v1.0.10。
+- 发布：已提交 `c0ae642` 推送 `origin/main`，并创建 GitHub Release `v1.0.18`（id `488731230`，https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.18），上传 `MioBPF-v1.0.18.zip` 与 `MioBPF-Controller-v1.0.10.apk`，GitHub digest 与本地 SHA-256 一致。真机模块仍运行旧安装目录（模块 zip 未刷入），CLI 已为 v1.0.18 对应二进制并已启用 `unified-delay`，App 已是 v1.0.10。
