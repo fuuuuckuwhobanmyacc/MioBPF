@@ -1,7 +1,11 @@
 # 阶段 2 daemon 设计基线（UDS + SO_PEERCRED）
 
-状态：step 1 已定稿（分支 `feat/daemon-uds`，基线 `2576a6e`）。本文固定 **帧协议** 与 **读写锁分离**；
-daemon 服务端、`DaemonClient` 与 `service.sh` 接入是后续步骤，尚未包含在此提交中。
+状态：step 1（`69cbeed`）已定稿；step 2a 只读切片已实现（`feat/daemon-uds`）。本文固定 **帧协议** 与
+**读写锁分离**；`DaemonClient`、写 RPC、`service.sh` 接入是后续步骤。
+
+Step 2a 已落地（详见第 4 节）：`Dispatch(args, stdin)` 显式 stdin、帧编解码与长度先校验、
+`packages.list` 认证与冷却重读、`SO_PEERCRED`（`SyscallConn().Control`）、32 连接上限、
+`meta.version` 与只读 `exec` 白名单。`api.request` / `logs.tail` / `file.read` 仍未实现。
 
 ## 0. Step 1 已完成的铺垫
 
@@ -9,6 +13,8 @@ daemon 服务端、`DaemonClient` 与 `service.sh` 接入是后续步骤，尚�
   `Run` 分派给 `runLogPipe`（它是长连接的 stdin→日志管道，不是 RPC 命令）。
 - `cmd.Dispatch(args) (any, error)` 统一路由所有普通子命令，**不写 stdout/stderr**，也不调用
   `os.Exit`。`help` 返回纯文本类型 `cmd.HelpResult`，`version` 返回普通 JSON 值。
+- （step 2a 更新）签名改为 `Dispatch(args []string, stdin io.Reader)`；`Run` 传 `os.Stdin`，
+  daemon 传请求里的 `params.stdin`，`sub add/edit --headers-stdin` 不再读全局 `os.Stdin`。
 - `printResult(out, val, err)` 是唯一的 CLI 打印层，保留原有文本/JSON 输出和退出码；
   `writeJSON` 接受 `io.Writer`。
 - 错误分类共享：`cmd.PartialValue(err)` 取出 partialFailure 的载荷；`cmd.ErrorInfo(err)` 返回
@@ -156,3 +162,38 @@ RPC 层错误码（不走 `ErrorInfo`）：`bad_frame`、`frame_too_large`、`ba
 
 本步只落实 `Dispatch`/打印拆分和本文协议/锁决策；未新增 daemon 包、未改 `service.sh`、未改 App。
 后续实现必须按本文：`exec` 白名单、peercred 先于读取、帧上限、partial 响应、只读无锁。
+
+## 4. Step 2a 只读切片落地记录
+
+- **stdin**：`Dispatch(args, stdin)`、`cmdSub(args, stdin)`、`parseHeadersFlags(a, stdin)`；
+  显式 nil + `--headers-stdin` 返回 usage 错误。并发 RPC 只通过 `params.stdin` 传数据，不能使用
+  `--headers-file`（该 flag 在写路径开放时从 daemon 白名单拒绝；CLI 行为不变）。
+- **认证**（`internal/daemon/auth.go`）：仅接受 `fields[0] == "com.miobpf.manager"` 且
+  `fields[1]` 为合法整数、且 **`appId >= 10000`** 的行；UID 0 或 `uid == appId` 或
+  `uid >= 100000 && uid%100000 == appId` 放行。`packages.list` 按 mtime+size 缓存；
+  UID 未命中时最多每 2 秒强制重读一次（冷却防止连接风暴刷盘）；读取/解析失败 fail-closed。
+  `MIHOMO_PACKAGES_LIST` 可指向测试 fixture。
+- **SO_PEERCRED**：在 accepted `*net.UnixConn` 上用 `SyscallConn().Control(...)` +
+  `unix.GetsockoptUcred(fd, SOL_SOCKET, SO_PEERCRED)` 读取；**不使用 `UnixConn.File()`**
+  （dup 会把 fd 切到阻塞模式，影响 netpoller/deadline）。认证在读取任何请求字节前完成。
+- **帧**（`proto.go`）：`ReadFrame` 先 `io.ReadFull` 4 字节，判断 `n == 0`（`bad_frame`）或
+  `n > MaxFrame`（`frame_too_large`）后才 `make([]byte, n)`；`MaxFrame = 8 MiB`。
+  读 header+body 共 5s deadline；正常响应写 15s deadline；`frame_too_large` 等协议错误的
+  错误帧使用 **1s** 短写 deadline。响应序列化超过 `MaxFrame` 时回小的 `response_too_large` 错误帧。
+- **并发限制**：`Server.sem` 为容量 `MaxConns = 32` 的通道；满时 accept 后立即关闭新连接。
+  每条连接一个 goroutine；上下文取消关闭 listener 并等待 handler 退出。
+- **方法**（step 2a）：只实现 `meta.version` 与只读 `exec`。`exec` 白名单只接受精确只读形态：
+  `status|probe|version|mode|autostart`（无参数）、`nodes list`、`sub list|get|current`、
+  `rules list|auto-update`（无参数）、`core status`、`apps list`、`shared status|mode`；
+  其余（含全部写命令、`diagnose`、`delay`、`smart`、`daemon`、`help`、`__logpipe`）→ `not_allowed`。
+- **CLI 测试入口**：`mihomoctl daemon run [--socket ADDR] [--packages-list PATH]`、
+  `mihomoctl daemon ping`、`mihomoctl daemon exec -- <argv...>`（后两者为手测/排障客户端，
+  不经过 Dispatch 白名单，也不在 App 的 RPC 白名单中）。
+- **真机验证（OnePlus PKG110 / Android 17 / KernelSU / SELinux Enforcing）**：
+  daemon `u:r:ksu:s0`，App `u:r:untrusted_app:s0:c41,c256,c512,c768`；
+  以 App UID（packages.list `10041`）连接 `@miobpf_ctl` 成功：`meta.version`、`exec status`
+  均 `ok:true`；`exec stop` 返回 `not_allowed`；shell UID 2000 连接被关闭（无响应）；
+  logcat 中无相关 `avc: denied`。该机的 untrusted_app→ksu 抽象 socket connectto 可直接通过；
+  若其它 ROM 出现拒绝，再按 `sepolicy.rule` 补对应 domain 的 `unix_stream_socket connectto`。
+- **清理**：临时 App 端探测 Activity 仅存在于临时 APK，验证后已删除并重新安装干净 1A APK；
+  daemon 测试进程与 `/data/local/tmp/phase2a` 已删除，模块目录仍为 1A 二进制。

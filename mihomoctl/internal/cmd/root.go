@@ -143,9 +143,11 @@ type HelpResult struct {
 
 // Dispatch routes a command and returns its structured value without writing
 // to stdout/stderr. It is the shared entry point for both the CLI and the
-// daemon RPC layer. The CLI-only streaming helper __logpipe is handled by Run,
-// not here; an exec request for it is rejected as an unknown command.
-func Dispatch(args []string) (any, error) {
+// daemon RPC layer. stdin is passed explicitly so concurrent callers (daemon
+// connections) never read each other's bytes from global os.Stdin; only
+// `sub add/edit --headers-stdin` consumes it. The CLI-only streaming helper
+// __logpipe is handled by Run, not here.
+func Dispatch(args []string, stdin io.Reader) (any, error) {
 	if len(args) == 0 {
 		return nil, errs.New(errs.CodeUsage, "missing command; run `mihomoctl help`")
 	}
@@ -183,7 +185,7 @@ func Dispatch(args []string) (any, error) {
 	case "nodes":
 		return cmdNodes(rest)
 	case "sub":
-		return cmdSub(rest)
+		return cmdSub(rest, stdin)
 	case "rules":
 		return cmdRules(rest)
 	case "core":
@@ -213,7 +215,7 @@ func Run(args []string) int {
 	if args[0] == "__logpipe" {
 		return runLogPipe(args[1:])
 	}
-	val, err := Dispatch(args)
+	val, err := Dispatch(args, os.Stdin)
 	return printResult(os.Stdout, val, err)
 }
 

@@ -1,0 +1,145 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"net"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+func envSocket() string {
+	if s := os.Getenv("MIHOMO_DAEMON_SOCK"); s != "" {
+		return s
+	}
+	return DefaultSocketAddress
+}
+
+func commonFlags(name string) (*flag.FlagSet, *string) {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	sock := fs.String("socket", envSocket(), "Unix socket address (@name for abstract)")
+	return fs, sock
+}
+
+// Main is the CLI entry for `mihomoctl daemon ...`. It is handled by main.go
+// before cmd.Run so it is never reachable through the daemon exec allowlist.
+func Main(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "usage: mihomoctl daemon run|ping|exec ...")
+		return 2
+	}
+	switch args[0] {
+	case "run":
+		return runDaemonCLI(args[1:])
+	case "ping":
+		return pingCLI(args[1:])
+	case "exec":
+		return execCLI(args[1:])
+	default:
+		fmt.Fprintln(os.Stderr, "usage: mihomoctl daemon run|ping|exec ...")
+		return 2
+	}
+}
+
+func runDaemonCLI(args []string) int {
+	fs, sock := commonFlags("daemon run")
+	pl := fs.String("packages-list", DefaultPackagesListPath(), "packages.list path (tests)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "usage: mihomoctl daemon run [--socket ADDR] [--packages-list PATH]")
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	srv := NewServer(ServerOptions{Socket: *sock, PackagesList: *pl})
+	if err := srv.Serve(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "daemon: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func callDaemon(sock string, req *Request, timeout time.Duration) (*Response, error) {
+	conn, err := net.DialTimeout("unix", sock, 3*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(timeout))
+	if err := WriteFrame(conn, req); err != nil {
+		return nil, err
+	}
+	body, err := ReadFrame(conn)
+	if err != nil {
+		return nil, err
+	}
+	var resp Response
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func printResponse(resp *Response) {
+	out, err := json.MarshalIndent(resp, "", "  ")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "daemon response encode: %v\n", err)
+		return
+	}
+	fmt.Println(string(out))
+}
+
+func pingCLI(args []string) int {
+	fs, sock := commonFlags("daemon ping")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "usage: mihomoctl daemon ping [--socket ADDR]")
+		return 2
+	}
+	resp, err := callDaemon(*sock, &Request{V: ProtocolVersion, ID: "cli-ping", Method: "meta.version"}, 5*time.Second)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "daemon ping: %v\n", err)
+		return 2
+	}
+	printResponse(resp)
+	if !resp.OK {
+		return 1
+	}
+	return 0
+}
+
+func execCLI(args []string) int {
+	fs, sock := commonFlags("daemon exec")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	argv := fs.Args()
+	if len(argv) == 0 {
+		fmt.Fprintln(os.Stderr, "usage: mihomoctl daemon exec [--socket ADDR] -- <argv...>")
+		return 2
+	}
+	params, err := json.Marshal(execParams{Argv: argv})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "daemon exec: %v\n", err)
+		return 2
+	}
+	req := &Request{V: ProtocolVersion, ID: "cli-exec", Method: "exec", Params: params}
+	resp, err := callDaemon(*sock, req, 60*time.Second)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "daemon exec: %v\n", err)
+		return 2
+	}
+	printResponse(resp)
+	if !resp.OK {
+		return 1
+	}
+	return 0
+}

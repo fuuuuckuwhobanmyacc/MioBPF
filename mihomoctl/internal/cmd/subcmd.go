@@ -24,9 +24,12 @@ func parseBoolFlag(v string) (bool, error) {
 	return b, nil
 }
 
-// parseHeadersFlags reads optional custom headers from stdin or a 0600 file.
-// Header values never appear as command-line arguments.
-func parseHeadersFlags(a *nest.Args) (map[string]string, bool, error) {
+// parseHeadersFlags reads optional custom headers from the caller-provided
+// stdin reader or a 0600 file. Header values never appear as command-line
+// arguments. stdin is explicit (not os.Stdin) so concurrent daemon requests
+// cannot read each other's payload. --headers-file stays CLI-only and is
+// rejected by the daemon exec allowlist.
+func parseHeadersFlags(a *nest.Args, stdin io.Reader) (map[string]string, bool, error) {
 	clear := a.Has("clear-headers")
 	stdinUsed := a.Has("headers-stdin")
 	filePath, fileUsed := a.Lookup("headers-file")
@@ -42,7 +45,10 @@ func parseHeadersFlags(a *nest.Args) (map[string]string, bool, error) {
 	var content []byte
 	var err error
 	if stdinUsed {
-		content, err = io.ReadAll(io.LimitReader(os.Stdin, 256<<10))
+		if stdin == nil {
+			return nil, false, errs.New(errs.CodeUsage, "--headers-stdin requires stdin input")
+		}
+		content, err = io.ReadAll(io.LimitReader(stdin, 256<<10))
 		if err != nil {
 			return nil, false, errs.Wrap(errs.CodeUsage, err, "read headers from stdin")
 		}
@@ -89,7 +95,7 @@ type subEditorView struct {
 	Headers map[string]string `json:"headers,omitempty"`
 }
 
-func cmdSub(args []string) (any, error) {
+func cmdSub(args []string, stdin io.Reader) (any, error) {
 	if len(args) == 0 {
 		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub list|get|add|edit|update|remove|current ..."))
 	}
@@ -199,7 +205,7 @@ func cmdSub(args []string) (any, error) {
 		if ierr := subx.ValidateUpdateIntervalHours(interval); ierr != nil {
 			return nil, ierr
 		}
-		headers, headersSet, herr := parseHeadersFlags(a)
+		headers, headersSet, herr := parseHeadersFlags(a, stdin)
 		if herr != nil {
 			return nil, herr
 		}
@@ -278,7 +284,7 @@ func cmdSub(args []string) (any, error) {
 		if v, ok := a.Lookup("exclude-filter"); ok {
 			opts.ExcludeFilter = &v
 		}
-		headers, headersSet, herr := parseHeadersFlags(a)
+		headers, headersSet, herr := parseHeadersFlags(a, stdin)
 		if herr != nil {
 			return nil, herr
 		}

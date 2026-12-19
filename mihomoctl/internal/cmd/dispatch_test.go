@@ -10,7 +10,7 @@ import (
 )
 
 func TestDispatchVersionIsAStructuredValue(t *testing.T) {
-	val, err := Dispatch([]string{"version"})
+	val, err := Dispatch([]string{"version"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func TestDispatchVersionIsAStructuredValue(t *testing.T) {
 }
 
 func TestDispatchHelpAndUsageErrors(t *testing.T) {
-	val, err := Dispatch([]string{"help"})
+	val, err := Dispatch([]string{"help"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestDispatchHelpAndUsageErrors(t *testing.T) {
 	}
 
 	for _, args := range [][]string{{}, {"no-such-command"}} {
-		_, err := Dispatch(args)
+		_, err := Dispatch(args, nil)
 		e, ok := err.(*errs.Error)
 		if !ok || e.Code != errs.CodeUsage || e.Exit != 1 {
 			t.Fatalf("Dispatch(%q) error = %#v, want usage error with exit 1", args, err)
