@@ -170,25 +170,6 @@ func Parse(text string) (*Policy, error) {
 	if err := sc.Err(); err != nil {
 		return nil, err
 	}
-	if p.ModeExplicit && p.Mode == ModeBlacklist {
-		for _, e := range p.Entries {
-			if e.Mode == ModeProxy {
-				return nil, &ParseError{Line: e.Line, Msg: "proxy entry is not allowed in blacklist mode"}
-			}
-		}
-	}
-	if p.ModeExplicit && p.Mode == ModeWhitelist {
-		hasProxy := false
-		for _, e := range p.Entries {
-			if e.Mode == ModeProxy {
-				hasProxy = true
-				break
-			}
-		}
-		if !hasProxy {
-			return nil, &ParseError{Line: 1, Msg: "whitelist mode needs at least one proxy entry (an empty include-uid would capture every app)"}
-		}
-	}
 	return p, nil
 }
 
@@ -337,13 +318,16 @@ type ResolvedEntry struct {
 }
 
 type Resolution struct {
-	Mode       string          `json:"mode"` // whitelist | blacklist | empty
-	Entries    []ResolvedEntry `json:"entries"`
-	IncludeUID []uint32        `json:"include_uid"`
-	ExcludeUID []uint32        `json:"exclude_uid"`
-	Unresolved []string        `json:"unresolved,omitempty"`
-	Warnings   []string        `json:"warnings,omitempty"`
-	Applied    bool            `json:"applied"`
+	Mode            string          `json:"mode"` // whitelist | blacklist | off
+	Entries         []ResolvedEntry `json:"entries"`
+	IncludeUID      []uint32        `json:"include_uid"`
+	ExcludeUID      []uint32        `json:"exclude_uid"`
+	ExcludeUIDRange []string        `json:"exclude_uid_range,omitempty"`
+	SafetyUIDs      []uint32        `json:"safety_uids,omitempty"`
+	SafetyPackages  []string        `json:"safety_packages,omitempty"`
+	Unresolved      []string        `json:"unresolved,omitempty"`
+	Warnings        []string        `json:"warnings,omitempty"`
+	Applied         bool            `json:"applied"`
 }
 
 // ProtectedPackages are always bypassed, independent of the editable policy.
@@ -371,41 +355,116 @@ var protectedSet = func() map[string]bool {
 
 func IsProtectedPackage(pkg string) bool { return protectedSet[pkg] }
 
-// Resolve maps each policy line to concrete Android UIDs for its user.
-func Resolve(p *Policy) *Resolution {
+// Resolve maps each policy line to concrete Android UIDs for its user and
+// applies the mandatory telephony safety boundary. The boundary is independent
+// of the user's mode and cannot be overridden by an editable entry.
+//
+// Explicit v2 files use only the list selected by the current mode (the other
+// list is retained as a dormant draft). Legacy files without an explicit mode
+// header keep the pre-v2 inference and whitelist-bypass exception semantics.
+func Resolve(p *Policy) (*Resolution, error) {
 	mode := EffectiveMode(p)
 	res := &Resolution{Mode: mode, Entries: []ResolvedEntry{}}
 	includeSet := map[uint32]bool{}
 	excludeSet := map[uint32]bool{}
+	safetyUIDs := map[uint32]bool{}
+	safetyPackages := map[string]bool{}
 	entryKeys := map[string]bool{}
+	anyKeys := map[string]bool{}
 	dupSeen := map[string]bool{}
 
+	listedUsers, err := listAndroidUserIDs()
+	if err != nil {
+		return nil, fmt.Errorf("resolve telephony safety users: %w", err)
+	}
+	userSet := map[int]bool{}
+	for _, user := range listedUsers {
+		userSet[user] = true
+	}
 	for _, e := range p.Entries {
-		m := defaultResolver.userMap(e.UserID)
-		key := fmt.Sprintf("%d:%s", e.UserID, e.Package)
-		re := ResolvedEntry{Entry: e, Protected: IsProtectedPackage(e.Package)}
-		if entryKeys[key] && !dupSeen[key] {
-			res.Warnings = append(res.Warnings, fmt.Sprintf("duplicate policy key %s; keep only one entry", key))
-			dupSeen[key] = true
+		userSet[e.UserID] = true
+	}
+	users := make([]int, 0, len(userSet))
+	for user := range userSet {
+		users = append(users, user)
+	}
+	sort.Ints(users)
+
+	packageMaps := make(map[int]map[string]uint32, len(users))
+	for _, user := range users {
+		packageMaps[user] = defaultResolver.userMap(user)
+	}
+
+	// Telephony safety, layer 1: every platform AID (appId < 10000) of every
+	// existing Android user is always direct. This is expressed as ranges so
+	// it needs no package-manager names and cannot go stale after installs.
+	for _, user := range users {
+		r, _, _ := lowAppIDRange(user)
+		res.ExcludeUIDRange = append(res.ExcludeUIDRange, r)
+	}
+
+	// Telephony safety, layer 2: only Android's standard role registrations and
+	// the standard IMS / carrier service declarations are queried. Any command
+	// or output error aborts resolution (fail-closed) instead of silently
+	// leaving an unknown IMS UID inside the default-capture set.
+	dynamicByUser, err := collectDynamicSafetyPackages(listedUsers)
+	if err != nil {
+		return nil, fmt.Errorf("resolve telephony safety packages: %w", err)
+	}
+	for _, user := range listedUsers {
+		for _, pkg := range dynamicByUser[user] {
+			uid, ok := packageMaps[user][pkg]
+			if !ok {
+				return nil, fmt.Errorf("telephony safety package %d:%s could not be resolved to a UID", user, pkg)
+			}
+			safetyUIDs[uid] = true
+			safetyPackages[pkg] = true
 		}
-		entryKeys[key] = true
+	}
+
+	// The existing fixed self-protection list remains a package-name overlay
+	// (manager, root tools, and the AOSP phone/provider components).
+	for _, user := range users {
+		for _, pkg := range ProtectedPackages {
+			if uid, ok := packageMaps[user][pkg]; ok {
+				safetyUIDs[uid] = true
+				safetyPackages[pkg] = true
+			}
+		}
+	}
+
+	for _, e := range p.Entries {
+		m := packageMaps[e.UserID]
+		key := fmt.Sprintf("%d:%s", e.UserID, e.Package)
+		signature := key + "|" + e.Mode
+		re := ResolvedEntry{Entry: e, Protected: IsProtectedPackage(e.Package)}
+		if entryKeys[signature] && !dupSeen[signature] {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("duplicate policy key %s (%s); keep only one entry", key, e.Mode))
+			dupSeen[signature] = true
+		}
+		entryKeys[signature] = true
+		anyKeys[key] = true
 		if uid, ok := m[e.Package]; ok {
 			re.UIDs = []uint32{uid}
 			re.Resolved = true
-			action := e.Mode
-			if re.Protected {
-				action = ModeBypass // system protection overrides an editable proxy row
+			if safetyUIDs[uid] {
+				re.Protected = true
 			}
-			switch mode {
-			case ModeWhitelist:
-				if action == ModeProxy {
-					includeSet[uid] = true
-				} else {
-					excludeSet[uid] = true
-				}
-			case ModeBlacklist:
-				if action == ModeBypass {
-					excludeSet[uid] = true
+			if re.Protected {
+				excludeSet[uid] = true // never let an editable entry include a safety/protected UID
+			} else {
+				switch mode {
+				case ModeWhitelist:
+					if e.Mode == ModeProxy {
+						includeSet[uid] = true
+					} else if !p.ModeExplicit {
+						// Legacy explicit whitelist used bypass rows as exceptions.
+						excludeSet[uid] = true
+					}
+				case ModeBlacklist:
+					if e.Mode == ModeBypass {
+						excludeSet[uid] = true
+					}
 				}
 			}
 		} else {
@@ -415,29 +474,22 @@ func Resolve(p *Policy) *Resolution {
 		res.Entries = append(res.Entries, re)
 	}
 
-	userSet := map[int]bool{0: true}
-	for _, e := range p.Entries {
-		userSet[e.UserID] = true
+	for uid := range safetyUIDs {
+		excludeSet[uid] = true
 	}
-	users := make([]int, 0, len(userSet))
-	for u := range userSet {
-		users = append(users, u)
-	}
-	sort.Ints(users)
-	for _, u := range users {
-		m := defaultResolver.userMap(u)
+	for _, user := range users {
 		for _, pkg := range ProtectedPackages {
-			uid, ok := m[pkg]
+			uid, ok := packageMaps[user][pkg]
 			if !ok {
 				continue
 			}
-			key := fmt.Sprintf("%d:%s", u, pkg)
 			excludeSet[uid] = true
-			if entryKeys[key] {
+			key := fmt.Sprintf("%d:%s", user, pkg)
+			if anyKeys[key] {
 				continue
 			}
 			res.Entries = append(res.Entries, ResolvedEntry{
-				Entry:     Entry{UserID: u, Package: pkg, Mode: ModeBypass},
+				Entry:     Entry{UserID: user, Package: pkg, Mode: ModeBypass},
 				UIDs:      []uint32{uid},
 				Resolved:  true,
 				Protected: true,
@@ -445,24 +497,55 @@ func Resolve(p *Policy) *Resolution {
 		}
 	}
 
+	// Any whitelist that ends up with no effective include UID means "no app
+	// is intercepted" (all valid UIDs are excluded). This uses the NetProxy
+	// exclusion-range technique instead of capturing every app.
+	if mode == ModeWhitelist && len(includeSet) == 0 {
+		res.ExcludeUIDRange = []string{"0:4294967294"}
+	} else {
+		sort.Strings(res.ExcludeUIDRange)
+	}
+
+	for _, user := range users {
+		for pkg, uid := range packageMaps[user] {
+			if uid%100000 < 10000 || safetyUIDs[uid] {
+				safetyPackages[pkg] = true
+			}
+		}
+	}
+	for uid := range safetyUIDs {
+		res.SafetyUIDs = append(res.SafetyUIDs, uid)
+	}
+	for pkg := range safetyPackages {
+		res.SafetyPackages = append(res.SafetyPackages, pkg)
+	}
 	for uid := range includeSet {
 		res.IncludeUID = append(res.IncludeUID, uid)
 	}
 	for uid := range excludeSet {
 		res.ExcludeUID = append(res.ExcludeUID, uid)
 	}
+	sort.Slice(res.SafetyUIDs, func(i, j int) bool { return res.SafetyUIDs[i] < res.SafetyUIDs[j] })
+	sort.Strings(res.SafetyPackages)
 	sort.Slice(res.IncludeUID, func(i, j int) bool { return res.IncludeUID[i] < res.IncludeUID[j] })
 	sort.Slice(res.ExcludeUID, func(i, j int) bool { return res.ExcludeUID[i] < res.ExcludeUID[j] })
-	return res
+	return res, nil
 }
 
 // Apply injects the resolved UID lists into the merged config's ebpf listener.
-// app-policy.conf is the single source of truth for app UID policy. UID 0 is
-// always added to exclude-uid: the fixed mihomo fork has no SO_MARK bypass, so
-// this is what lets mihomoctl's direct subscription fetches escape the cgroup
-// hook instead of being routed through the currently selected PROXY node.
+// app-policy.conf is the single source of truth for app UID policy. The two
+// exclude-range mechanisms are:
+//   - the mandatory low-appId range for every user (platform AID safety), and
+//   - "0:4294967294" for an empty whitelist (no app captured).
+//
+// UID 0 is always added to exclude-uid: the fixed mihomo fork has no SO_MARK
+// bypass, so this lets mihomoctl's direct subscription fetches escape the
+// cgroup hook instead of being routed through the currently selected node.
 func Apply(merged map[string]any, p *Policy) (*Resolution, error) {
-	res := Resolve(p)
+	res, err := Resolve(p)
+	if err != nil {
+		return nil, err
+	}
 	listeners, _ := merged["listeners"].([]any)
 	var ebpf map[string]any
 	for _, l := range listeners {
@@ -481,6 +564,12 @@ func Apply(merged map[string]any, p *Policy) (*Resolution, error) {
 		local = map[string]any{}
 		ebpf["local"] = local
 	}
+	// Fake-IP destinations are intercepted even from UID-excluded apps, so
+	// dns-mode=hijack would make every UID policy (including the telephony
+	// safety boundary) ineffective. respect_policy applies the UID/source
+	// policy first: included apps still get hijacked DNS, while bypassed UIDs
+	// resolve normally and their real destination is excluded as configured.
+	local["dns-mode"] = "respect_policy"
 	if len(res.IncludeUID) > 0 {
 		local["include-uid"] = uintList(res.IncludeUID)
 	} else {
@@ -502,6 +591,11 @@ func Apply(merged map[string]any, p *Policy) (*Resolution, error) {
 	if len(exclude) > 0 {
 		local["exclude-uid"] = uintList(exclude)
 	}
+	if len(res.ExcludeUIDRange) > 0 {
+		local["exclude-uid-range"] = stringList(res.ExcludeUIDRange)
+	} else {
+		delete(local, "exclude-uid-range")
+	}
 	res.Applied = true
 	return res, nil
 }
@@ -510,6 +604,14 @@ func uintList(in []uint32) []any {
 	out := make([]any, len(in))
 	for i, v := range in {
 		out[i] = int(v)
+	}
+	return out
+}
+
+func stringList(in []string) []any {
+	out := make([]any, len(in))
+	for i, v := range in {
+		out[i] = v
 	}
 	return out
 }

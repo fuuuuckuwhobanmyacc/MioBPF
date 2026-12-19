@@ -1,6 +1,7 @@
 package apppolicy
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,15 +9,46 @@ import (
 	"time"
 )
 
-func TestParseAndResolveMultiUser(t *testing.T) {
+func setupPolicyTestDir(t *testing.T, users map[int]string) string {
+	t.Helper()
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "user-0.txt"), []byte(
-		"package:com.android.phone uid:1001\npackage:com.example.app uid:10456\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "user-10.txt"), []byte(
-		"package:com.android.phone uid:1001\npackage:com.example.app uid:1010456\n"), 0o644)
+	for id, content := range users {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("user-%d.txt", id)), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Setenv("MIHOMO_PM_DIR", dir)
-	ResetResolverForTests()
-	defer ResetResolverForTests()
+	t.Setenv("MIHOMO_SAFETY_DIR", "")
+	t.Setenv("MIHOMO_USER_IDS", "")
+	t.Setenv("MIHOMO_PACKAGES_LIST", "")
+	InvalidateResolver()
+	t.Cleanup(InvalidateResolver)
+	return dir
+}
+
+func mustResolve(t *testing.T, p *Policy) *Resolution {
+	t.Helper()
+	res, err := Resolve(p)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	return res
+}
+
+func containsRange(list []string, want string) bool {
+	for _, v := range list {
+		if v == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestParseAndResolveMultiUser(t *testing.T) {
+	setupPolicyTestDir(t, map[int]string{
+		0:  "package:com.android.phone uid:1001\npackage:com.example.app uid:10456\n",
+		10: "package:com.android.phone uid:1001\npackage:com.example.app uid:1010456\n",
+	})
 
 	pol, err := Parse(`# comment
 0:com.android.phone bypass
@@ -30,7 +62,7 @@ func TestParseAndResolveMultiUser(t *testing.T) {
 	if len(pol.Entries) != 4 {
 		t.Fatalf("entries=%d", len(pol.Entries))
 	}
-	res := Resolve(pol)
+	res := mustResolve(t, pol)
 	if res.Mode != "whitelist" {
 		t.Errorf("mode=%s", res.Mode)
 	}
@@ -43,6 +75,9 @@ func TestParseAndResolveMultiUser(t *testing.T) {
 	if len(res.Unresolved) != 0 {
 		t.Errorf("unresolved=%v", res.Unresolved)
 	}
+	if !containsRange(res.ExcludeUIDRange, "0:9999") || !containsRange(res.ExcludeUIDRange, "1000000:1009999") {
+		t.Errorf("low-aid ranges=%v", res.ExcludeUIDRange)
+	}
 
 	merged := map[string]any{
 		"listeners": []any{
@@ -54,14 +89,22 @@ func TestParseAndResolveMultiUser(t *testing.T) {
 		t.Fatalf("apply err=%v applied=%v", err, applied)
 	}
 	local := merged["listeners"].([]any)[0].(map[string]any)["local"].(map[string]any)
+	if local["dns-mode"] != "respect_policy" {
+		t.Fatalf("app-policy must make eBPF DNS hijack respect the UID policy, got %v", local["dns-mode"])
+	}
 	inc, _ := local["include-uid"].([]any)
 	exc, _ := local["exclude-uid"].([]any)
 	if len(inc) != 1 || inc[0] != 10456 || len(exc) != 3 || exc[0] != 0 || exc[1] != 1001 || exc[2] != 1010456 {
 		t.Fatalf("injected local=%v", local)
 	}
+	rangeList, _ := local["exclude-uid-range"].([]any)
+	if len(rangeList) != 2 || rangeList[0] != "0:9999" || rangeList[1] != "1000000:1009999" {
+		t.Fatalf("injected ranges=%v", local)
+	}
 }
 
 func TestApplyAlwaysExcludesRootUIDForDirectCLI(t *testing.T) {
+	setupPolicyTestDir(t, map[int]string{0: "package:com.android.phone uid:1001\n"})
 	merged := map[string]any{
 		"listeners": []any{
 			map[string]any{"type": "ebpf", "name": "ebpf-inbound", "local": map[string]any{"data-plane": "cgroup"}},
@@ -80,19 +123,19 @@ func TestApplyAlwaysExcludesRootUIDForDirectCLI(t *testing.T) {
 	if len(applied.ExcludeUID) != 2 || applied.ExcludeUID[0] != 0 || applied.ExcludeUID[1] != 1001 {
 		t.Fatalf("resolution does not report UID0 + fixed protection after Apply: %+v", applied.ExcludeUID)
 	}
+	rangeList, _ := local["exclude-uid-range"].([]any)
+	if len(rangeList) != 1 || rangeList[0] != "0:9999" {
+		t.Fatalf("platform AID range missing: %v", local)
+	}
 }
 
 func TestBlacklistModeAndUnknownPackage(t *testing.T) {
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "user-0.txt"), []byte("package:com.android.phone uid:1001\n"), 0o644)
-	t.Setenv("MIHOMO_PM_DIR", dir)
-	ResetResolverForTests()
-	defer ResetResolverForTests()
+	setupPolicyTestDir(t, map[int]string{0: "package:com.android.phone uid:1001\n"})
 	pol, err := Parse("0:com.android.phone bypass\n0:not.installed bypass\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := Resolve(pol)
+	res := mustResolve(t, pol)
 	if res.Mode != "blacklist" {
 		t.Errorf("mode=%s", res.Mode)
 	}
@@ -124,12 +167,9 @@ func TestParseErrors(t *testing.T) {
 }
 
 func TestExplicitModesAndLegacyInference(t *testing.T) {
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "user-0.txt"), []byte(
-		"package:com.android.phone uid:1001\npackage:com.example.a uid:10123\npackage:com.example.b uid:10124\n"), 0o644)
-	t.Setenv("MIHOMO_PM_DIR", dir)
-	InvalidateResolver()
-	defer InvalidateResolver()
+	setupPolicyTestDir(t, map[int]string{
+		0: "package:com.android.phone uid:1001\npackage:com.example.a uid:10123\npackage:com.example.b uid:10124\n",
+	})
 
 	// No header, empty policy: old empty semantics become the explicit "off" name.
 	if got := EffectiveMode(&Policy{}); got != ModeOff {
@@ -140,58 +180,90 @@ func TestExplicitModesAndLegacyInference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ro := Resolve(off)
+	ro := mustResolve(t, off)
 	if ro.Mode != ModeOff || len(ro.IncludeUID) != 0 {
 		t.Fatalf("off mode applied user entries: %+v", ro)
-	}
-	if len(ro.Entries) != 3 { // two dormant entries + synthetic hard-coded phone protection (1001)
-		t.Logf("off entries: %+v", ro.Entries)
 	}
 	for _, uid := range ro.ExcludeUID {
 		if uid == 10123 || uid == 10124 {
 			t.Fatalf("off mode must not apply editable entries: exclude=%v", ro.ExcludeUID)
 		}
 	}
+	if !containsRange(ro.ExcludeUIDRange, "0:9999") {
+		t.Fatalf("off mode must still exclude platform AIDs: %+v", ro.ExcludeUIDRange)
+	}
 
 	black, err := Parse("# app-policy-mode: blacklist\n0:com.example.a bypass\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rb := Resolve(black)
+	rb := mustResolve(t, black)
 	if rb.Mode != ModeBlacklist || len(rb.IncludeUID) != 0 || !containsUID(rb.ExcludeUID, 10123) {
 		t.Fatalf("blacklist resolution = %+v", rb)
+	}
+
+	// Both lists are retained on disk, but in explicit mode only the active
+	// list is projected into the runtime UID policy.
+	blackMixed, err := Parse("# app-policy-mode: blacklist\n0:com.example.a proxy\n0:com.example.b bypass\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rbm := mustResolve(t, blackMixed)
+	if containsUID(rbm.IncludeUID, 10123) || containsUID(rbm.ExcludeUID, 10123) {
+		t.Fatalf("blacklist must ignore the dormant proxy list: %+v", rbm)
+	}
+	if !containsUID(rbm.ExcludeUID, 10124) {
+		t.Fatalf("blacklist bypass entry lost: %+v", rbm)
 	}
 
 	white, err := Parse("# app-policy-mode: whitelist\n0:com.example.a proxy\n0:com.example.b bypass\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rw := Resolve(white)
+	rw := mustResolve(t, white)
 	if rw.Mode != ModeWhitelist || len(rw.IncludeUID) != 1 || rw.IncludeUID[0] != 10123 {
 		t.Fatalf("whitelist resolution = %+v", rw)
 	}
-	if !containsUID(rw.ExcludeUID, 10124) {
-		t.Fatalf("legacy explicit bypass exception lost in whitelist: %v", rw.ExcludeUID)
+	if containsUID(rw.ExcludeUID, 10124) {
+		t.Fatalf("explicit whitelist must ignore the dormant bypass list: %v", rw.ExcludeUID)
 	}
 
-	if _, err := Parse("# app-policy-mode: blacklist\n0:com.example.a proxy\n"); err == nil {
-		t.Fatal("blacklist with proxy entry must be rejected")
+	// Legacy files preserve the old whitelist + bypass-exception semantics.
+	legacyWhite, err := Parse("0:com.example.a proxy\n0:com.example.b bypass\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rl := mustResolve(t, legacyWhite)
+	if rl.Mode != ModeWhitelist || len(rl.IncludeUID) != 1 || rl.IncludeUID[0] != 10123 {
+		t.Fatalf("legacy whitelist resolution = %+v", rl)
+	}
+	if !containsUID(rl.ExcludeUID, 10124) {
+		t.Fatalf("legacy whitelist bypass exception lost: %v", rl.ExcludeUID)
+	}
+
+	emptyWhite, err := Parse("# app-policy-mode: whitelist\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := mustResolve(t, emptyWhite)
+	if re.Mode != ModeWhitelist || len(re.IncludeUID) != 0 {
+		t.Fatalf("empty whitelist resolution = %+v", re)
+	}
+	if len(re.ExcludeUIDRange) != 1 || re.ExcludeUIDRange[0] != "0:4294967294" {
+		t.Fatalf("empty whitelist must exclude every valid UID: %v", re.ExcludeUIDRange)
 	}
 }
 
 func TestProtectedOverridesEditableProxyAndAddsOverlay(t *testing.T) {
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "user-0.txt"), []byte(
-		"package:com.android.phone uid:1001\npackage:com.example.a uid:10123\n"), 0o644)
-	t.Setenv("MIHOMO_PM_DIR", dir)
-	InvalidateResolver()
-	defer InvalidateResolver()
+	setupPolicyTestDir(t, map[int]string{
+		0: "package:com.android.phone uid:1001\npackage:com.example.a uid:10123\n",
+	})
 
 	pol, err := Parse("0:com.android.phone proxy\n0:com.example.a proxy\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := Resolve(pol)
+	res := mustResolve(t, pol)
 	if res.Mode != ModeWhitelist {
 		t.Fatalf("legacy mode=%s", res.Mode)
 	}
@@ -216,16 +288,14 @@ func TestProtectedOverridesEditableProxyAndAddsOverlay(t *testing.T) {
 }
 
 func TestDuplicatePolicyKeyWarns(t *testing.T) {
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "user-0.txt"), []byte("package:com.example.a uid:10123\n"), 0o644)
-	t.Setenv("MIHOMO_PM_DIR", dir)
-	InvalidateResolver()
-	defer InvalidateResolver()
+	setupPolicyTestDir(t, map[int]string{
+		0: "package:com.example.a uid:10123\npackage:com.example.b uid:10124\n",
+	})
 	pol, err := Parse("0:com.example.a bypass\n0:com.example.a bypass\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := Resolve(pol)
+	res := mustResolve(t, pol)
 	warned := false
 	for _, w := range res.Warnings {
 		if strings.HasPrefix(w, "duplicate policy") {
@@ -234,6 +304,17 @@ func TestDuplicatePolicyKeyWarns(t *testing.T) {
 	}
 	if !warned {
 		t.Fatalf("duplicate warning missing: %v", res.Warnings)
+	}
+
+	cross, err := Parse("# app-policy-mode: whitelist\n0:com.example.a proxy\n0:com.example.a bypass\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resCross := mustResolve(t, cross)
+	for _, w := range resCross.Warnings {
+		if strings.HasPrefix(w, "duplicate policy") {
+			t.Fatalf("same key in both independent lists must not warn: %v", resCross.Warnings)
+		}
 	}
 }
 
@@ -244,6 +325,8 @@ func TestResolverRefreshesWhenPackagesListChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("MIHOMO_PM_DIR", "")
+	t.Setenv("MIHOMO_USER_IDS", "0")
+	t.Setenv("MIHOMO_SAFETY_DIR", dir)
 	t.Setenv("MIHOMO_PACKAGES_LIST", pl)
 	InvalidateResolver()
 	defer InvalidateResolver()
@@ -252,7 +335,7 @@ func TestResolverRefreshesWhenPackagesListChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := Resolve(pol); !containsUID(r.ExcludeUID, 10123) {
+	if r := mustResolve(t, pol); !containsUID(r.ExcludeUID, 10123) {
 		t.Fatalf("initial uid not resolved: %v", r.ExcludeUID)
 	}
 	if err := os.WriteFile(pl, []byte("com.example.a 10124 0 /data/user/0/com.example.a default\n"), 0o600); err != nil {
@@ -262,9 +345,146 @@ func TestResolverRefreshesWhenPackagesListChanges(t *testing.T) {
 	future := time.Now().Add(2 * time.Second)
 	_ = os.Chtimes(pl, future, future)
 	// Do not call InvalidateResolver here: Resolve must notice the stamp change.
-	r := Resolve(pol)
+	r := mustResolve(t, pol)
 	if !containsUID(r.ExcludeUID, 10124) || containsUID(r.ExcludeUID, 10123) {
 		t.Fatalf("resolver cache did not refresh: exclude=%v", r.ExcludeUID)
+	}
+}
+
+func TestDynamicTelephonySafetyAllModes(t *testing.T) {
+	dir := setupPolicyTestDir(t, map[int]string{
+		0: "package:com.android.phone uid:1001\n" +
+			"package:com.example.a uid:10123\npackage:com.example.b uid:10124\n" +
+			"package:com.example.dialer uid:10150\npackage:com.example.sms uid:10151\n" +
+			"package:com.example.ims uid:10152\npackage:com.example.carrier uid:10153\n",
+	})
+	roleDir := dir
+	os.WriteFile(filepath.Join(roleDir, "role-0-DIALER.txt"), []byte("com.example.dialer\n"), 0o644)
+	os.WriteFile(filepath.Join(roleDir, "role-0-SMS.txt"), []byte("com.example.sms\n"), 0o644)
+	os.WriteFile(filepath.Join(roleDir, "services-0-ImsService.txt"), []byte(
+		"1 services found:\n  Service #0:\n    priority=-100 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n    com.example.ims/.ImsService\n"), 0o644)
+	os.WriteFile(filepath.Join(roleDir, "services-0-CarrierService.txt"), []byte(
+		"1 service found:\n  Service #0:\n    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n    com.example.carrier/.CarrierService\n"), 0o644)
+
+	safetyUIDs := []uint32{1001, 10150, 10151, 10152, 10153}
+	safetyPkgs := []string{"com.example.dialer", "com.example.sms", "com.example.ims", "com.example.carrier"}
+	cases := []struct {
+		name string
+		text string
+	}{
+		{"off", "# app-policy-mode: off\n0:com.example.a proxy\n0:com.example.ims proxy\n0:com.example.ims bypass\n0:com.example.dialer proxy\n0:com.example.b bypass\n"},
+		{"blacklist", "# app-policy-mode: blacklist\n0:com.example.a bypass\n0:com.example.b proxy\n0:com.example.ims proxy\n0:com.example.dialer bypass\n"},
+		{"whitelist", "# app-policy-mode: whitelist\n0:com.example.a proxy\n0:com.example.b bypass\n0:com.example.ims proxy\n0:com.example.dialer proxy\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pol, err := Parse(tc.text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res := mustResolve(t, pol)
+			for _, uid := range safetyUIDs {
+				if containsUID(res.IncludeUID, uid) {
+					t.Fatalf("safety UID %d entered include: %v", uid, res.IncludeUID)
+				}
+				if !containsUID(res.ExcludeUID, uid) {
+					t.Fatalf("safety UID %d missing from exclude: %v", uid, res.ExcludeUID)
+				}
+			}
+			for _, pkg := range safetyPkgs {
+				found := false
+				for _, got := range res.SafetyPackages {
+					if got == pkg {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("safety package %s missing from %v", pkg, res.SafetyPackages)
+				}
+			}
+		})
+	}
+}
+
+func TestEmptyWhitelistCoversEverythingIncludingSafety(t *testing.T) {
+	dir := setupPolicyTestDir(t, map[int]string{
+		0: "package:com.android.phone uid:1001\npackage:com.example.ims uid:10152\n",
+	})
+	os.WriteFile(filepath.Join(dir, "services-0-ImsService.txt"), []byte(
+		"1 services found:\n  Service #0:\n    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n    com.example.ims/.ImsService\n"), 0o644)
+	pol, err := Parse("# app-policy-mode: whitelist\n0:com.example.ims proxy\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := mustResolve(t, pol)
+	if len(res.IncludeUID) != 0 || len(res.ExcludeUIDRange) != 1 || res.ExcludeUIDRange[0] != "0:4294967294" {
+		t.Fatalf("whitelist containing only safety packages must resolve to all-direct: %+v", res)
+	}
+}
+
+func TestInvalidDynamicSafetyFailsClosed(t *testing.T) {
+	dir := setupPolicyTestDir(t, map[int]string{
+		0: "package:com.android.phone uid:1001\npackage:com.example.ims uid:10152\n",
+	})
+	// A role/query command writing an error message with a zero exit status
+	// must not be interpreted as a valid empty holder list.
+	if err := os.WriteFile(filepath.Join(dir, "role-0-DIALER.txt"), []byte("warning: binder died\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Resolve(&Policy{}); err == nil {
+		t.Fatal("invalid role holder output must fail closed")
+	}
+}
+
+func TestParseServicePackages(t *testing.T) {
+	valid := func(header string, body string) string { return header + "\n" + body }
+	cases := []struct {
+		name string
+		out  string
+		want []string
+		err  bool
+	}{
+		{"explicit zero", "No services found\n", nil, false},
+		{"explicit zero with period", "No services found.\n", nil, false},
+		{"zero header", "0 services found:\n", nil, false},
+		{"singular", valid("1 service found:", "  Service #0:\n    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n    com.example.ims/.ImsService"), []string{"com.example.ims"}, false},
+		{"plural negative priority", valid("2 services found:", "  Service #0:\n    priority=-100 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n    com.example.a/.ServiceA\n  Service #1:\n    priority=1 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n    com.example.b/.ServiceB"), []string{"com.example.a", "com.example.b"}, false},
+		{"same package twice", valid("2 services found:", "  Service #0:\n    priority=0 newField=x\n    com.example.a/.ServiceA\n  Service #1:\n    priority=0 newField=y\n    com.example.a/.ServiceB"), []string{"com.example.a"}, false},
+		{"empty output", "", nil, true},
+		{"error looking attribute", valid("1 services found:", "  Service #0:\n    error=bind failed while querying\n    com.example.a/.ServiceA"), nil, true},
+		{"bad attribute text", valid("1 services found:", "  Service #0:\n    priority=0 garbage\n    com.example.a/.ServiceA"), nil, true},
+		{"count mismatch", valid("2 services found:", "  Service #0:\n    priority=0\n    com.example.a/.ServiceA"), nil, true},
+		{"bad index", valid("1 services found:", "  Service #2:\n    priority=0\n    com.example.a/.ServiceA"), nil, true},
+		{"invalid package", valid("1 services found:", "  Service #0:\n    priority=0\n    bad package/.Service"), nil, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseServicePackages(tc.out)
+			if tc.err {
+				if err == nil {
+					t.Fatalf("expected error, got %v", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("got %v want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseRoleHolders(t *testing.T) {
+	if got, err := parseRoleHolders("\n com.example.dialer \ncom.example.dialer\n"); err != nil || len(got) != 1 || got[0] != "com.example.dialer" {
+		t.Fatalf("valid role output: got=%v err=%v", got, err)
+	}
+	if got, err := parseRoleHolders("\n"); err != nil || len(got) != 0 {
+		t.Fatalf("empty role output: got=%v err=%v", got, err)
+	}
+	if _, err := parseRoleHolders("warning: binder died\n"); err == nil {
+		t.Fatal("invalid role output must fail")
 	}
 }
 

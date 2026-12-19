@@ -140,17 +140,23 @@ func cmdApps(args []string, stdin io.Reader) (any, error) {
 		if perr != nil {
 			return nil, errs.Wrap(errs.CodeValidate, perr, "invalid app-policy.conf")
 		}
-		res := apppolicy.Resolve(pol)
+		res, rerr := apppolicy.Resolve(pol)
+		if rerr != nil {
+			return nil, errs.Wrap(errs.CodeInternal, rerr, "resolve app policy")
+		}
 		return obj(map[string]any{
-			"policy_file": path,
-			"mode":        res.Mode,
-			"revision":    policyRevision(path),
-			"entries":     res.Entries,
-			"include_uid": res.IncludeUID,
-			"exclude_uid": res.ExcludeUID,
-			"unresolved":  res.Unresolved,
-			"warnings":    res.Warnings,
-			"note":        "Explicit mode (off/blacklist/whitelist) is stored in a `# app-policy-mode:` comment; legacy files without it keep the old inference. Protected packages are always excluded.",
+			"policy_file":       path,
+			"mode":              res.Mode,
+			"revision":          policyRevision(path),
+			"entries":           res.Entries,
+			"include_uid":       res.IncludeUID,
+			"exclude_uid":       res.ExcludeUID,
+			"exclude_uid_range": res.ExcludeUIDRange,
+			"safety_uids":       res.SafetyUIDs,
+			"safety_packages":   res.SafetyPackages,
+			"unresolved":        res.Unresolved,
+			"warnings":          res.Warnings,
+			"note":              "Explicit mode (off/blacklist/whitelist) is stored in a `# app-policy-mode:` comment; legacy files without it keep the old inference. Proxy/bypass rows are two independent dormant lists. Platform UIDs and telephony roles/services are always excluded.",
 		}), nil
 	case "set":
 		a, err := nest.Parse(args[1:], "force")
@@ -180,23 +186,39 @@ func cmdApps(args []string, stdin io.Reader) (any, error) {
 		if strings.TrimSpace(text) == "" {
 			lines = nil
 		}
-		replaced := false
+		matched := make([]int, 0, 2)
 		key := a.Pos[0]
 		for _, e := range pol.Entries {
 			if e.UserID == uid && e.Package == pkg {
 				idx := e.Line - 1
 				if idx >= 0 && idx < len(lines) {
-					comment := ""
-					if ci := strings.Index(lines[idx], "#"); ci >= 0 {
-						comment = " " + strings.TrimSpace(lines[idx][ci:])
-					}
-					lines[idx] = key + " " + mode + comment
-					replaced = true
+					matched = append(matched, idx)
 				}
 			}
 		}
+		replaced := len(matched) > 0
 		if !replaced {
 			lines = append(lines, key+" "+mode)
+		} else {
+			first := matched[0]
+			comment := ""
+			if ci := strings.Index(lines[first], "#"); ci >= 0 {
+				comment = " " + strings.TrimSpace(lines[first][ci:])
+			}
+			lines[first] = key + " " + mode + comment
+			drop := map[int]bool{}
+			for _, idx := range matched[1:] {
+				drop[idx] = true
+			}
+			if len(drop) > 0 {
+				filtered := make([]string, 0, len(lines)-len(drop))
+				for i, line := range lines {
+					if !drop[i] {
+						filtered = append(filtered, line)
+					}
+				}
+				lines = filtered
+			}
 		}
 		newText := strings.Join(lines, "\n") + "\n"
 		out, aerr := applyPolicyText(p, newText, a.Has("force"))
@@ -226,16 +248,22 @@ func cmdApps(args []string, stdin io.Reader) (any, error) {
 			return nil, errs.Wrap(errs.CodeValidate, perr, "existing app-policy.conf is invalid")
 		}
 		lines := strings.Split(strings.TrimRight(text, "\r\n"), "\n")
-		lineIdx := -1
+		drop := map[int]bool{}
 		for _, e := range pol.Entries {
-			if e.UserID == uid && e.Package == pkg {
-				lineIdx = e.Line - 1
+			if e.UserID == uid && e.Package == pkg && e.Line > 0 && e.Line <= len(lines) {
+				drop[e.Line-1] = true
 			}
 		}
-		if lineIdx < 0 || lineIdx >= len(lines) {
+		if len(drop) == 0 {
 			return fail(errs.New(errs.CodeNotFound, "entry %d:%s not found in app-policy.conf", uid, pkg))
 		}
-		lines = append(lines[:lineIdx], lines[lineIdx+1:]...)
+		kept := make([]string, 0, len(lines)-len(drop))
+		for i, line := range lines {
+			if !drop[i] {
+				kept = append(kept, line)
+			}
+		}
+		lines = kept
 		newText := strings.Join(lines, "\n")
 		if strings.TrimSpace(newText) != "" {
 			newText += "\n"
@@ -370,14 +398,12 @@ func renderAppsSpec(spec appsApplySpec) (string, error) {
 		if merr != nil {
 			return "", errs.New(errs.CodeValidate, "%v", merr)
 		}
-		if mode == apppolicy.ModeBlacklist && emode == apppolicy.ModeProxy {
-			return "", errs.New(errs.CodeValidate, "blacklist mode only accepts bypass entries (got %d:%s proxy)", e.UserID, e.Package)
-		}
 		key := fmt.Sprintf("%d:%s", e.UserID, e.Package)
-		if seen[key] {
-			return "", errs.New(errs.CodeValidate, "duplicate app policy key %s", key)
+		signature := key + "|" + emode
+		if seen[signature] {
+			return "", errs.New(errs.CodeValidate, "duplicate app policy key %s (%s)", key, emode)
 		}
-		seen[key] = true
+		seen[signature] = true
 		fmt.Fprintf(&b, "%s %s\n", key, emode)
 	}
 	text := b.String()

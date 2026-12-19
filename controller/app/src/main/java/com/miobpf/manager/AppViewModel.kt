@@ -9,11 +9,12 @@ import android.os.PersistableBundle
 import android.service.quicksettings.TileService
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.miobpf.manager.core.AppPolicyEntry
 import com.miobpf.manager.core.AppsPolicy
+import com.miobpf.manager.core.AppsPolicyDraft
 import com.miobpf.manager.core.CoreStatus
 import com.miobpf.manager.core.DaemonClient
 import com.miobpf.manager.core.DiagnosticResult
+import com.miobpf.manager.core.editableDraft
 import com.miobpf.manager.core.MihomoApi
 import com.miobpf.manager.core.ModuleRepository
 import com.miobpf.manager.core.NodesData
@@ -21,9 +22,11 @@ import com.miobpf.manager.core.ProbeItem
 import com.miobpf.manager.core.RootShell
 import com.miobpf.manager.core.RuleFileInfo
 import com.miobpf.manager.core.RulesAutoStatus
+import com.miobpf.manager.core.removeUnresolved
 import com.miobpf.manager.core.ServiceStatus
 import com.miobpf.manager.core.SubInfo
 import com.miobpf.manager.core.SubscriptionDraft
+import com.miobpf.manager.core.toggleUserApp
 import com.miobpf.manager.core.UserInfo
 import com.miobpf.manager.service.MioBpfTileService
 import kotlinx.coroutines.Dispatchers
@@ -89,6 +92,12 @@ data class UiState(
     val rulesUpdating: Set<String> = emptySet(),
     val rulesUpdatingAll: Boolean = false,
     val appsPolicy: AppsPolicy = AppsPolicy(),
+    /** Draft while it differs from [appsPolicy]; null means the screen shows the confirmed policy. */
+    val appsPolicyDraft: AppsPolicyDraft? = null,
+    val appsPolicyLoaded: Boolean = false,
+    val appsPolicySaving: Boolean = false,
+    val appsPolicyRequiresReload: Boolean = false,
+    val appsPolicyError: String = "",
     val probe: List<ProbeItem> = emptyList(),
     val logs: String = "",
     val logsTarget: String = "core",
@@ -126,6 +135,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val persistMutex = Mutex()
     private var selectionDirty: Boolean = false
     private var selectionRevision: Long = 0
+    private var appsConfirmed: AppsPolicy = AppsPolicy()
+    private var appsDraft: AppsPolicyDraft? = null
+    private var appsRequested: AppsPolicyDraft? = null
+    private var appsMutationJob: Job? = null
+    private val appsMutationMutex = Mutex()
 
     private fun update(block: (UiState) -> UiState) {
         _state.value = block(_state.value)
@@ -974,12 +988,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- apps ----
 
-    fun loadAppsPolicy() {
+    fun loadAppsPolicy(force: Boolean = false) {
         if (!ready()) return
+        if (_state.value.appsPolicyRequiresReload && !force) return
+        if (appsMutationJob?.isActive == true || appsDraft != null) return
         viewModelScope.launch {
             try {
                 val policy = repo.appsPolicy()
-                update { it.copy(appsPolicy = policy) }
+                // A draft or an in-flight write started while we were loading.
+                // Do not let a stale read overwrite it.
+                if (appsMutationJob?.isActive == true || appsDraft != null) return@launch
+                appsConfirmed = policy
+                update {
+                    it.copy(
+                        appsPolicy = policy,
+                        appsPolicyLoaded = true,
+                        appsPolicyRequiresReload = false,
+                        appsPolicyError = "",
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 notify(e.message ?: "读取分应用策略失败")
             }
@@ -1022,29 +1051,90 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Save one apps-policy draft via a single `apps apply` (one build/reload). */
-    fun saveAppsPolicy(
-        mode: String,
-        entries: List<AppPolicyEntry>,
-        expectedRevision: String,
-        onDone: (AppsPolicy?) -> Unit = {},
-    ) {
-        if (_state.value.busy) return
-        if (!readyOrHint()) return
-        viewModelScope.launch {
-            update { it.copy(busy = true) }
+    private fun editAppsDraft(transform: (AppsPolicyDraft) -> AppsPolicyDraft) {
+        val current = _state.value
+        if (!current.appsPolicyLoaded || current.appsPolicyRequiresReload) return
+        val next = transform(appsDraft ?: appsConfirmed.editableDraft())
+        appsDraft = next.takeUnless { it.samePolicy(appsConfirmed) }
+        update { it.copy(appsPolicyDraft = appsDraft) }
+    }
+
+    /** Mode switching only edits the draft (both lists are retained). */
+    fun appsSetMode(mode: String) {
+        if (mode != "off" && mode != "blacklist" && mode != "whitelist") return
+        editAppsDraft { it.copy(mode = mode) }
+    }
+
+    /** Toggles an app in the list active for the draft's current mode. */
+    fun appsToggle(packageName: String) {
+        val mode = _state.value.appsPolicyDraft?.mode ?: _state.value.appsPolicy.mode
+        if (mode != "blacklist" && mode != "whitelist") return
+        editAppsDraft { it.toggleUserApp(packageName) }
+    }
+
+    fun appsRemoveUnresolved() {
+        val unresolved = _state.value.appsPolicy.unresolved.toSet()
+        editAppsDraft { it.removeUnresolved(unresolved) }
+    }
+
+    /**
+     * Called when leaving the app-proxy screen (top bar back, system back) or
+     * when the activity goes to background (ON_STOP). All edits since the last
+     * flush are submitted in one `apps apply`, using the latest confirmed
+     * revision. Requests while a write is in flight are coalesced, and edits
+     * made during the write are kept for the next flush.
+     */
+    fun requestAppsPolicyFlush() {
+        val state = _state.value
+        if (!state.appsPolicyLoaded || state.appsPolicyRequiresReload) return
+        if (appsDraft == null && appsMutationJob?.isActive != true) return
+        appsRequested = appsDraft ?: appsConfirmed.editableDraft()
+        if (appsMutationJob?.isActive == true) return
+        update { it.copy(appsPolicySaving = true) }
+        appsMutationJob = viewModelScope.launch {
             try {
-                val policy = repo.appsApply(mode, entries, expectedRevision)
-                update { it.copy(busy = false, appsPolicy = policy) }
-                notify("分应用策略已保存")
-                runCatching { doRefresh(true) }
-                onDone(policy)
+                appsMutationMutex.withLock {
+                    while (appsRequested != null) {
+                        val requested = appsRequested!!
+                        appsRequested = null
+                        if (requested.samePolicy(appsConfirmed)) continue
+                        val applied = repo.appsApply(requested.mode, requested.entries, appsConfirmed.revision)
+                        val latest = appsDraft ?: appsConfirmed.editableDraft()
+                        appsConfirmed = applied
+                        appsDraft = latest.takeUnless { it.samePolicy(applied) }
+                        update { it.copy(appsPolicy = applied, appsPolicyDraft = appsDraft) }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                update { it.copy(busy = false) }
+                appsRequested = null
+                update {
+                    it.copy(
+                        appsPolicyRequiresReload = true,
+                        appsPolicyError = e.message ?: "保存分应用策略失败",
+                    )
+                }
                 notify(e.message ?: "保存分应用策略失败")
-                onDone(null)
+            } finally {
+                update { it.copy(appsPolicySaving = false) }
             }
         }
+    }
+
+    /** Failure leaves the draft visible but locked until the user reloads it. */
+    fun appsDiscardAndReload() {
+        if (appsMutationJob?.isActive == true) return
+        appsDraft = null
+        appsRequested = null
+        update {
+            it.copy(
+                appsPolicyDraft = null,
+                appsPolicyRequiresReload = false,
+                appsPolicyError = "",
+            )
+        }
+        loadAppsPolicy(force = true)
     }
 
     // ---- probe / core / logs / diagnose ----

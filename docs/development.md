@@ -157,7 +157,7 @@ listeners:
 ### 3.1 默认配置要点
 
 - `base.yaml`：`ipv6: true`、`external-controller: 127.0.0.1:9090`、首次安装生成的 48 位十六进制随机持久 `secret`、`profile.store-selected: false`、`unified-delay: true`。
-- `inbound.yaml`：单一 `type: ebpf`（`mode: local`、`bypass-rule-set: [cn_ip]`、`local.data-plane: cgroup`、`dns-mode: hijack`、`ipv6: true`、`bypass-private-address: true`）；不叠加 TUN。
+- `inbound.yaml`：单一 `type: ebpf`（`mode: local`、`bypass-rule-set: [cn_ip]`、`local.data-plane: cgroup`、`local.dns-mode: respect_policy`、`ipv6: true`、`bypass-private-address: true`）；不叠加 TUN。`apppolicy.Apply` 会再次固定 `local.dns-mode: respect_policy`：Fake-IP 目标会被无条件接管，`hijack` 会让 UID include/exclude（包括通话安全边界）失效。
 - `dns.yaml`：`enhanced-mode: fake-ip`、`dns.ipv6: false`；`default-nameserver` / `proxy-server-nameserver` 为国内 IP 直连 DNS；`nameserver` 为经 `#PROXY` 的海外 DoH；Google Play 域名 `nameserver-policy` 排在 `rule-set:cn_domain` 之前；`fake-ip-filter` 不含 `cn_domain`。
 - `proxy-groups.yaml`：`PROXY`（`type: select`）+ `SMART`（`type: smart`）。首次无订阅时 `PROXY` 默认 `DIRECT` 且 `SMART` 带 `REJECT` 占位；首次 `sub add` 移除占位。
 - `rules.yaml`：`cn_ip`/`cn_domain` 使用 `type: file` 与 `__DATA_DIR__/rules/*.mrs`；Play 8 条显式 PROXY 规则位于 `RULE-SET,cn_domain,DIRECT` 之前；`RULE-SET,cn_ip,DIRECT,no-resolve`；`MATCH,PROXY`。
@@ -179,10 +179,16 @@ listeners:
 
 每行 `<user-id>:<package> <proxy|bypass>`：
 
-- 存在任意 `proxy` 行 → **白名单模式**：仅 `proxy` 列表中的 UID 被接管；`bypass` 始终放行。
-- 无 `proxy` 行 → **黑名单模式**：除 `bypass` 外全部接管。
+- 带 `# app-policy-mode:` 的新格式为显式 `off/blacklist/whitelist`：
+  - `blacklist` 只用 `bypass` 名单（排除 UID）；
+  - `whitelist` 只用 `proxy` 名单（包含 UID），空名单用 `exclude-uid-range: ["0:4294967294"]` 表示全直连；
+  - `off` 两份名单都保留为休眠数据，不参与过滤；
+  - `proxy` 与 `bypass` 是两套独立名单，同一 key 可以各出现一次，切换模式不清空另一套。
+- 无显式 mode 头的旧文件保留旧推断（任意 proxy 行 → whitelist，非空 → blacklist，空 → off）和旧 whitelist bypass 例外语义。
+- 强制安全边界（独立于模式、不可被条目覆盖）：每个已发现 Android 用户的 `appId < 10000`（`uid % 100000`）加入 `exclude-uid-range`；`cmd role get-role-holders --user N android.app.role.DIALER|SMS` 与 `cmd package query-services --user N -a android.telephony.ims.ImsService|android.service.carrier.CarrierService --brief` 解析出的 UID 强制排除。命令非零退出、超时、输出无法解析或包名解析不到 UID 时 `Resolve` 返回错误（fail-closed）。
+- 因为 Fake-IP 目标会无视 UID 策略被强制接管，`apppolicy.Apply` 将 `local.dns-mode` 固定为 `respect_policy`：被接管 UID 仍劫持 DNS；被排除 UID 先用系统解析再直连。
 - UID = `user-id * 100000 + appId`；解析来源优先 `pm list packages -U --user <id>`。
-- 变更通过 `apps set/remove` 原子写入并 `merge` 校验；运行中 `PUT /configs` 热重载。
+- 变更通过 `apps apply` 的一次完整快照原子写入并 `merge` 校验；运行中 `PUT /configs` 热重载。
 
 ### 4.2 热点 / USB 共享
 

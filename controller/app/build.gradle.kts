@@ -24,7 +24,7 @@ android {
 
     defaultConfig {
         applicationId = "com.miobpf.manager"
-        minSdk = 26
+        minSdk = 30
         targetSdk = 37
         versionCode = moduleVersionCode
         versionName = moduleVersionName

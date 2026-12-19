@@ -26,9 +26,8 @@ func TestRenderAppsSpecCanonicalAndModeHeader(t *testing.T) {
 
 func TestRenderAppsSpecRejectsBadDrafts(t *testing.T) {
 	cases := []appsApplySpec{
-		{Mode: "blacklist", Entries: []appsApplyEntry{{UserID: 0, Package: "com.example.a", Mode: "proxy"}}},
-		{Mode: "whitelist", Entries: nil},
 		{Mode: "whitelist", Entries: []appsApplyEntry{{UserID: 0, Package: "com.example.a", Mode: "proxy"}, {UserID: 0, Package: "com.example.a", Mode: "proxy"}}},
+		{Mode: "whitelist", Entries: []appsApplyEntry{{UserID: 0, Package: "com.example.a", Mode: "proxy"}, {UserID: 0, Package: "com.example.a", Mode: "bypass"}, {UserID: 0, Package: "com.example.a", Mode: "bypass"}}},
 		{Mode: "whitelist", Entries: []appsApplyEntry{{UserID: 0, Package: "com.android.phone", Mode: "proxy"}}},
 		{Mode: "bogus"},
 		{Mode: "whitelist", Entries: []appsApplyEntry{{UserID: -1, Package: "com.example.a", Mode: "proxy"}}},
@@ -37,6 +36,24 @@ func TestRenderAppsSpecRejectsBadDrafts(t *testing.T) {
 	for i, spec := range cases {
 		if _, err := renderAppsSpec(spec); err == nil {
 			t.Errorf("case %d: expected error: %+v", i, spec)
+		}
+	}
+}
+
+func TestRenderAppsSpecKeepsBothListsAndAllowsEmptyWhitelist(t *testing.T) {
+	// A blacklist draft keeps the dormant whitelist list, and a whitelist draft
+	// keeps the dormant blacklist list. The same key may appear once in each.
+	for _, spec := range []appsApplySpec{
+		{Mode: "blacklist", Entries: []appsApplyEntry{{UserID: 0, Package: "com.example.a", Mode: "proxy"}}},
+		{Mode: "whitelist", Entries: nil},
+		{Mode: "whitelist", Entries: []appsApplyEntry{{UserID: 0, Package: "com.example.a", Mode: "proxy"}, {UserID: 0, Package: "com.example.a", Mode: "bypass"}}},
+	} {
+		text, err := renderAppsSpec(spec)
+		if err != nil {
+			t.Fatalf("valid draft rejected: %+v: %v", spec, err)
+		}
+		if !strings.Contains(text, "# app-policy-mode: "+spec.Mode+"\n") {
+			t.Fatalf("mode header missing: %q", text)
 		}
 	}
 }

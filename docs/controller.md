@@ -22,7 +22,7 @@
 - 产物：`dist/MioBPF-Controller-v1.0.23.apk`（debug 签名，1,604,991 B，SHA-256 `facf307cfe24e61c7a9ab10088828a9dac86afaaf7709ffb7e4467a34edcb894`）；仅为 `build.sh` 打包的本地中间产物，**不随 GitHub Release 单独发布**。
 - 已内置于模块：`dist/MioBPF-v1.0.23.zip` 内含 `controller/MioBPF-Controller.apk` 与 `controller/version.txt`；刷入/升级模块时自动安装或升级控制器，已安装同版本或更高版本则跳过。
 - 源码：`controller/`（Kotlin + Jetpack Compose + Miuix 0.9.4，与 NetProxy 同款组件库）
-- 最低系统：Android 8.0（API 26）；targetSdk 37；arm64 设备通用（纯 Kotlin，无 native 库）
+- 最低系统：Android 11（API 30）；targetSdk 37；arm64 设备通用（纯 Kotlin，无 native 库）
 
 ## 安装与首次使用
 

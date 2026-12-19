@@ -2,6 +2,7 @@ package com.miobpf.manager.feature.settings
 
 import android.content.Intent
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.ui.draw.clip
@@ -40,6 +41,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Refresh
@@ -62,10 +65,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.miobpf.manager.AppViewModel
 import com.miobpf.manager.R
 import com.miobpf.manager.UiState
-import com.miobpf.manager.core.AppPolicyEntry
 import com.miobpf.manager.core.ProbeItem
 import com.miobpf.manager.ui.component.AppCard
 import com.miobpf.manager.ui.component.CircleActionButton
@@ -140,15 +144,8 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
     val prefs = remember { context.getSharedPreferences(APP_MENU_PREFS, Context.MODE_PRIVATE) }
     var allApps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
     var query by remember { mutableStateOf("") }
-    var draftEntries by remember { mutableStateOf<List<AppPolicyEntry>?>(null) }
-    var draftMode by remember { mutableStateOf("off") }
-    var draftRevision by remember { mutableStateOf("") }
-    var dirty by remember { mutableStateOf(false) }
-    var pendingMode by remember { mutableStateOf<String?>(null) }
-    var showDiscard by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showProtected by remember { mutableStateOf(false) }
-    var validationMsg by remember { mutableStateOf<String?>(null) }
     var showSystem by remember { mutableStateOf(prefs.getBoolean("show_system", false)) }
     var selectedFirst by remember { mutableStateOf(prefs.getBoolean("selected_first", true)) }
     var reverseSort by remember { mutableStateOf(prefs.getBoolean("reverse_sort", false)) }
@@ -158,85 +155,32 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
         viewModel.loadAppsPolicy()
         if (allApps.isEmpty()) allApps = loadInstalledApps(context)
     }
-    LaunchedEffect(state.appsPolicy.revision, state.appsPolicy.mode) {
-        if (!dirty) {
-            draftEntries = state.appsPolicy.entries.filter { !it.protected }
-            draftMode = state.appsPolicy.mode
-            draftRevision = state.appsPolicy.revision
-        }
-    }
 
-    val entries = draftEntries
+    val draft = state.appsPolicyDraft
+    val draftMode = draft?.mode ?: state.appsPolicy.mode
+    val draftEntries = draft?.entries ?: state.appsPolicy.entries.filterNot { it.protected }
     val unresolvedKeys = state.appsPolicy.unresolved.toSet()
-    val protectedNames = state.appsPolicy.entries.filter { it.protected }.map { it.packageName }.toSet()
-    val unresolvedInDraft = entries.orEmpty().filter { "${it.userId}:${it.packageName}" in unresolvedKeys }
-    val selectedKeys = entries.orEmpty().filter {
+    val protectedNames = state.appsPolicy.entries
+        .filter { it.protected }
+        .map { it.packageName }
+        .toSet() + state.appsPolicy.safetyPackages
+    val unresolvedInDraft = draftEntries.filter { "${it.userId}:${it.packageName}" in unresolvedKeys }
+    val selectedKeys = draftEntries.filter {
         it.userId == 0 && when (draftMode) {
             "blacklist" -> it.mode == "bypass"
             "whitelist" -> it.mode == "proxy"
             else -> false
         }
     }.map { it.packageName }.toSet()
+    val editable = state.appsPolicyLoaded && !state.appsPolicyRequiresReload
 
-    val savePolicy: () -> Unit = {
-        val list = entries
-        when {
-            list == null || state.busy -> Unit
-            draftMode == "whitelist" && list.none { it.mode == "proxy" } -> {
-                validationMsg = "白名单至少选择一个“走规则”的应用"
-            }
-            else -> viewModel.saveAppsPolicy(draftMode, list, draftRevision) { saved ->
-                if (saved != null) {
-                    dirty = false
-                    draftEntries = saved.entries.filter { !it.protected }
-                    draftMode = saved.mode
-                    draftRevision = saved.revision
-                    validationMsg = null
-                }
-            }
-        }
+    val leave: () -> Unit = {
+        viewModel.requestAppsPolicyFlush()
+        onBack()
     }
-
-    val applyModeSwitch: (String) -> Unit = { nextMode ->
-        val oldMode = draftMode
-        val current = draftEntries ?: emptyList()
-        if (nextMode != oldMode) {
-            draftEntries = when {
-                nextMode == "off" -> current
-                oldMode == "off" -> {
-                    val action = if (nextMode == "blacklist") "bypass" else "proxy"
-                    current.filter { it.mode == action }
-                }
-                else -> emptyList()
-            }
-            draftMode = nextMode
-            dirty = true
-            validationMsg = null
-        }
-        pendingMode = null
-    }
-
-    val toggleApp: (InstalledApp) -> Unit = { app ->
-        when (draftMode) {
-            "blacklist", "whitelist" -> {
-                val list = draftEntries ?: emptyList()
-                val targetMode = if (draftMode == "blacklist") "bypass" else "proxy"
-                val existing = list.filter { it.userId == 0 && it.packageName == app.pkg }
-                val removing = existing.any { it.mode == targetMode }
-                val rest = list.filterNot { it.userId == 0 && it.packageName == app.pkg }
-                draftEntries = if (removing) rest else rest + AppPolicyEntry(userId = 0, packageName = app.pkg, mode = targetMode)
-                dirty = true
-                validationMsg = null
-            }
-            else -> validationMsg = "已关闭分应用，请先切换到黑名单或白名单"
-        }
-    }
-
-    val removeUnresolved: () -> Unit = {
-        draftEntries = draftEntries?.filterNot { "${it.userId}:${it.packageName}" in unresolvedKeys }
-        dirty = true
-        validationMsg = null
-    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.requestAppsPolicyFlush() }
+    BackHandler(enabled = !showProtected && !showMenu &&
+        (state.appsPolicyDraft != null || state.appsPolicyRequiresReload)) { leave() }
 
     val modeHint = when (draftMode) {
         "whitelist" -> stringResource(R.string.apps_mode_whitelist)
@@ -269,17 +213,8 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
 
     DetailScaffold(
         title = stringResource(R.string.apps_title),
-        onBack = { if (dirty) showDiscard = true else onBack() },
+        onBack = leave,
         actions = {
-            if (dirty) {
-                IconButton(onClick = savePolicy, enabled = !state.busy) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = stringResource(R.string.common_save),
-                        tint = if (state.busy) colorScheme.onSurfaceVariantSummary else colorScheme.primary,
-                    )
-                }
-            }
             IconButton(onClick = { showMenu = true }) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
@@ -315,11 +250,9 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
                     title = "代理模式",
                     items = listOf("关闭", "黑名单", "白名单"),
                     selectedIndex = APP_MODE_VALUES.indexOf(draftMode).coerceAtLeast(0),
-                    enabled = !state.busy,
+                    enabled = editable,
                     onSelectedIndexChange = { index ->
-                        APP_MODE_VALUES.getOrNull(index)?.let { next ->
-                            if (next != draftMode) pendingMode = next
-                        }
+                        APP_MODE_VALUES.getOrNull(index)?.let(viewModel::appsSetMode)
                     },
                 )
             }
@@ -331,8 +264,23 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp),
                 )
             }
-            validationMsg?.let { msg ->
-                item { HintCard(text = msg, error = true, modifier = Modifier.padding(top = 6.dp)) }
+            item {
+                Text(
+                    text = "系统底层 UID 及默认拨号、短信、IMS/Carrier 服务始终直连",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp),
+                )
+            }
+            if (state.appsPolicyRequiresReload) {
+                item {
+                    HintCard(
+                        text = state.appsPolicyError.ifBlank { "保存分应用策略失败" } + " · 点击重新加载",
+                        error = true,
+                        onClick = { viewModel.appsDiscardAndReload() },
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
             }
             if (state.sharedMode == "shared" && draftMode != "off") {
                 item {
@@ -349,7 +297,7 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
                         HintCard(
                             text = "有 ${unresolvedInDraft.size} 个已失效/未安装的应用 · 点击清理",
                             error = true,
-                            onClick = removeUnresolved,
+                            onClick = { if (editable) viewModel.appsRemoveUnresolved() },
                             modifier = Modifier.padding(top = 6.dp),
                         )
                     }
@@ -367,7 +315,9 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
                         app = app,
                         selected = app.pkg in selectedKeys,
                         showPackage = showPackage,
-                        onClick = { if (entries != null) toggleApp(app) },
+                        onClick = {
+                            if (editable) viewModel.appsToggle(app.pkg)
+                        },
                     )
                 }
             }
@@ -414,74 +364,9 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
                     if (unresolvedInDraft.isNotEmpty()) {
                         AppsMenuToggle("清除失效项（${unresolvedInDraft.size}）", false) {
                             showMenu = false
-                            removeUnresolved()
+                            if (editable) viewModel.appsRemoveUnresolved()
                         }
                     }
-                }
-            }
-        }
-    }
-
-    pendingMode?.let { nextMode ->
-        val willClear = nextMode != "off" && draftMode != "off" && nextMode != draftMode && !entries.isNullOrEmpty()
-        OverlayDialog(
-            show = true,
-            title = "切换代理模式",
-            onDismissRequest = { pendingMode = null },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = if (willClear) "切换到${if (nextMode == "whitelist") "白名单" else "黑名单"}会清空当前已选应用，保存后生效。"
-                    else "切换模式为${when (nextMode) { "blacklist" -> "黑名单"; "whitelist" -> "白名单"; else -> "关闭" }}，保存后生效。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = colorScheme.onSurface,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
-                        text = stringResource(R.string.common_confirm),
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        onClick = { applyModeSwitch(nextMode) },
-                    )
-                    TextButton(
-                        text = stringResource(R.string.common_cancel),
-                        modifier = Modifier.weight(1f),
-                        onClick = { pendingMode = null },
-                    )
-                }
-            }
-        }
-    }
-
-    if (showDiscard) {
-        OverlayDialog(
-            show = true,
-            title = "放弃未保存的修改？",
-            onDismissRequest = { showDiscard = false },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "当前应用代理草稿尚未保存。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = colorScheme.onSurface,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
-                        text = "放弃并返回",
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColors(textColor = colorScheme.error),
-                        onClick = {
-                            showDiscard = false
-                            dirty = false
-                            onBack()
-                        },
-                    )
-                    TextButton(
-                        text = "继续编辑",
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        onClick = { showDiscard = false },
-                    )
                 }
             }
         }
@@ -495,23 +380,31 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "以下应用固定豁免（始终绕过 eBPF 接管），不可编辑；同时固定豁免 UID 0。",
+                    text = "以下应用始终直连，不可编辑：系统底层 UID（appId < 10000）、默认拨号与短信应用、IMS/Carrier 服务、管理器与 Root 工具。",
                     style = MiuixTheme.textStyles.body2,
                     color = colorScheme.onSurface,
                 )
-                protectedNames.sorted().forEach { pkg ->
-                    Text(
-                        text = pkg,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-                if (protectedNames.isEmpty()) {
-                    Text(
-                        text = "当前用户下未发现已安装的保护应用",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = colorScheme.onSurfaceVariantSummary,
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    protectedNames.sorted().forEach { pkg ->
+                        Text(
+                            text = pkg,
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    if (protectedNames.isEmpty()) {
+                        Text(
+                            text = "当前用户下未发现固定保护项",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                 }
                 TextButton(
                     text = "关闭",

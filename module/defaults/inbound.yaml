@@ -17,8 +17,10 @@ listeners:
     local:
       # cgroup（默认，Android 推荐）| tc
       data-plane: cgroup
-      # hijack：53 端口流量优先于 bypass 策略被劫持，防止 DNS 泄露
-      dns-mode: hijack
+      # respect_policy：被接管 UID 的 DNS 仍劫持；UID 策略排除的应用（通话/IMS
+      # 安全边界及 bypass 名单）先用系统解析再直连，否则 fake-ip 会强制接管其流量。
+      # 不能在启用 app-policy 时用 hijack：fake-ip 目标会绕过 UID 策略强制进核心。
+      dns-mode: respect_policy
       ipv6: true
       bypass-private-address: true
       # include-uid / exclude-uid 由 config/app-policy.conf 在 merge 时解析注入（唯一事实源），

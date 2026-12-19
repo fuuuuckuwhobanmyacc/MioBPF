@@ -157,9 +157,9 @@
 
     <!-- Apps -->
     <string name="apps_title">应用代理</string>
-    <string name="apps_mode_blacklist">黑名单：默认接管，勾选应用绕过直连</string>
-    <string name="apps_mode_whitelist">白名单：默认直连，勾选应用走规则（CN 仍直连）</string>
-    <string name="apps_mode_off">关闭分应用：不按应用过滤，全部走规则引擎</string>
+    <string name="apps_mode_blacklist">黑名单：默认接管，勾选应用绕过直连（底层与通话服务始终直连）</string>
+    <string name="apps_mode_whitelist">白名单：默认直连，勾选应用走规则（CN 与通话服务始终直连）</string>
+    <string name="apps_mode_off">关闭分应用：不按应用名单过滤，底层与通话服务始终直连</string>
     <string name="apps_mode_unknown">未知模式</string>
     <string name="apps_add">添加策略</string>
     <string name="apps_empty">暂无策略条目</string>
