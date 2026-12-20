@@ -6,6 +6,7 @@
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
 - 当前版本：**模块 v1.1.2**（内置控制器 v1.1.2，与模块同版本号；正式发布签名）
+- 许可证：**GPL-3.0-only**（GNU General Public License v3.0，仅限第 3 版；见 [LICENSE](LICENSE)）
 - 适用：**Android 11+ / API 30+** · arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
@@ -247,6 +248,14 @@ bash build.sh                       # 产出模块 zip（版本号取自 module/
 | [docs/release-notes-v1.1.1.md](docs/release-notes-v1.1.1.md) | v1.1.1 Release Notes（升级提示、改动、验证摘要与下载校验） |
 | [docs/handover.md](docs/handover.md) | 项目交接文档 |
 | [docs/real-device-test-2026-12-18.md](docs/real-device-test-2026-12-18.md) | 真机测试覆盖矩阵 |
+
+---
+
+## 许可证
+
+本项目以 **GNU General Public License v3.0 only**（SPDX：`GPL-3.0-only`）授权：仅适用 GPL 第 3 版，**不包含**“或任何更新版本（or later）”选项。完整条款见 [LICENSE](LICENSE)。
+
+随项目分发或引用的第三方组件（包括 mihomo 核心、Go 依赖及 Android 组件）仍遵循各自上游许可证。
 
 ---
 
