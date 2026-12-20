@@ -105,6 +105,7 @@
 ### 覆盖升级与卸载
 
 - **从 v1.0.x 升级到 v1.1.2**：控制器 App 已改为正式签名，无法直接覆盖旧 debug 签名 App。请先卸载旧版 MioBPF App（只清 App 本地数据），再刷入 v1.1.2 模块；`/data/adb/mihomo-ebpf/` 的配置、订阅、规则继续保留。详见上方「升级前必读」。
+- **从 v1.1.1 升级到 v1.1.2**：同一正式签名，直接刷入 v1.1.2 ZIP 并重启；配置、订阅、规则与 App 本地数据保留。
 - **覆盖升级**：直接刷入新版 ZIP 不会清空 `/data/adb/mihomo-ebpf/`，已有配置、订阅、日志和自定义规则继续保留。
 - **真正卸载**：会停止核心并清理 BPF / TC / 运行时状态，然后删除 `/data/adb/mihomo-ebpf/` 全部持久数据（含配置、订阅、规则和日志）。删除前请自行备份需要保留的内容；重装后是全新数据目录，不会带回旧订阅。
 - 卸载模块不会自动卸载已安装的控制器 App；如需移除 App，请在系统应用管理中单独卸载。
@@ -243,6 +244,7 @@ bash build.sh                       # 产出模块 zip（版本号取自 module/
 | [docs/development.md](docs/development.md) | 架构、CLI、构建与测试、工程细节 |
 | [docs/release-signing.md](docs/release-signing.md) | 正式 Release 签名、keystore 备份/恢复与发布注意事项 |
 | [docs/release-notes-v1.1.2.md](docs/release-notes-v1.1.2.md) | v1.1.2 Release Notes（改动、验证摘要与下载校验） |
+| [docs/release-notes-v1.1.1.md](docs/release-notes-v1.1.1.md) | v1.1.1 Release Notes（升级提示、改动、验证摘要与下载校验） |
 | [docs/handover.md](docs/handover.md) | 项目交接文档 |
 | [docs/real-device-test-2026-12-18.md](docs/real-device-test-2026-12-18.md) | 真机测试覆盖矩阵 |
 
