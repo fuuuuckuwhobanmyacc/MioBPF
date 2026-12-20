@@ -84,10 +84,16 @@ mkdir -p "$DATA/config" "$DATA/subscriptions/providers" "$DATA/rules" "$DATA/cac
          "$DATA/data/logs" "$DATA/data/smart" "$DATA/data/geo" "$DATA/runtime" "$RT" 2>/dev/null
 chmod 700 "$DATA/config" "$DATA/subscriptions" "$RT" 2>/dev/null
 
+INSTALL_LOG="$DATA/data/logs/install.log"
 if [ -x "$MODDIR/bin/mihomoctl" ]; then
-  "$MODDIR/bin/mihomoctl" init >/dev/null 2>&1
-  if [ $? -ne 0 ]; then
-    ui_print "! mihomoctl init 返回非零；请检查二进制权限/架构，或手动执行 mihomoctl init"
+  # Keep init's own exit code: redirect stderr to the install log with >>,
+  # never pipe through tee (mksh has no pipefail, the pipe would mask $?).
+  INSTALL_VER="$(grep '^version=' "$MODDIR/module.prop" 2>/dev/null | head -1 | cut -d= -f2-)"
+  printf '\n=== install %s @ %s ===\n' "${INSTALL_VER:-unknown}" "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" >>"$INSTALL_LOG" 2>/dev/null || true
+  "$MODDIR/bin/mihomoctl" init >>"$INSTALL_LOG" 2>&1
+  RC=$?
+  if [ $RC -ne 0 ]; then
+    ui_print "! mihomoctl init 返回非零($RC)；详见 $INSTALL_LOG，或手动执行 mihomoctl init"
   fi
 else
   ui_print "! 未找到可执行的 bin/mihomoctl，跳过首次初始化"

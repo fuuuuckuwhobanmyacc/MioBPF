@@ -157,11 +157,11 @@ func cmdSub(args []string, stdin io.Reader) (any, error) {
 			if len(a.Pos) == 1 && name == "" {
 				name = a.Pos[0]
 			} else if len(a.Pos) != 0 {
-				return fail(errs.New(errs.CodeUsage, usage))
+				return fail(errs.New(errs.CodeUsage, "%s", usage))
 			}
 		} else {
 			if len(a.Pos) != 2 {
-				return fail(errs.New(errs.CodeUsage, usage))
+				return fail(errs.New(errs.CodeUsage, "%s", usage))
 			}
 			name, src = a.Pos[0], a.Pos[1]
 			if name == "-" {
