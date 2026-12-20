@@ -1,5 +1,7 @@
-# Build/test scratch output (dist zip & source are tracked intentionally)
+# Build/test scratch output (dist release artifacts are generated locally and
+# published to GitHub Releases; they are no longer tracked in git)
 build/
+dist/
 .workbuddy/
 *.log
 __pycache__/
