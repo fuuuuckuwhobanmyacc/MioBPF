@@ -1,13 +1,13 @@
 # MioBPF 项目交接文档
 
-更新时间：2026-12-20 17:45（GMT+8）
+更新时间：2026-12-20 19:05（GMT+8）
 适用对象：接手继续开发、真机验证或发布的人员。
 
 ---
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-20 17:45）：模块 v1.0.27、控制器 v1.0.27（versionCode 20261239，统一由 `module/module.prop` 驱动）。当前发行版 `dist/MioBPF-v1.0.27.zip`（29,787,213 B，SHA-256 `6c242c5c2319bfe7739084769e01a555e22fdfe5d49b633d3e9115d3954d555a`），GitHub Release `v1.0.27` 已发布（`releases/latest` 指向它）；README 与 `docs/development.md` 的下载/哈希已同步到 v1.0.27。v1.0.23–27 的主要演进（以 git 提交为准，交接文档正文 26/27 节尚待补写）：免 Root UDS 守护进程与常驻 daemon（`b4f6068`）、分应用策略 v2 / 三态与 UI（`f6e29ca`/`6bc0491`/`174206b`）、`hijack+redir-host+sniffer` 与动态 3gpp DNS（`8de50c0`）、Android 11 / API 30+ 与三层通话安全边界（`a08b03a`）、DNS 管辖权边界回归（`f9921e8`）、显式 AAAA / 双栈开关（`15ffcf3`/`a974fd3`/`e808339`）。本轮 Phase 3 工程卫生与回归测试按三个提交边界推进（见最新提交信息）。**
+**最新状态（2026-12-20 19:05）：模块 v1.0.27、控制器 v1.0.27（versionCode 20261239，统一由 `module/module.prop` 驱动）。当前发行版 `dist/MioBPF-v1.0.27.zip`（29,787,213 B，SHA-256 `6c242c5c2319bfe7739084769e01a555e22fdfe5d49b633d3e9115d3954d555a`），GitHub Release `v1.0.27` 已发布（`releases/latest` 指向它）；README 与 `docs/development.md` 的下载/哈希已同步到 v1.0.27。v1.0.23–27 的主要演进（以 git 提交为准，交接文档正文 26/27 节尚待补写）：免 Root UDS 守护进程与常驻 daemon（`b4f6068`）、分应用策略 v2 / 三态与 UI（`f6e29ca`/`6bc0491`/`174206b`）、`hijack+redir-host+sniffer` 与动态 3gpp DNS（`8de50c0`）、Android 11 / API 30+ 与三层通话安全边界（`a08b03a`）、DNS 管辖权边界回归（`f9921e8`）、显式 AAAA / 双栈开关（`15ffcf3`/`a974fd3`/`e808339`）。**Phase 3 工程卫生与回归测试已分 6 笔独立提交完成并推送 `origin/main`（HEAD `0283100`），详见第 26 节：① `eccf78f` 修 `go vet`（`subcmd.go:160/164`）恢复标准 `go vet ./... && go test -count=1 ./...`，新增 `cmd/dnscmd_test.go` 锁定双栈开关，`customize.sh` 把 init stderr 写入 `install.log` 并保留退出码；② `b9d9e1f` 3gpp DNS 表驱动 + dns-guard mksh 测试 + 三个 fuzz target；③ `e0255b8` `git rm --cached -r dist/`（本地保留、注释同步、新 clone 需先跑 `build-controller.sh`）；④ `0705639` dns-guard enable/disable 边界在 Android mksh 补测（4→6 例）；⑤ `57fefec` 构建脚本去个人路径（env → PATH → 报错）；⑥ `0283100` `core update` / 手动 `rules update` 拆锁（下载移出全局锁，锁内双 SHA 比对，冲突返回 `conflict`）。** 未提交、未推送的后续计划：提交 3（正式 Release keystore + `lintRelease`）已挂起，等大版本节点（如 v1.1.0）与正式 keystore 备份方案确定后再做。**
 
 **v1.0.22 状态（2026-12-19 14:57，历史）：模块 v1.0.22、控制器 v1.0.22（versionCode 20261234，统一由 `module/module.prop` 驱动）。第 25 节为当时成果：修复全新安装默认关闭自启时热点/USB 下联网卡晚出现无法自动代理的问题——常驻 `service.sh --rules-watch` 每 15 秒无条件静默调用 `mihomoctl shared sync`（不 grep YAML，由 `iface.ModeOf(cfg)` 判断 eBPF listener 模式，local 快速 no-op）；`shared sync` 新增 `missing_runtime` 检测（同时比对 detected、inbound declared、runtime `shared.interface`），`added` 或 `missing_runtime` 非空即 `Build→Commit→ReloadConfig` 热重载、不重启核心。vivo 真机复现故障态：热点打开后 wlan2 出现时 runtime/inbound 尚无它，约 13 秒内自动挂上 `sb_share_in/out`，无需切模式。Go 全量单测（含新增 `TestSharedSyncDelta`）通过；最终产物 `dist/MioBPF-v1.0.22.zip`（29,832,454 B，SHA-256 `45892b76a0bea3485290f7fc8f4ea28d4b46dff7bef5889583318ba041f9d5d2`）与 `dist/MioBPF-Controller-v1.0.22.apk`（1,604,991 B，SHA-256 `159513a51ae4ba1a676f6f67c4542b327e333a2fb42b02d972b8622754f66e5b`）；已提交 `3be3da4762e80c01592e5e0538d40b9182c750ef` 并推送 `origin/main`，附注标签 `v1.0.22`（tag 对象 `15b54f86b8590799871e2bba0ed0d7e004c7f709`）；GitHub Release `v1.0.22` 已发布（id `488857799`，<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.22>），唯一附件 `MioBPF-v1.0.22.zip`（asset id `904817527`，29,832,454 B，`state=uploaded`，digest `sha256:45892b76a0bea3485290f7fc8f4ea28d4b46dff7bef5889583318ba041f9d5d2` 与本地一致）；API `releases/latest` 已指向 `v1.0.22`。热点客户端实际代理访问需另一台手机重连后确认。**
 
@@ -1008,3 +1008,85 @@ mihomoctl start
 - 唯一附件 `MioBPF-v1.0.22.zip`（asset id `904817527`，29,832,454 B，`state=uploaded`，GitHub digest `sha256:45892b76a0bea3485290f7fc8f4ea28d4b46dff7bef5889583318ba041f9d5d2`，与本地 SHA-256 一致，`content_type=application/zip`）；按约定不再单独上传控制器 APK。Release 正文为中文 UTF-8（回读含「热点/USB」与最终 zip 哈希）。
 - 信息回填后另作一次 docs 提交并推送 `origin/main`，tag 仍指向 release 提交 `3be3da4`。
 - 设备状态：vivo V2217A 已是 v1.0.22 模块 + App（热点 ON、mode both、核心运行中 pid 10340、watcher 10516；客户端实际代理待重连确认）；一加 PKG110 仍为旧版（未刷入）。
+
+---
+
+## 26. Phase 3：工程卫生与核心回归测试（2026-12-20）
+
+> 目标：把真机踩过的坑固化成不依赖真机的自动化断言，并把发版风险收敛到可评审、可回滚的独立提交。共 6 笔独立提交，已全部推送 `origin/main`（HEAD `0283100`）。
+
+### 26.1 提交边界一览
+
+| 提交 | 主题 | 范围 |
+|---|---|---|
+| `eccf78f` | 修 `go vet` + 双栈开关测试 + init 错误可见 | 第 26.2 节 |
+| `b9d9e1f` | 3gpp DNS 表驱动 + dns-guard mksh 测试 + fuzz | 第 26.3 节 |
+| `e0255b8` | `dist/` 止血（`git rm --cached`） | 第 26.4 节 |
+| `0705639` | dns-guard enable/disable 边界真机补测 | 第 26.5 节 |
+| `57fefec` | 构建脚本去个人路径 | 第 26.6 节 |
+| `0283100` | `core update` / 手动 `rules update` 拆锁 | 第 26.7 节 |
+
+### 26.2 `eccf78f`：vet 修复、双栈开关锁定、init 错误可见
+
+- **vet 修复**：`mihomoctl/internal/cmd/subcmd.go:160/164` 的 `errs.New(errs.CodeUsage, usage)` 改为 `errs.New(errs.CodeUsage, "%s", usage)`（非常量格式串）。这是全仓仅剩的两处 vet 报错，修完后测试流程恢复标准 `go vet ./... && go test -count=1 ./...`，不再需要 `-vet=off`。
+- **双栈开关测试**：新建 `mihomoctl/internal/cmd/dnscmd_test.go`，覆盖 `setDualStack` 的默认态（仅 `#PROXY` 抑制 AAAA，国内/direct 不抑制）、开启态（移除 filter）、重复切换幂等、**关→开→关完整往返**、URL 已带其他 `#` 参数时参数不丢不拼错、用户注释保留（对完整 doc marshal 校验）、`disable-ipv6` token 清理。已知边界：`hasProxyAAAAFilter` 只识别 `=true`，显式 `disable-qtype-28=false` 不在本轮处理，只在测试里写注释说明，未改生产逻辑。
+- **init 错误可见**：`module/customize.sh` 把 `mihomoctl init` 的 stderr 追加到 `$DATA/data/logs/install.log`，写入前打一行时间戳+版本标记（`=== install <ver> @ <time> ===`）；**先存 `RC=$?` 再 `ui_print`**（`ui_print` 是 `echo`，会重置 `$?`）；**绝不使用 `| tee`**（mksh 无 `pipefail`，管道会吞掉 init 的退出码）；标记行自身用 `|| true` 兜底，不影响 init。
+- **文档**：交接文档顶部状态同步到 v1.0.27。
+- **验收**：`go vet ./... && go test -count=1 ./...` 双绿。
+
+### 26.3 `b9d9e1f`：3gpp DNS 表驱动、dns-guard mksh 测试、fuzz
+
+- **androidnet 表驱动**（新建 `mihomoctl/internal/androidnet/policy_table_test.go`）：用真实形状的 `dumpsys connectivity` 样本覆盖 iQOO/OnePlus 的 Wi-Fi+蜂窝共存（绝不混入 Wi-Fi DNS）、Wi-Fi 默认时移动数据带 `#iface`、蜂窝默认时不绑接口、仅 `extra: ims` 时清空 `+.3gppnetwork.org` 注入、移动 PDN 无 DNS / 只有死 IP（0.0.0.0、127.0.0.1、fe80::）时不回退到必超时 IP、移动数据 IPv6 地址加方括号。
+- **dns-guard 假工具测试**（新建 `tests/dns_guard_test.sh`）：用假 `ip`/`iptables`/`ip6tables` 隔离真实防火墙，锁定 mksh 的 `${mk_raw%%\|*}` 转义（legacy 单网卡、`v4|v6` 双族、`v4|` 部分、双族齐全四例）。
+- **fuzz**：新增 `FuzzParseConnectivity`（androidnet）、`FuzzReadFrame`（daemon IPC：超长帧、半包、非法 JSON、长度头与 body 长度一致性）、`FuzzParseServicePackages`（ImsService strict 解析）三个 target，均带种子语料。
+- **验收**：常规测试双绿；三个 fuzz 各 `-fuzztime=5s` 限时跑 PASS。
+
+### 26.4 `e0255b8`：`dist/` 止血
+
+- `git rm --cached -r dist/`：35 个已跟踪产物移出索引（**本地文件全部保留**，构建/发布不受影响）；`.gitignore` 增加 `dist/` 并把首行注释从「tracked intentionally」改为「本地生成、发布到 GitHub Releases，不再入库」；`docs/development.md` 注明**新 clone 必须先跑 `build-controller.sh`** 生成内置控制器 APK，否则 `build.sh` 会因找不到待校验 APK 报错。
+- **不重写历史**：`.git` 现有约 636 MB 不因 `.gitignore` 变化缩小；不做 `filter-repo` + force push，只阻止继续膨胀。
+- **对其他机器的影响**：`git pull` 后那 35 个文件会从工作区删除（未跟踪的新产物不受影响）；若那台机器上有本地未提交修改，Git 会以「本地改动会被覆盖」拒绝删除，属正常保护。
+
+### 26.5 `0705639`：dns-guard enable/disable 边界真机补测
+
+- 在 vivo V2217A（Android mksh，`/system/bin/sh`）把 `tests/dns_guard_test.sh` 从 4 例扩到 6 例，补回第二档当时略过的两类边界：
+  - **部分失败只记成功协议族**：强制 `ip6tables` 不可用 → `enable` 返回非零且标记只写 `wlan0|`（v4 成功、v6 空）。
+  - **disable 清理校验失败保留标记**：规则残留（`-C` 恒报存在）→ `disable` 返回非零且标记文件保留。
+- **脚手架踩坑与修复**（这是宿主 sh 通过、真机 mksh 失败的典型差异，值得记住）：
+  1. toybox `grep` 不支持 `-qxF` 组合（宿主 GNU grep 支持）→ 改为 shell 逐行精确比较；
+  2. 测试 knobs 不能靠跨进程 env 传递 → 改为烘焙进生成的 shim；
+  3. v4/v6 必须用**独立 state 文件**——`add_rule_set` 的规则 key 不含工具名，共用 state 会让 v6 的 `-C` 误命中 v4 写入的规则、误判「规则已存在」；
+  4. shim shebang 用 `$SHELL_BIN` 动态生成（宿主 `sh` / 真机 `/system/bin/sh`）。
+- **验收**：宿主 sh 与真机 mksh **均 6/6 通过**；设备临时目录已清理。生产代码未改动。
+
+### 26.6 `57fefec`：构建脚本去个人路径
+
+- `build.sh`：Go 查找改为 `GO_BIN` → PATH → 明确报错；aapt2 改为 `AAPT2` → PATH → `ANDROID_SDK_ROOT`/`ANDROID_HOME` 的 `build-tools/*/` → 明确报错；**缺 aapt2 从原先 WARN 跳过版本校验改为 fail-fast**（否则可能把错版本 APK 打进包）。
+- `build-controller.sh`：`JAVA_HOME`（env → 从 PATH 的 `java` 推导 → 报错）、`GRADLE_BIN`（env → PATH → 报错）、SDK 必须显式提供；`GRADLE_USER_HOME` 仅在显式设置时导出。
+- **Windows 兼容坑**：Git Bash 的 `-x` 对 `.bat` 判断不可靠（gradle.bat 被误判为不可执行），改为 `-f` 判存在、`-x` 判可执行并存。
+- **文档**：`docs/development.md` 补完整环境变量清单——`GO_BIN`/`GOROOT`/`GOMODCACHE`/`GOCACHE`/`JAVA_HOME`/`GRADLE_BIN`/`GRADLE_USER_HOME`/`ANDROID_SDK_ROOT`（或 `ANDROID_HOME`）/`AAPT2`；`GOPROXY`/`GOFLAGS` 由脚本内部固定，无需设置。
+- **验收**：显式传 env 跑通两个构建脚本（控制器 APK 哈希 `17b6bca876da5ed96677e75275f62746c72171d819f3405767d93f126647bfd3` 不变）；置空工具路径立即报错退出并给出应设的环境变量名。
+
+### 26.7 `0283100`：`core update` / 手动 `rules update` 拆锁
+
+- **问题**：两处更新命令在**跨网络下载期间一直持有全局 `LockFile`**，期间 App 的其它 CLI 命令会被阻塞（`AcquireLock` 最多等 5s 后报错）。
+- **改法（三段式）**：
+  1. **锁外**：下载到同文件系统临时文件（`os.CreateTemp`，避免跨挂载点 `EXDEV`）→ 校验（core 走 ELF 64 字节头 + SHA256 + `mihomo -t` 预检；rules 走 `fetchRule`）→ 记录快照 SHA；
+  2. **加锁临界区**：重新读取快照比对——core 比对 **core 二进制 SHA + runtime config SHA**，rules 比对**目标文件 SHA**；任一不一致返回 `conflict` 短路（不替换、不重启、不改 state）；然后才备份 / 原子替换 / 重启 / 回滚 / 写元数据；
+  3. **重启保留在 `LockFile` 临界区内**（`proc.Start` 另持 `ServiceLock`，两把锁交替会出现半新半旧状态）。
+- **并发防覆盖**：锁内重算 SHA 与锁外快照比对，旧下载不会覆盖更新版本；rules 侧下载期间目标被改 → `conflict`。
+- **测试**：
+  - `corex/update_lock_test.go`（新建）：`httptest.Server` 慢 handler 证明**下载期间锁空闲**（`TryAcquireLock` 立即成功）；坏 ELF 下载 → 当前 core 与备份不变、无残留临时文件。
+  - `rulesx/lock_test.go`（新建）：handler 内改写目标文件模拟并发更新 → 返回 `conflict` 且并发写入内容未被覆盖。
+  - `core update` 的 conflict 路径在宿主无法端到端测（`ValidateConfig` 需真实 `mihomo -t`），靠代码审查 + rules 侧 conflict 单测覆盖，真机侧仅验证新 CLI 可运行。
+- **验收**：`go vet ./... && go test -count=1 ./...` 双绿；`corex`/`rulesx` `-count=5` 压测稳定；真机 arm64 新 CLI 在隔离目录可运行、`rules list`/`rules auto-update` 正常。
+
+### 26.8 挂起项与注意事项
+
+- **提交 3（正式 Release 签名 + release lint）已挂起**，等大版本节点（如 v1.1.0）再做：
+  - 现状：`controller/app/build.gradle.kts` 仍用 `signingConfigs.getByName("debug")`，且 `lint { abortOnError = false; checkReleaseBuilds = false }`。
+  - 目标：签名改为从环境变量或未跟踪的 `keystore.properties` 读取，**缺失时 fail-fast，绝不静默回退 debug 签名**；`.gitignore` 加 `*.jks`/`*.keystore`/`keystore.properties`；开启 `checkReleaseBuilds`/`abortOnError`，先跑一轮 `lintRelease` 摸清存量 error 量级再决定逐条修还是加精确 baseline（不做全局关门禁）。
+  - **一次性破坏性变更**：换正式签名后旧 debug 包无法覆盖安装，用户需卸载重装控制器 App。必须挑明确大版本发布，并在 Release Notes 置顶提示。模块 `customize.sh` 遇签名冲突会 `ui_print "! 控制器 App 安装失败：请检查签名冲突…"`（模块安装不中断），与该提示配套。
+  - **前置条件**：① 正式 keystore 的生成/备份方案（keystore 与密码必须离线妥善备份，丢了无法再给同包名发升级包）；② 目标版本号。
+- **偶发测试失败观察**：2026-12-20 一次全量 `go test -count=1 ./...` 出现过单次 FAIL，随后立即重跑与 `-count=5` 压测均全绿，**未定位到具体失败包与报错**（后续若复现，务必抓包名与错误栈再定位，不要让偶发 flaky 混进发布）。
+- **未做 rewrite**：`.git` 约 636 MB 保留现状，不做历史重写。
