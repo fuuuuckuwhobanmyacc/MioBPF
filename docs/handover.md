@@ -1,13 +1,15 @@
 # MioBPF 项目交接文档
 
-更新时间：2026-12-20 20:47（GMT+8）
+更新时间：2026-12-20 21:05（GMT+8）
 适用对象：接手继续开发、真机验证或发布的人员。
 
 ---
 
 ## 1. 项目一句话现状
 
-**v1.1.1 已发布状态（2026-12-20 20:35）：模块/控制器 v1.1.1（versionCode 20261241），首个对外正式签名版本；v1.1.0 仅为内部基线（未打 tag / 未发 Release）。v1.1.1 已推送 `main` 并创建附注标签 `v1.1.1` 与 GitHub Release（<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.1>，唯一附件 `MioBPF-v1.1.1.zip`，29,787,912 B，SHA-256 `317412c052298bd23aad098fbbcf045222693eb9a05d1c2cafd8d969296cf09c`；内置控制器/本地 APK `dist/MioBPF-Controller-v1.1.1.apk` 3,162,631 B，SHA-256 `bb4f0037daf727eeb7baefca30308310006579234ee29da9fa7e083841682aad`）。代码与文档主体提交 `a219308`（`v1.1.1: default dual-stack on, root-free dns switch`）。本版改动：① `mihomoctl/internal/daemon/server.go` 的 `execAllowed` 新增精确 `dns` 分支，只放行 `dns ipv6`、`dns ipv6 on`、`dns ipv6 off`（大小写敏感），拒绝其他 `dns` 形态；App 的 `ModuleRepository.setDnsIpv6` 原本就经 `cli()` daemon-first，补白名单后不再因 `not_allowed` 回退 `RootShell`/`su`；`dnscmd.go` 的写路径原有 `withLock` / 事务回滚 / 热重载逻辑未改；测试增加允许/拒绝表与走 `cmd.Dispatch` 的 handler 用例。② 全局双栈（海外 AAAA）默认开启：`module/defaults/dns.yaml` 所有 `#PROXY` DoH 移除 `disable-qtype-28=true`；`migrateAppPolicyDNS` 只把 legacy `ipv6: false` 规范为 `ipv6: true`（不添加过滤），已有 `ipv6: true + filter` 的 OFF 配置保留；控制器设置页文案改为「默认开启」。③ `module/module.prop` 升到 `v1.1.1 / 20261241`，同一把正式 keystore 重签控制器（证书仍 `dce609…26e9`）并重编 mihomoctl；v1.1.0 两件产物原样保留未覆盖（zip `553625…c19f`，控制器 `b9cf…e116`）。验证：`go vet ./...`、`go test -count=1 ./...` 全通过；Gradle `:app:testDebugUnitTest :app:lintRelease` 成功（lint 0 errors / 52 warnings / 1 hint）、`assembleRelease` 成功；`apksigner` 验证 v1.1.1 控制器为正式证书。真机 vivo V2217A（KernelSU）：从 v1.1.0 内部构建同签名覆盖 v1.1.1 成功（`firstInstallTime` 保持 20:04:55，`lastUpdateTime` 20:28:37，配置/订阅/规则哈希不变）；在 KernelSU 将 MioBPF「超级用户」开关保持关闭时，App 设置页点击「全局双栈（海外 AAAA）」完成 OFF→ON→OFF→ON，全部成功、无 `MioBpfRoot` / Permission denied 日志，核心 PID 15226 三次热重载均不变且 `running/reachable=true`，`dns_ipv6.enabled` 与 `runtime_sha256` 同步（ON `f060e2700a4d…`、OFF `3626e2d685c5…`），`runtime_modified_at` 依次 20:29:57 / 20:30:17 / 20:30:20；隔离的全新数据目录 `mihomoctl init` 后 `dns ipv6` 读回 `enabled:true, ipv6:true`。文档：README 当前版本/下载/哈希、新增 `docs/release-notes-v1.1.1.md`、`docs/release-signing.md`、`docs/development.md`、`docs/controller.md` 已同步；真机证据在忽略目录 `build/v1.1.1-device-test/`，详见 §30。负责人已完成离线备份校验：2026-12-20 20:41 将 `F:\B\offline-backup\MANIFEST.txt` 的 `offline_media_copy_status` 更新为 `VERIFIED_2026-12-20`（同目录保留 `MANIFEST.txt.bak`），工作区 `.release-signing/offline-backup/MANIFEST.txt` 已同步为同一内容；keystore ZIP SHA-256 `274107…f3a` 复核一致。仍未复测：IMS/VoLTE 通话短信、Google Play 下载、分应用策略改动、节点切换、订阅更新、热点/USB 共享、长期稳定性。**
+**v1.1.2 已发布状态（2026-12-20 21:05）：模块/控制器 v1.1.2（versionCode 20261242），基于 v1.1.1 的补丁版本，正式签名证书不变（`dce609…26e9`）。代码+首轮文档提交 `7c0ea25de0f41279844d4b547f2d568ba887d7eb`（`v1.1.2: fix empty nodes index handling and duplicate notifications`）已推送 `origin/main`；附注标签 `v1.1.2`（tag 对象 `e2ff09bac8a011beedf0cc8cf3b9720a390ae61c`）指向该提交；GitHub Release <https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.2>（release id `490029522`，published 2026-12-20T13:03:30Z，API `releases/latest` 已指向 `v1.1.2`），唯一附件 `MioBPF-v1.1.2.zip`（asset id `910707449`，29,788,950 B，`uploaded`，digest `sha256:aa81129066d17ed933d67ce8cc1972ad3fc6d6867a5527b7a98593f1cdd31497`）。本版改动：① Go 新增 `errs.CodeNodesIndexMissing = "nodes_index_missing"`；`nodesx.Load` 缺索引改新码（`corrupt_data` 不变）；`cmd/nodes.go` 普通 `nodes list` 仅在无订阅+缺索引且未带 `--group` 时返回 `ok:true` 空结构（`groups:[]`、`nodes:{}`、`empty_reason:no_subscriptions`），有订阅仍报新码；新增 3 个单测。② App `loadNodes()` 新增 `nodesRequestSeq`，成功/失败路径都只在最新请求时更新状态/提示，`nodes_index_missing` 映射为「节点索引尚未生成，请更新一次订阅」；`notify()` 加 1.5 秒同文案去重。③ `MainPager` 数据加载改为 `LaunchedEffect(pagerState.settledPage, ready)`（`onTabChanged(pagerState.currentPage)` 保留），移除 `NodesScreen` / `SubscriptionsScreen` 的 `LaunchedEffect(Unit)` 重复加载。验证：`go vet ./...`、`go test -count=1 ./...` 全通过；Gradle `testDebugUnitTest` / `lintRelease` / `assembleRelease` 成功（lint 0 errors / 52 warnings / 1 hint）；vivo V2217A 真机从 v1.1.1 同签名覆盖到 v1.1.2 成功（`firstInstallTime` 20:45:33 保持）；空订阅冷启动 Dashboard、点击底栏进入订阅、横滑经节点进入订阅均为 0 条错误 Toast，`am kill` 恢复订阅页直启无提示；用负责人测试订阅经 CLI 添加 1 个订阅（25 节点）生成索引并显示订阅卡片/节点；移走 `cache/nodes-index.json` 后进入节点页仅 1 条中文 Toast「节点索引尚未生成，请更新一次订阅」，等待后无第二条；订阅页刷新后索引重建、节点恢复；有订阅时直接冷启动订阅页正常加载；编辑页期间外部更新后返回，卡片更新时间 20:59→21:00；证据在忽略目录 `build/v1.1.2-device-test/`，详见 §31。v1.1.0 与 v1.1.1 产物原样保留未覆盖。发布记录与细节见 §31。
+
+**v1.1.1 已发布状态（2026-12-20 20:35，历史；已被 v1.1.2 取代）：模块/控制器 v1.1.1（versionCode 20261241），首个对外正式签名版本；v1.1.0 仅为内部基线（未打 tag / 未发 Release）。v1.1.1 已推送 `main` 并创建附注标签 `v1.1.1` 与 GitHub Release（<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.1>，唯一附件 `MioBPF-v1.1.1.zip`，29,787,912 B，SHA-256 `317412c052298bd23aad098fbbcf045222693eb9a05d1c2cafd8d969296cf09c`；内置控制器/本地 APK `dist/MioBPF-Controller-v1.1.1.apk` 3,162,631 B，SHA-256 `bb4f0037daf727eeb7baefca30308310006579234ee29da9fa7e083841682aad`）。代码与文档主体提交 `a219308`（`v1.1.1: default dual-stack on, root-free dns switch`）。本版改动：① `mihomoctl/internal/daemon/server.go` 的 `execAllowed` 新增精确 `dns` 分支，只放行 `dns ipv6`、`dns ipv6 on`、`dns ipv6 off`（大小写敏感），拒绝其他 `dns` 形态；App 的 `ModuleRepository.setDnsIpv6` 原本就经 `cli()` daemon-first，补白名单后不再因 `not_allowed` 回退 `RootShell`/`su`；`dnscmd.go` 的写路径原有 `withLock` / 事务回滚 / 热重载逻辑未改；测试增加允许/拒绝表与走 `cmd.Dispatch` 的 handler 用例。② 全局双栈（海外 AAAA）默认开启：`module/defaults/dns.yaml` 所有 `#PROXY` DoH 移除 `disable-qtype-28=true`；`migrateAppPolicyDNS` 只把 legacy `ipv6: false` 规范为 `ipv6: true`（不添加过滤），已有 `ipv6: true + filter` 的 OFF 配置保留；控制器设置页文案改为「默认开启」。③ `module/module.prop` 升到 `v1.1.1 / 20261241`，同一把正式 keystore 重签控制器（证书仍 `dce609…26e9`）并重编 mihomoctl；v1.1.0 两件产物原样保留未覆盖（zip `553625…c19f`，控制器 `b9cf…e116`）。验证：`go vet ./...`、`go test -count=1 ./...` 全通过；Gradle `:app:testDebugUnitTest :app:lintRelease` 成功（lint 0 errors / 52 warnings / 1 hint）、`assembleRelease` 成功；`apksigner` 验证 v1.1.1 控制器为正式证书。真机 vivo V2217A（KernelSU）：从 v1.1.0 内部构建同签名覆盖 v1.1.1 成功（`firstInstallTime` 保持 20:04:55，`lastUpdateTime` 20:28:37，配置/订阅/规则哈希不变）；在 KernelSU 将 MioBPF「超级用户」开关保持关闭时，App 设置页点击「全局双栈（海外 AAAA）」完成 OFF→ON→OFF→ON，全部成功、无 `MioBpfRoot` / Permission denied 日志，核心 PID 15226 三次热重载均不变且 `running/reachable=true`，`dns_ipv6.enabled` 与 `runtime_sha256` 同步（ON `f060e2700a4d…`、OFF `3626e2d685c5…`），`runtime_modified_at` 依次 20:29:57 / 20:30:17 / 20:30:20；隔离的全新数据目录 `mihomoctl init` 后 `dns ipv6` 读回 `enabled:true, ipv6:true`。文档：README 当前版本/下载/哈希、新增 `docs/release-notes-v1.1.1.md`、`docs/release-signing.md`、`docs/development.md`、`docs/controller.md` 已同步；真机证据在忽略目录 `build/v1.1.1-device-test/`，详见 §30。负责人已完成离线备份校验：2026-12-20 20:41 将 `F:\B\offline-backup\MANIFEST.txt` 的 `offline_media_copy_status` 更新为 `VERIFIED_2026-12-20`（同目录保留 `MANIFEST.txt.bak`），工作区 `.release-signing/offline-backup/MANIFEST.txt` 已同步为同一内容；keystore ZIP SHA-256 `274107…f3a` 复核一致。仍未复测：IMS/VoLTE 通话短信、Google Play 下载、分应用策略改动、节点切换、订阅更新、热点/USB 共享、长期稳定性。**
 
 **v1.1.0 真机实测完成状态（2026-12-20 20:10，历史；v1.1.0 仅内部基线，被 v1.1.1 取代）：提交 `98da83e` 已推送且 `origin/main` 与本地一致（工作区仅有本交接文档的未提交改动）；GitHub `releases/latest` 仍重定向到 `v1.0.27`，无 `v1.1.0` tag / GitHub Release，README 仍写 v1.0.27。负责人已手动把离线备份复制到 `F:\B\offline-backup`；本机复核其中 keystore 包 SHA-256 `274107b3…f3a` 与预期一致，凭据信封同目录单独存放；本机 `.release-signing/offline-backup/MANIFEST.txt` 仍为 `PENDING_USER_ACTION`（未代改）。按负责人要求，20:04–20:10 从干净状态完成第二轮真机实测（证据在被忽略的 `build/v1.1.0-clean-install/`，详见第 29 节）：20:03 完整卸载（`ksud module uninstall mihomo-ebpf` 写 remove 标记后重启）→ 确认模块目录、`/data/adb/mihomo-ebpf`、App、进程与 bpffs pin 全部消失 → 20:04 `ksud module install dist/MioBPF-v1.1.0.zip` → 内置安装器自动装入 v1.1.0 / 20261240 正式签名控制器（设备内拉回 APK 的 SHA-256 `b9cf…e116` = dist）→ 重启后模块/控制器均 v1.1.0，默认 `autostart=off`、核心未自启、daemon 常驻 → App 前台正常，force-stop 后冷启动 `COLD 283ms`、无 FATAL/ANR → 在 App 内添加 1 个订阅（25 节点，`last_status=ok`），核心运行后 `running:true`、`reachable:true`、`local/cgroup + shared_data_plane: packet_rewrite`、`shared.enabled:false`、`mode=local`、`dns_ipv6.enabled=false`。**代理链路已实测走通**：被排除的 shell UID（2000）直连 Cloudflare trace 为 `loc=CN`；未被排除的 `net.quetta.browser` UID 10386 访问同一地址为 `loc=SG / colo=SIN`（出口属新加坡），`gstatic generate_204` 返回 204 且 mihomo 日志显示 `using PROXY[[…] 🇸🇬新加坡•移联01]`。**App 界面开关实测**：点击停止 → `running:false`；再点启动 → `running:true`、pid 18929（20:09:44 起），再次 204；最终截图 `09-final-dashboard.png` 显示「运行中 / eBPF / 当前节点 新加坡·移联01」。另外，19:54–20:00 的临时回退补测覆盖了 `v1.0.27 → v1.1.0` 的签名冲突与仅卸载旧 App 两条路径（详见 29.4）；其中发现本地 `dist/MioBPF-v1.0.27.zip`（29,309,712 B，`d624a4…`）已被重建，与 GitHub 已发布 v1.0.27 附件（29,787,213 B，`6c242c…`）不同，升级测试使用从 GitHub 下载并校验的官方附件。仍待：tag/Release/README/Release Notes（本次未做对外发布动作）；未复测 IMS/VoLTE 通话短信、Google Play 下载、分应用策略改动、节点切换、热点/USB 共享、长期稳定性。**
 
@@ -49,12 +51,13 @@ MioBPF 是面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 
 ### 2.1 本地工作区
 
 - 工作区：`D:/workspace/2026-12-18-03-10-36`
-- Git 分支：`main`（与 `origin/main` 同步；tag `v1.1.1` 指向本发布提交；2026-12-20 20:35 发布后工作区 clean）
+- Git 分支：`main`（与 `origin/main` 同步；tag `v1.1.2` 指向本发布提交；2026-12-20 21:05 发布后工作区 clean）
 - 远端：https://github.com/fuuuuckuwhobanmyacc/MioBPF（**公开仓库**，2026-12-18 16:55 由私有改为公开）
-- 最新提交：`git log -1`（v1.1.1 发布后的 docs 提交）；发布提交/标签：tag `v1.1.1` 指向 `f8f43b1bc1d9c3c454ab1ae6c3a8f943f1d90982`（`docs: record v1.1.1 release and device verification`），代码/文档主体 `a2193082965a9610e4d46fd345e98ecf90078f53`（`v1.1.1: default dual-stack on, root-free dns switch`）
+- 最新提交：`git log -1`（v1.1.2 发布后的 docs 提交）；发布提交/标签：tag `v1.1.2` 指向 `7c0ea25de0f41279844d4b547f2d568ba887d7eb`（`v1.1.2: fix empty nodes index handling and duplicate notifications`）；上一条正式发布 `v1.1.1` 指向 `f8f43b1bc1d9c3c454ab1ae6c3a8f943f1d90982`
 - 近期关键提交（新→旧）：
   | 提交 | 说明 |
   |---|---|
+  | `7c0ea25` | v1.1.2：空订阅/缺索引语义、中文错误映射、`nodesRequestSeq` / notify 去重、`settledPage` 加载；版本 1.1.2 / 20261242 |
   | `a219308` | v1.1.1：daemon 精确放行 `dns ipv6 [on|off]`（免 root 双栈开关）、全局双栈默认开启、版本号 1.1.1 / 20261241、产物与文档 |
   | `98da83e` | v1.1.0（内部基线，未对外发布）：正式 Release 签名、`lintRelease` gate、发布签名文档 |
   | `4380158` | 交接文档补写第 26 节 Phase 3 |
@@ -65,8 +68,8 @@ MioBPF 是面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 
   | `b9d9e1f` | 3gpp DNS 表驱动 + dns-guard mksh 测试 + 3 个 fuzz target |
   | `eccf78f` | 恢复 `go vet`、双栈开关测试、init stderr 写入 install.log |
   | `e808339` | v1.0.27：全局双栈开关与按线路过滤 AAAA（tag `v1.0.27`） |
-- 发布渠道：GitHub Releases；**线上最新为 `v1.1.1`**（[Release](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.1)，唯一附件 `MioBPF-v1.1.1.zip`）。`v1.1.0` 仅内部基线，无 tag/Release；`v1.0.27` 为上一个已发布版本。
-- 工作区状态：v1.1.1 源码、测试、文档已提交并推送 `origin/main`（含此前未提交的 §28–29 真机记录）；`dist/` 为本地忽略产物，v1.1.0 的两件产物原样保留未覆盖。v1.1.1 的 zip 已发布为 Release 附件；文件哈希见 §2.3 与 §30。负责人已完成离线备份校验（2026-12-20 20:41）：`F:\B\offline-backup\MANIFEST.txt` 与本地 `.release-signing/offline-backup/MANIFEST.txt` 的 `offline_media_copy_status` 均为 `VERIFIED_2026-12-20`，keystore 包 SHA-256 复核一致。
+- 发布渠道：GitHub Releases；**线上最新为 `v1.1.2`**（[Release](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.2)，唯一附件 `MioBPF-v1.1.2.zip`）。`v1.1.1` 为上一个正式版本；`v1.1.0` 仅内部基线，无 tag/Release。
+- 工作区状态：v1.1.2 源码、测试、文档已提交并推送 `origin/main`；`dist/` 为本地忽略产物，v1.1.0 与 v1.1.1 的产物原样保留未覆盖。v1.1.2 的 zip 已发布为 Release 附件；文件哈希见 §2.3 与 §31。负责人已完成离线备份校验（2026-12-20 20:41）：`F:\B\offline-backup\MANIFEST.txt` 与本地 `.release-signing/offline-backup/MANIFEST.txt` 的 `offline_media_copy_status` 均为 `VERIFIED_2026-12-20`，keystore 包 SHA-256 复核一致。
 
 ### 2.2 关键目录
 
@@ -82,19 +85,22 @@ MioBPF 是面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 
 | `build.sh` | 构建模块 zip 并将控制器 APK 内置为 `controller/MioBPF-Controller.apk`：`bash build.sh` |
 | `build-controller.sh` | 构建控制器 APK：`bash build-controller.sh` |
 
-### 2.3 当前产物（v1.1.1 已发布；v1.1.0 仅内部基线）
+### 2.3 当前产物（v1.1.2 已发布；v1.1.1 / v1.1.0 保留不动）
 
 | 产物 | 版本 | SHA-256 | 大小 |
 |---|---|---|---|
-| `dist/MioBPF-v1.1.1.zip`（**已发布**，tag `v1.1.1`） | 模块 v1.1.1 / versionCode 20261241，内置控制器 v1.1.1 / 20261241（正式签名 `dce609…26e9`） | `317412c052298bd23aad098fbbcf045222693eb9a05d1c2cafd8d969296cf09c` | 29,787,912 B |
-| `dist/MioBPF-Controller-v1.1.1.apk`（本地构建、内嵌于 zip，不单独发布） | 控制器 v1.1.1 / versionCode 20261241，正式签名 | `bb4f0037daf727eeb7baefca30308310006579234ee29da9fa7e083841682aad` | 3,162,631 B |
+| `dist/MioBPF-v1.1.2.zip`（**已发布**，tag `v1.1.2`，latest） | 模块 v1.1.2 / versionCode 20261242，内置控制器 v1.1.2 / 20261242（正式签名 `dce609…26e9`） | `aa81129066d17ed933d67ce8cc1972ad3fc6d6867a5527b7a98593f1cdd31497` | 29,788,950 B |
+| `dist/MioBPF-Controller-v1.1.2.apk`（本地构建、内嵌于 zip，不单独发布） | 控制器 v1.1.2 / versionCode 20261242，正式签名 | `f1d62891f58bc68cec46140b3b6f05a4791d6d5e53c2973c176427382efc406b` | 3,162,635 B |
+| `dist/MioBPF-v1.1.1.zip`（上一个正式版本，保留不动，tag `v1.1.1`） | 模块 v1.1.1 / versionCode 20261241，内置控制器 v1.1.1 / 20261241（正式签名 `dce609…26e9`） | `317412c052298bd23aad098fbbcf045222693eb9a05d1c2cafd8d969296cf09c` | 29,787,912 B |
+| `dist/MioBPF-Controller-v1.1.1.apk`（上一个正式版本，保留不动） | 控制器 v1.1.1 / versionCode 20261241，正式签名 | `bb4f0037daf727eeb7baefca30308310006579234ee29da9fa7e083841682aad` | 3,162,631 B |
 | `dist/MioBPF-v1.1.0.zip`（内部基线，未发布，保留不动） | 模块 v1.1.0 / 20261240，内置控制器 v1.1.0 / 20261240 | `553625231e48fda0a4c498991d2c4dbd42749aef855766c4bd693f68254ec19f` | 29,789,502 B |
 | `dist/MioBPF-Controller-v1.1.0.apk`（内部基线，未发布，保留不动） | 控制器 v1.1.0 / 20261240 | `b9cf07b9a5e128b9eb338ce4a8983024e28ef64f0e929aa83c34bfa232e2e116` | 3,162,643 B |
 
+- v1.1.2 产物：`build/mihomoctl-arm64` 8,388,770 B，SHA-256 `d8b5a2af9b73267dea5ed7ac70518c365547ef487fced05c58d5f3f81c9bb461`；zip 19 个条目，`module.prop` / `controller/version.txt` 为 v1.1.2 / 20261242，zip 内 `controller/MioBPF-Controller.apk` 与 dist 控制器哈希一致（`f1d628…406b`），zip 内 `bin/mihomoctl` 与 `build/mihomoctl-arm64` 一致（`d8b5a2…bb461`）。构建/验签日志见被忽略的 `build/go-vet-v1.1.2.log`、`build/go-test-v1.1.2.log`、`build/gradle-v1.1.2-build.log`、`build/build-module-v1.1.2.log`、`build/controller-v1.1.2-signature-verify.txt`。已上传为 GitHub Release `v1.1.2` 唯一附件（回读见 §31.4）。
 - v1.1.1 产物为 2026-12-20 晚本地构建的最终版：`build/mihomoctl-arm64` SHA-256 `1be3baff25f918b3ffa1b023be84c1256c69fc4bf082f6657dd221f004adcc0b`；zip 19 个条目，`module.prop` / `controller/version.txt` 为 v1.1.1 / 20261241，zip 内 `controller/MioBPF-Controller.apk` 与 dist 控制器哈希一致（`bb4f…`）。构建/验签日志见被忽略的 `build/build-module-v1.1.1.log`、`build/build-controller-v1.1.1.log`、`build/controller-v1.1.1-signature-verify.txt`、`build/gradle-v1.1.1-tests-lint.log`。已上传为 GitHub Release `v1.1.1` 唯一附件（回读见 §30）。
 - `dist/` 自 `e0255b8` 起被 `.gitignore` 忽略、未入库；新 clone 需先 `bash build-controller.sh` 再 `bash build.sh`。
 - 固定核心：`liuran001/mihomo` 提交 `319c9cd033d54082e13a4e715ba4448e9f336470`，ELF SHA-256 `d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`（v1.1.1 zip 内 `bin/mihomo` 与真机安装后回读均为该哈希）。
-- 上一个已发布版本：v1.0.27（`MioBPF-v1.0.27.zip`，29,787,213 B，SHA-256 `6c242c5c2319bfe7739084769e01a555e22fdfe5d49b633d3e9115d3954d555a`，GitHub Release `v1.0.27`，控制器为 debug 签名）。v1.1.0 从未对外发布，无 tag/Release。
+- 更早的已发布版本：v1.0.27（`MioBPF-v1.0.27.zip`，29,787,213 B，SHA-256 `6c242c5c2319bfe7739084769e01a555e22fdfe5d49b633d3e9115d3954d555a`，GitHub Release `v1.0.27`，控制器为 debug 签名）。v1.1.0 从未对外发布，无 tag/Release；v1.1.1 为上一个正式版本（见上表）。
 - ⚠️ 本地 `dist/MioBPF-v1.0.27.zip` 实际为 29,309,712 B、SHA-256 `d624a4e481bc01943269f530fb05665f9b5795ce5dc90317fb235faf896e9d1e`，**不是** GitHub 已发布的 v1.0.27 附件；它被 2026-12-20 18:54 的本地构建覆盖，不要当作已发布 v1.0.27 包使用（升级测试用的是从 GitHub 下载并校验的官方附件 `build/v1.1.0-upgrade-test/MioBPF-v1.0.27-github.zip`，被忽略目录）。
 
 
@@ -1318,3 +1324,47 @@ mihomoctl start
 - README：`当前版本 v1.1.1`、v1.1.1 更新说明（置顶签名/卸载提示）、功能列表/CLI/设置入口、下载与 SHA-256 更新为 v1.1.1；新增 `docs/release-notes-v1.1.1.md`；`docs/release-signing.md` 更新为 v1.1.1 首个对外版本 & 检查清单 & 离线备份现状；`docs/development.md`、`docs/controller.md` 的版本/默认值/构建说明同步。
 - 发布：附注标签 `v1.1.1`（tag 对象 `c88d381871c44c0daa28c6ace609f29158e2ff99`，指向 `f8f43b1bc1d9c3c454ab1ae6c3a8f943f1d90982`）+ GitHub Release <https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.1>（release id `490007915`，`published_at=2026-12-20T12:35:14Z`，draft=false、prerelease=false），唯一附件 `MioBPF-v1.1.1.zip`（asset id `910601376`，`state=uploaded`，29,787,912 B，`digest=sha256:317412c052298bd23aad098fbbcf045222693eb9a05d1c2cafd8d969296cf09c` 与本地一致）。发布后 API 回读 `releases/latest` 指向 `v1.1.1`；`main` 随后仅再追加记录 release/asset id 的 docs 提交（不改代码与附件，tag `v1.1.1` 保持指向 `f8f43b1`）。v1.1.0 不发布、无 tag/Release。
 - 离线备份：负责人已于 2026-12-20 20:41 确认完成校验：`F:\B\offline-backup\MANIFEST.txt` 与本机 `.release-signing/offline-backup/MANIFEST.txt` 的 `offline_media_copy_status` 均为 `VERIFIED_2026-12-20`（F: 端保留 `MANIFEST.txt.bak`；keystore ZIP SHA-256 `274107…f3a` 复核一致，两份 MANIFEST 文件 SHA-256 同为 `158709c8…573c`）。
+
+## 31. v1.1.2：空订阅误报、重复 Toast 与索引缺失文案（2026-12-20）
+
+### 31.1 改动
+
+- `mihomoctl/internal/errs/errs.go`：新增 `CodeNodesIndexMissing = "nodes_index_missing"`。
+- `mihomoctl/internal/nodesx/index.go`：`Load` 的 `os.IsNotExist` 分支由 `not_found` 改为 `nodes_index_missing`；`corrupt_data` 不变。改前全仓扫过 5 个调用方：`cmd/nodes.go` 的 `list`/`preselect` 直接返回错误，`subx/current.go` 只判断 `ierr == nil` 并在失败时降级，`cmd/misc.go`、`cmd/root.go` 只在 `ierr == nil` 时使用索引；没有一处对 `CodeNotFound` 做精确匹配，不会破坏已有分支。
+- `mihomoctl/internal/cmd/nodes.go`：普通 `nodes list` 在无订阅、无索引且未带 `--group` 时返回 `ok:true` 空结构（`groups:[]`、`nodes:{}`、`index:{...}`、`empty_reason:"no_subscriptions"`）；有订阅仍返回 `nodes_index_missing`；`--group` 查询与损坏索引仍报错。订阅判断调用 `subx.List(p)`（`subx` 已 import `nodesx`，不能在 `nodesx.Load` 内反向 import 以免循环依赖）。
+- `mihomoctl/internal/cmd/nodescmd_test.go`：新增 3 个单测：无订阅 + 缺索引返回空成功（并确认过滤查询仍为新码）、有订阅 + 缺索引返回 `nodes_index_missing`、损坏索引仍 `corrupt_data`。
+- `controller/app/src/main/java/com/miobpf/manager/AppViewModel.kt`：`loadNodes()` 新增 `nodesRequestSeq`，成功与失败路径都只在 `seq == nodesRequestSeq` 时更新状态/提示；`CancellationException` 原样抛出；`ModuleCommandException.code == nodes_index_missing` 映射为中文「节点索引尚未生成，请更新一次订阅」；`notify()` 用 `lastNotice` / `lastNoticeAt` 做 1.5 秒同文案去重。
+- `controller/app/src/main/java/com/miobpf/manager/MainActivity.kt`：数据加载改为 `LaunchedEffect(pagerState.settledPage, ready)`（`ready = rootGranted && moduleReady`）；`onTabChanged(pagerState.currentPage)` 独立保留；Proxies/Subscriptions 分支在 `ready` 后才加载，冷启动恢复订阅页会在探测完成后重试。`NodesScreen.kt`、`SubscriptionsScreen.kt` 移除重复的 `LaunchedEffect(Unit)` 加载（`NodesScreen` 其余两个 `LaunchedEffect` 保留）。
+- `module/module.prop`：升到 `v1.1.2 / 20261242`；控制器同号重签，证书不变（`dce609…26e9`）。
+
+### 31.2 构建产物与保留
+
+- `dist/MioBPF-v1.1.2.zip`：29,788,950 B，SHA-256 `aa81129066d17ed933d67ce8cc1972ad3fc6d6867a5527b7a98593f1cdd31497`；19 个条目；`module.prop` / `controller/version.txt` 为 v1.1.2 / 20261242；zip 内 `controller/MioBPF-Controller.apk` 与 dist 控制器哈希一致，zip 内 `bin/mihomoctl` 与 `build/mihomoctl-arm64` 一致。
+- `dist/MioBPF-Controller-v1.1.2.apk`：3,162,635 B，SHA-256 `f1d62891f58bc68cec46140b3b6f05a4791d6d5e53c2973c176427382efc406b`；`aapt2 badging` versionName 1.1.2 / versionCode 20261242；`apksigner` Verifies、v2 true、1 signer、证书 SHA-256 `dce6099e35f01d40b06b23d90066447c565d6f0a0ab5f7911d548b61080f26e9`。
+- `build/mihomoctl-arm64`：8,388,770 B，SHA-256 `d8b5a2af9b73267dea5ed7ac70518c365547ef487fced05c58d5f3f81c9bb461`。日志：`build/go-vet-v1.1.2.log`、`build/go-test-v1.1.2.log`、`build/gradle-v1.1.2-build.log`、`build/build-module-v1.1.2.log`、`build/controller-v1.1.2-signature-verify.txt`。
+- 保留：`dist/MioBPF-v1.1.1.zip` 29,787,912 B / `317412c052298bd23aad098fbbcf045222693eb9a05d1c2cafd8d969296cf09c`，`dist/MioBPF-Controller-v1.1.1.apk` 3,162,631 B / `bb4f0037daf727eeb7baefca30308310006579234ee29da9fa7e083841682aad`；v1.1.0 两件产物也未改动。
+
+### 31.3 验证
+
+- Go：`go vet ./...` exit 0，`go test -count=1 ./...` 全通过；新增的 3 个 `TestNodesList*` 用例全通过。
+- Gradle：`:app:testDebugUnitTest :app:lintRelease :app:assembleRelease` BUILD SUCCESSFUL；lint **0 errors / 52 warnings / 1 hint**；`apksigner` 验证新控制器为正式证书。
+- 设备：vivo V2217A / Android 16 / KernelSU；证据目录 `build/v1.1.2-device-test/`（被 `.gitignore` 忽略）。
+  - 升级前：App 为已重装的 v1.1.1（`firstInstallTime=20:45:33`），无订阅、无 `cache/nodes-index.json`、`runtime/config.yaml` 缺失、核心 stopped、autostart off、`dns_ipv6.enabled=true`；先做设备数据备份 `backup-v111-pre112-data.tgz`（560,632 B，SHA-256 `3641876578bf7da29e156effe59d4c150451b9a880c11fac3a7ef2511ef39cf6`）。
+  - 20:57 `ksud module install /data/local/tmp/MioBPF-v1.1.2.zip` 覆盖 v1.1.1 并重启（约 49 秒到 `sys.boot_completed=1`）；模块 `v1.1.2 / 20261242`，控制器 `1.1.2 / 20261242`，`lastUpdateTime=20:57:00`、`firstInstallTime=20:45:33` 保持；设备内 `bin/mihomoctl` / `controller/MioBPF-Controller.apk` 哈希分别为 `d8b5…bb461` / `f1d6…406b`，与 dist 一致。
+  - 空订阅（无索引、runtime 缺失）三条路径：冷启动后 Dashboard → 点击底栏「订阅」：订阅页显示「暂无订阅 / 点击右上角 + 添加」，无 Toast（`03-click-subscriptions-empty.png`，1s 与 3s 截图一致）；Dashboard 横滑经节点页到订阅（`04-swipe-mid-nodes-empty.png` 为节点页空态、`04-swipe-subscriptions-empty.png` 为订阅页空态）无 Toast；在订阅页 `HOME` → `am kill com.miobpf.manager` → `am start`（任务恢复，COLD，pid 14701）直接落回订阅页（`05-direct-start-subscriptions.png`）无 Toast。`logcat` 无 `MioBpfRoot` / `nodes-index` / `FATAL EXCEPTION`。
+  - 添加负责人提供的测试订阅（经 CLI `sub add --url`，URL/token 未写入文档）：`sub list` count=1、node_count=25、last_status=ok；`cache/nodes-index.json` 8,355 B；`nodes list` groups=2 / nodes=25。App 从 Dashboard 点击订阅后显示卡片（`07-sub-loaded-after-cli-add.png`），点击节点底栏显示 25 个节点（`07-nodes-loaded-after-cli-add.png`）。
+  - 手动把 `cache/nodes-index.json` 移到 `/data/local/tmp/v112-nodes-index-bak.json`，从订阅页点节点底栏后，截图仅 1 条中文 Toast「节点索引尚未生成，请更新一次订阅」（`08-missing-index-friendly-toast.png`，0.9s / 1.7s 相同；等待后 `08-after-toast-gone.png` 已无 Toast）；`logcat` 无 `MioBpfRoot` / `Permission denied` / `nodes-index` 错误。
+  - 订阅页顶栏刷新（App UI）后显示「已更新 1/1 个订阅」（`09-after-ui-update-subscriptions.png`），2 秒后索引以 8,355 B 重建，`nodes list` 为 groups=2 / nodes=25；节点页重新显示节点（`11-nodes-after-ui-refresh.png`）。CLI 复核 `sub update all`：`ok=true total=1 updated=1 failed=0`。
+  - 有订阅时再 `HOME` → `am kill` → 恢复任务（COLD，pid 15886），直接落在订阅页且卡片正常加载（`10-direct-start-subscriptions-with-sub.png`）；证明 `ready` 作为 effect key 的首次探测后重试生效。
+  - 打开订阅编辑页（截图含 URL/token，验收后已从工作区与设备临时目录删除）；期间用 CLI `sub update all` 更新订阅（`last_updated=2026-12-20T13:00:44Z`），按返回键回到订阅页后卡片「更新于」从 20:59 变为 21:00（`13-after-editor-back-reloaded.png`），证明编辑页返回会重新加载。编辑页刚打开时返回亦有卡片（`12-after-editor-back.png`）。
+  - 有订阅时 Dashboard 横滑两页到订阅页，卡片正常显示（`14-swipe-subscriptions-loaded.png`）。
+  - 结束设备状态：`running=false / pid=0`（升级前即为 stopped；本轮未启动核心），`autostart=off`，`dns_ipv6.enabled=true`，1 个测试订阅保留（25 节点），索引存在，`runtime/config.yaml` 已由订阅更新重建；最终状态 `15-final-status.json` / `16-test-summary.txt`。
+  - 未复测：核心启动/外网出口、IMS/VoLTE、Play 下载、分应用策略、热点/USB、长期稳定性。v1.1.1 的 §30.3 记录仍为历史基线。
+
+### 31.4 文档与发布
+
+- README：当前版本 v1.1.2、v1.1.2 更新说明、下载文件名/大小/SHA-256 更新为 `MioBPF-v1.1.2.zip`（29,788,950 B，`aa81129066d17ed933d67ce8cc1972ad3fc6d6867a5527b7a98593f1cdd31497`）；保留 v1.0.x 升级签名提示并补充 v1.1.1→v1.1.2 可直接覆盖。新增 `docs/release-notes-v1.1.2.md`；`docs/development.md`、`docs/controller.md`、`docs/release-signing.md` 已同步版本/清单。
+- 发布提交 `7c0ea25de0f41279844d4b547f2d568ba887d7eb`（`v1.1.2: fix empty nodes index handling and duplicate notifications`）已推送 `origin/main`；附注标签 `v1.1.2`（tag 对象 `e2ff09bac8a011beedf0cc8cf3b9720a390ae61c`）指向该提交。
+- GitHub Release <https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.2>：release id `490029522`，draft=false，prerelease=false，published_at `2026-12-20T13:03:30Z`，`releases/latest` 已回读为 `v1.1.2`；唯一附件 `MioBPF-v1.1.2.zip`，asset id `910707449`，size `29788950`，state `uploaded`，digest `sha256:aa81129066d17ed933d67ce8cc1972ad3fc6d6867a5527b7a98593f1cdd31497`，body 长度 2556（与 `docs/release-notes-v1.1.2.md` 一致）；回读存档 `build/v1.1.2-release-api.json`。tag/release 后仅追加本 handover 的 docs 提交，不再移动 tag。
+- v1.1.1 的 tag `v1.1.1`、GitHub Release 与附件保持不变；v1.1.1 文档保留为历史记录。
+- 离线备份状态未变：F 盘与工作区 MANIFEST 均 `VERIFIED_2026-12-20`，keystore 包未被本次发布触碰。
