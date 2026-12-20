@@ -259,12 +259,6 @@ func Update(p paths.Paths, opts UpdateOptions) (*UpdateResult, error) {
 	if err := p.EnsureDataDirs(); err != nil {
 		return nil, errs.Wrap(errs.CodeInternal, err, "create data dirs")
 	}
-	lock, err := fsx.AcquireLock(p.LockFile())
-	if err != nil {
-		return nil, errs.Wrap(errs.CodeInternal, err, "acquire CLI lock")
-	}
-	defer lock.Release()
-
 	if !fsx.Exists(p.CoreBin) {
 		return nil, errs.New(errs.CodeNotFound, "current core binary not found at %s", p.CoreBin)
 	}
@@ -277,7 +271,16 @@ func Update(p paths.Paths, opts UpdateOptions) (*UpdateResult, error) {
 			return nil, cerr
 		}
 	}
-	res := &UpdateResult{BackupPath: p.CoreBak()}
+
+	// Snapshot state BEFORE the lock-free download/validation window. The
+	// lock section below re-reads both and short-circuits on any change, so a
+	// concurrent update can never be overwritten by a stale download.
+	oldSHA, _ := fsx.SHA256File(p.CoreBin)
+	cfgSHA, cfgErr := fsx.SHA256File(p.RuntimeConfig())
+	if cfgErr != nil {
+		return nil, errs.Wrap(errs.CodeInternal, cfgErr, "hash runtime config")
+	}
+	res := &UpdateResult{BackupPath: p.CoreBak(), PreviousSHA: oldSHA}
 	src := strings.TrimSpace(opts.Source)
 	if src == "" {
 		src = PinnedSourceURL
@@ -319,8 +322,24 @@ func Update(p paths.Paths, opts UpdateOptions) (*UpdateResult, error) {
 	}
 	newVersion := configx.CoreVersion(tmpPath)
 
-	oldSHA, _ := fsx.SHA256File(p.CoreBin)
-	res.PreviousSHA = oldSHA
+	// ---- lock section: re-check state, then replace/rollback/restart ----
+	lock, err := fsx.AcquireLock(p.LockFile())
+	if err != nil {
+		return nil, errs.Wrap(errs.CodeInternal, err, "acquire CLI lock")
+	}
+	defer lock.Release()
+
+	// Re-read both snapshots inside the lock: if another command changed the
+	// core or runtime config during download/validation, abort without writing
+	// so a stale download cannot overwrite a newer version.
+	if curSHA, _ := fsx.SHA256File(p.CoreBin); curSHA != oldSHA {
+		res.Message = "core binary changed during update; aborting to avoid overwriting a newer version"
+		return res, errs.New("conflict", "%s", res.Message)
+	}
+	if curCfg, _ := fsx.SHA256File(p.RuntimeConfig()); curCfg != cfgSHA {
+		res.Message = "runtime config changed during update; aborting to avoid validating against a stale config"
+		return res, errs.New("conflict", "%s", res.Message)
+	}
 	wasRunning, _ := proc.IsRunning(p)
 
 	// Snapshot core files on disk: the two ~70 MB binaries must not be read

@@ -307,12 +307,8 @@ func updateOne(p paths.Paths, name, urlOverride, shaOverride string, ops runtime
 	if !nameRe.MatchString(name) {
 		return nil, errs.New(errs.CodeUsage, "invalid rule name %q", name)
 	}
-	lock, err := fsx.AcquireLock(p.LockFile())
-	if err != nil {
-		return nil, errs.Wrap(errs.CodeInternal, err, "acquire CLI lock")
-	}
-	defer lock.Release()
 
+	// Lock-free stage: resolve source, download and validate the rule set.
 	res := &UpdateResult{Name: name}
 	sources, err := LoadSources(p)
 	if err != nil {
@@ -330,6 +326,9 @@ func updateOne(p paths.Paths, name, urlOverride, shaOverride string, ops runtime
 	if strings.TrimSpace(shaOverride) != "" {
 		src.SHA256 = shaOverride
 	}
+	// Snapshot the target file before the download; re-checked under the lock.
+	target := p.RuleFile(name)
+	targetSHA, _ := fsx.SHA256File(target)
 	running, _ := ops.running(p)
 	data, mode, ferr := fetchRule(p, src.URL, src.SHA256, running)
 	if ferr != nil {
@@ -337,6 +336,20 @@ func updateOne(p paths.Paths, name, urlOverride, shaOverride string, ops runtime
 		return res, ferr
 	}
 	res.Mode = mode
+
+	// Lock section: re-check state, then apply atomically.
+	lock, err := fsx.AcquireLock(p.LockFile())
+	if err != nil {
+		return nil, errs.Wrap(errs.CodeInternal, err, "acquire CLI lock")
+	}
+	defer lock.Release()
+	if curSHA, _ := fsx.SHA256File(target); curSHA != targetSHA {
+		res.Error = "rule file changed during update; aborting to avoid overwriting a newer version"
+		return res, errs.New("conflict", "%s", res.Error)
+	}
+	// Re-read running/bypass state under the lock: the core may have stopped
+	// or changed its bypass-rule-set during the download window.
+	running, _ = ops.running(p)
 	bypassReferenced := false
 	if running {
 		sets, berr := ops.bypassRuleSets(p)
