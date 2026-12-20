@@ -28,13 +28,14 @@ func Wrap(code string, err error, format string, args ...any) *Error {
 }
 
 const (
-	CodeUsage       = "usage"
-	CodeNotFound    = "not_found"
-	CodeConflict    = "revision_conflict"
-	CodeValidate    = "validation_failed"
-	CodeFetch       = "fetch_failed"
-	CodeCorrupt     = "corrupt_data"
-	CodeUnsupported = "unsupported"
-	CodeInternal    = "internal_error"
-	CodeAPI         = "api_error"
+	CodeUsage             = "usage"
+	CodeNotFound          = "not_found"
+	CodeNodesIndexMissing = "nodes_index_missing"
+	CodeConflict          = "revision_conflict"
+	CodeValidate          = "validation_failed"
+	CodeFetch             = "fetch_failed"
+	CodeCorrupt           = "corrupt_data"
+	CodeUnsupported       = "unsupported"
+	CodeInternal          = "internal_error"
+	CodeAPI               = "api_error"
 )

@@ -16,7 +16,7 @@
 指纹是公开信息。每个正式 APK 发布前都要校验签名者证书的 SHA-256 与上表一致，不能只看"已签名"：
 
 ```sh
-apksigner verify --verbose --print-certs dist/MioBPF-Controller-v1.1.1.apk
+apksigner verify --verbose --print-certs dist/MioBPF-Controller-v1.1.2.apk
 # 期望：Verifies；APK Signature Scheme v2: true；Number of signers: 1
 # V2 Signer: certificate DN: CN=MioBPF Release, OU=Android Release Signing, O=MioBPF, C=CN
 # V2 Signer: certificate SHA-256 digest: dce6099e35f01d40b06b23d90066447c565d6f0a0ab5f7911d548b61080f26e9
@@ -91,8 +91,9 @@ keyPassword=<random password>
 - 如果 keystore 或密码疑似泄露：立即停止发布、更换正式签名密钥（`keytool` 重新生成、更新本文件指纹和备份）、评估已发布包是否受影响并公告。签名证书更换后旧安装不能覆盖升级，必须卸载重装。
 - 同一 `applicationId` 不能"轮换后平滑升级"；**永远不要为了方便重新生成一把密钥**。密钥丢失即无法继续为现有安装发布可覆盖升级的正式包。
 
-## 4. v1.1.1 发布注意事项（破坏性变更；v1.1.0 为内部基线）
+## 4. v1.1.1 起正式签名发布注意事项（破坏性变更仅针对 v1.0.x；v1.1.0 为内部基线）
 
+- **v1.1.2 与 v1.1.1 使用同一正式证书连续发布**：v1.1.1 用户可直接刷入 v1.1.2 覆盖升级，无需卸载 App。以下卸载提示只针对从 v1.0.x debug 签名升级的用户。
 - **v1.1.1 是首个对外正式签名版本**（v1.1.0 是内部基线，未对外发布；两者使用同一正式证书，v1.1.0 内部构建可直接同签名覆盖到 v1.1.1）。v1.0.x 的 debug 签名 APK 无法覆盖安装 v1.1.1 正式签名 APK（Android 报签名不一致）；这是签名证书记载所决定的，不是构建错误。
 - 用户需先卸载旧控制器 App，再刷入 v1.1.1 模块（或手动安装内置 APK）。卸载会清除控制器 App 的本地数据；模块配置在 `/data/adb/mihomo-ebpf`，不在 App 数据目录，不受卸载 App 影响。
 - `module/customize.sh` 只尝试 `pm install -r`；遇签名冲突会输出「控制器 App 安装失败：请检查签名冲突…」，不中断模块安装。提示里的 `/data/adb/modules_update/...` 路径在重启后失效；重启后手动安装用 `/data/adb/modules/mihomo-ebpf/controller/MioBPF-Controller.apk`。因此 **Release Notes 必须置顶**提醒用户卸载/重装，不能把它当普通覆盖升级：
@@ -102,10 +103,10 @@ keyPassword=<random password>
 ## 5. 发版前检查清单
 
 - [ ] `git status` 不含 keystore、`keystore.properties`、密码或备份包；只提交了源码/文档。
-- [ ] `bash build-controller.sh` 成功，实际 `versionName=1.1.1`、`versionCode=20261241`。
+- [ ] `bash build-controller.sh` 成功，实际 `versionName=1.1.2`、`versionCode=20261242`。
 - [ ] `apksigner verify --print-certs` 的签名者证书 SHA-256 等于 §1，且不是 debug 证书。
 - [ ] `:app:testDebugUnitTest`、`:app:lintRelease`、`:app:assembleRelease` 成功；`lintRelease` 0 errors（当前基线 52 warnings / 1 hint，仅记录不阻塞）。
-- [ ] `bash build.sh` 成功；ZIP 内的 `controller/MioBPF-Controller.apk` 与 `dist/MioBPF-Controller-v1.1.1.apk` SHA-256 一致，`module/module.prop` / `controller/version.txt` 为 1.1.1 / 20261241。
+- [ ] `bash build.sh` 成功；ZIP 内的 `controller/MioBPF-Controller.apk` 与 `dist/MioBPF-Controller-v1.1.2.apk` SHA-256 一致，`module/module.prop` / `controller/version.txt` 为 1.1.2 / 20261242。
 - [ ] Go：`go vet ./... && go test -count=1 ./...`，完整日志保存；出现任何未知 FAIL 不得用重跑全绿销账。
 - [ ] 离线介质副本已实际完成并抽检恢复（不是只在本机）。未完成前不得对外发布。
-- [ ] Release Notes 已置顶卸载重装提示；v1.1.1 tag/Release 上传前再核对附件哈希。发布说明见 `docs/release-notes-v1.1.1.md`；v1.1.0 仅作内部基线，不发 tag/Release。
+- [ ] Release Notes 已置顶卸载重装提示；v1.1.2 tag/Release 上传前再核对附件哈希。发布说明见 `docs/release-notes-v1.1.2.md`；v1.1.1 的说明保留在 `docs/release-notes-v1.1.1.md`，v1.1.0 仅作内部基线，不发 tag/Release。

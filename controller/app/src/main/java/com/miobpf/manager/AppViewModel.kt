@@ -54,6 +54,9 @@ import java.util.Locale
 private const val PERSIST_DEBOUNCE_MS = 400L
 /** Max concurrent `sub update <name>` processes for "update all". */
 private const val SUB_UPDATE_CONCURRENCY = 3
+/** Suppress the same transient notice fired twice by overlapping loads/actions. */
+private const val NOTICE_DEDUPE_WINDOW_MS = 1500L
+private const val NODES_INDEX_MISSING = "nodes_index_missing"
 
 data class UiState(
     val loading: Boolean = true,
@@ -118,6 +121,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private var noticeSeq = 0L
+    private var lastNotice: String? = null
+    private var lastNoticeAt: Long = 0L
+    /** Bumped by every loadNodes(); only the newest request may update state or notify. */
+    private var nodesRequestSeq = 0L
     private var pollJob: Job? = null
     private var refreshing = false
     private var lastTicks: Long = 0
@@ -147,8 +154,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun notify(message: String?) {
         if (message.isNullOrBlank()) return
+        val text = message
+        val now = System.currentTimeMillis()
+        if (text == lastNotice && now - lastNoticeAt < NOTICE_DEDUPE_WINDOW_MS) return
+        lastNotice = text
+        lastNoticeAt = now
         noticeSeq += 1
-        update { it.copy(notice = message, noticeId = noticeSeq) }
+        update { it.copy(notice = text, noticeId = noticeSeq) }
     }
 
     /** Keep the Quick Settings tile's cached state fresh while the app is open. */
@@ -520,9 +532,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             onDone?.invoke()
             return
         }
+        val seq = ++nodesRequestSeq
         viewModelScope.launch {
             try {
                 val nodes = repo.nodes()
+                // Only the newest request may apply its result. This prevents an
+                // older response from overwriting a refresh queued by save/delete.
+                if (seq != nodesRequestSeq) return@launch
                 val s = _state.value
                 val running = s.status.running && s.status.reachable
                 val persisted = nodes.group("PROXY")?.defaultSelected.orEmpty()
@@ -534,8 +550,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (!running) confirmedProxyNow = resolved
                 update { it.copy(nodes = nodes, proxyNow = resolved) }
                 onDone?.invoke()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                notify(e.message ?: "读取节点失败")
+                // A superseded request must not notify either: the newest one owns
+                // the failure message and the short-window dedupe is only a backstop.
+                if (seq != nodesRequestSeq) return@launch
+                val text = if (e is RootShell.ModuleCommandException && e.code == NODES_INDEX_MISSING) {
+                    "节点索引尚未生成，请更新一次订阅"
+                } else {
+                    e.message ?: "读取节点失败"
+                }
+                notify(text)
             }
         }
     }

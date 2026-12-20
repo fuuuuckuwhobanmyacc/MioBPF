@@ -296,7 +296,7 @@ func Load(p paths.Paths) (*Index, error) {
 	idx := &Index{}
 	if err := store.ReadJSON(p.NodesIndex(), idx); err != nil {
 		if os.IsNotExist(err) {
-			return nil, errs.New(errs.CodeNotFound, "cache/nodes-index.json is missing; run `mihomoctl merge` or `mihomoctl sub update all` first")
+			return nil, errs.New(errs.CodeNodesIndexMissing, "cache/nodes-index.json is missing; run `mihomoctl merge` or `mihomoctl sub update all` first")
 		}
 		return nil, errs.Wrap(errs.CodeCorrupt, err, "cache/nodes-index.json is corrupt; run `mihomoctl merge` to rebuild it")
 	}

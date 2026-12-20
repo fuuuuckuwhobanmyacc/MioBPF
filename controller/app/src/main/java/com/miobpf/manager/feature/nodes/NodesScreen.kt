@@ -77,11 +77,6 @@ fun NodesScreen(
 ) {
     val barColor = if (blurBackdrop != null) Color.Transparent else colorScheme.surface
 
-    LaunchedEffect(Unit) {
-        viewModel.loadSubscriptions(true)
-        viewModel.loadNodes()
-    }
-
     val subNames = state.subs.map { it.name }
     val activeSub = activeSubscriptionFor(state.proxyNow, state.nodes, state.subs)
     // The visible tab is user-browsing state, not derived solely from the

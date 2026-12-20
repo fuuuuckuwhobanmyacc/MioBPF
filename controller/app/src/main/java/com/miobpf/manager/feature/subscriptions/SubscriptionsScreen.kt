@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,10 +80,6 @@ fun SubscriptionsScreen(
     val barColor = if (blurBackdrop != null) Color.Transparent else colorScheme.surface
     var pendingDelete by remember { mutableStateOf<SubInfo?>(null) }
     var menuTarget by remember { mutableStateOf<SubInfo?>(null) }
-
-    LaunchedEffect(Unit) {
-        viewModel.loadSubscriptions()
-    }
 
     Scaffold(
         topBar = {

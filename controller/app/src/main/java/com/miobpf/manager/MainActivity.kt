@@ -219,15 +219,27 @@ private fun MainPager(
     )
     val backdrop = rememberBlurBackdrop()
     val scope = rememberCoroutineScope()
+    val ready = state.rootGranted && state.moduleReady
     LaunchedEffect(pagerState.currentPage) {
         onTabChanged(pagerState.currentPage)
-        when (MainTab.entries[pagerState.currentPage]) {
+    }
+    // Load only the settled tab. currentPage can pass through intermediate
+    // pages during animateScrollToPage/swipe, and each screen used to launch
+    // its own load too; both produced duplicate nodes/subscription requests.
+    // `ready` is a key so a cold start that restores the subscription tab
+    // retries once the initial root/module probe completes.
+    LaunchedEffect(pagerState.settledPage, ready) {
+        when (MainTab.entries[pagerState.settledPage]) {
             MainTab.Dashboard -> viewModel.refresh(true)
             MainTab.Proxies -> {
+                if (!ready) return@LaunchedEffect
                 viewModel.loadSubscriptions(true)
                 viewModel.loadNodes()
             }
-            MainTab.Subscriptions -> viewModel.loadSubscriptions()
+            MainTab.Subscriptions -> {
+                if (!ready) return@LaunchedEffect
+                viewModel.loadSubscriptions()
+            }
             MainTab.Settings -> {}
         }
     }

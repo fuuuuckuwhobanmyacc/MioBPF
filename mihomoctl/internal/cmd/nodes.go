@@ -10,6 +10,7 @@ import (
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
 	"mihomoctl/internal/store"
+	"mihomoctl/internal/subx"
 	"mihomoctl/internal/txn"
 	"mihomoctl/internal/yamlutil"
 )
@@ -25,11 +26,34 @@ func cmdNodes(args []string) (any, error) {
 		if err != nil {
 			return fail(errs.Wrap(errs.CodeUsage, err, "nodes list"))
 		}
+		filter := a.Get("group", "")
 		idx, lerr := nodesx.Load(p)
 		if lerr != nil {
+			// A fresh install has no subscriptions and no nodes cache yet; that is
+			// a normal empty state, not an error. Keep filtered queries and the
+			// subscribed-but-index-missing case as real errors with distinct codes.
+			if code, _, _ := ErrorInfo(lerr); code == errs.CodeNodesIndexMissing && filter == "" {
+				subs, serr := subx.List(p)
+				if serr != nil {
+					return nil, serr
+				}
+				if len(subs) == 0 {
+					return obj(map[string]any{
+						"index": map[string]any{
+							"path":           p.NodesIndex(),
+							"generated_at":   "",
+							"runtime_sha256": "",
+							"core_version":   "",
+							"warnings":       []string{},
+						},
+						"groups":       []nodesx.Group{},
+						"nodes":        map[string]nodesx.Node{},
+						"empty_reason": "no_subscriptions",
+					}), nil
+				}
+			}
 			return nil, lerr
 		}
-		filter := a.Get("group", "")
 		groups := []nodesx.Group{}
 		allowed := map[string]bool{}
 		for _, g := range idx.Groups {
