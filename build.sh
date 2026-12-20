@@ -5,26 +5,24 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
-# ---- locate Go ----
+# ---- locate Go (explicit env -> PATH -> fail fast) ----
 GO="${GO_BIN:-}"
 if [ -z "$GO" ]; then
   if command -v go >/dev/null 2>&1; then
     GO="$(command -v go)"
-  elif [ -x "D:/AgentTools/_toolchain/go1.27.0/go/bin/go.exe" ]; then
-    export GOROOT="D:/AgentTools/_toolchain/go1.27.0/go"
-    GO="D:/AgentTools/_toolchain/go1.27.0/go/bin/go.exe"
-  elif [ -x "D:/AgentTools/_toolchain/go/bin/go.exe" ]; then
-    export GOROOT="D:/AgentTools/_toolchain/go"
-    GO="D:/AgentTools/_toolchain/go/bin/go.exe"
   else
-    echo "ERROR: Go toolchain not found (set GO_BIN)" >&2
+    echo "ERROR: Go toolchain not found (set GO_BIN to the go binary, or add go to PATH)" >&2
     exit 1
   fi
 fi
-if [ -z "${GOMODCACHE:-}" ] && [ -d "D:/AgentTools/_toolchain/gomodcache" ]; then
-  export GOMODCACHE="D:/AgentTools/_toolchain/gomodcache"
-  export GOCACHE="${GOCACHE:-D:/AgentTools/_toolchain/gocache}"
-  export GOFLAGS="-mod=mod"
+if [ ! -x "$GO" ]; then
+  echo "ERROR: GO_BIN is not executable: $GO" >&2
+  exit 1
+fi
+# GOROOT/GOMODCACHE/GOCACHE are optional env overrides; no machine-specific
+# defaults are guessed. Offline flags stay deterministic when caches are set.
+if [ -n "${GOMODCACHE:-}" ] || [ -n "${GOCACHE:-}" ]; then
+  export GOFLAGS="${GOFLAGS:--mod=mod}"
   export GOPROXY="${GOPROXY:-off}"
 fi
 
@@ -56,24 +54,24 @@ if [ -z "$AAPT_BIN" ]; then
   done
 fi
 if [ -z "$AAPT_BIN" ]; then
-  for sdk in "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}" "D:/AgentTools/_toolchain/android-sdk"; do
+  for sdk in "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}"; do
     [ -n "$sdk" ] || continue
     for c in "$sdk"/build-tools/*/aapt2.exe "$sdk"/build-tools/*/aapt2 "$sdk"/build-tools/*/aapt.exe "$sdk"/build-tools/*/aapt; do
       if [ -f "$c" ]; then AAPT_BIN="$c"; break 2; fi
     done
   done
 fi
-if [ -n "$AAPT_BIN" ]; then
-  BADGING="$("$AAPT_BIN" dump badging "$CONTROLLER_APK" 2>/dev/null || true)"
-  APK_VERSION_CODE="$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)"
-  APK_VERSION_NAME="$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" | head -1)"
-  if [ "$APK_VERSION_CODE" != "$CONTROLLER_VERSION_CODE" ] || [ "$APK_VERSION_NAME" != "$CONTROLLER_VERSION" ]; then
-    echo "ERROR: $CONTROLLER_APK reports versionName=${APK_VERSION_NAME:-?} versionCode=${APK_VERSION_CODE:-?}, expected ${CONTROLLER_VERSION} / ${CONTROLLER_VERSION_CODE}" >&2
-    echo "Rebuild the controller with 'bash build-controller.sh' first." >&2
-    exit 1
-  fi
-else
-  echo "WARN: aapt2/aapt not found; cannot verify bundled APK version against module/module.prop" >&2
+if [ -z "$AAPT_BIN" ]; then
+  echo "ERROR: aapt2/aapt not found (set AAPT2 to the binary, or set ANDROID_SDK_ROOT/ANDROID_HOME with build-tools installed)" >&2
+  exit 1
+fi
+BADGING="$("$AAPT_BIN" dump badging "$CONTROLLER_APK" 2>/dev/null || true)"
+APK_VERSION_CODE="$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)"
+APK_VERSION_NAME="$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" | head -1)"
+if [ "$APK_VERSION_CODE" != "$CONTROLLER_VERSION_CODE" ] || [ "$APK_VERSION_NAME" != "$CONTROLLER_VERSION" ]; then
+  echo "ERROR: $CONTROLLER_APK reports versionName=${APK_VERSION_NAME:-?} versionCode=${APK_VERSION_CODE:-?}, expected ${CONTROLLER_VERSION} / ${CONTROLLER_VERSION_CODE}" >&2
+  echo "Rebuild the controller with 'bash build-controller.sh' first." >&2
+  exit 1
 fi
 
 echo "==> building mihomoctl for linux/arm64 (module $VERSION, versionCode $VERSION_CODE)"

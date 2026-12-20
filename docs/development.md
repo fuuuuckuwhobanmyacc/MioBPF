@@ -327,7 +327,11 @@ bash build.sh
 ```
 
 - `dist/` 不再纳入版本库（发布产物在 GitHub Releases，本地构建生成即可）；**新 clone 后必须先跑 `build-controller.sh`** 生成 `dist/MioBPF-Controller-v<version>.apk`，否则 `build.sh` 会因找不到待校验的内置 APK 而报错。历史 `.git` 体积不因 `.gitignore` 变化而缩小，但后续产物不再入库。
-- 构建环境：Go 1.22+（纯 Go、`CGO_ENABLED=0`）；`build.sh` 优先使用 `GO_BIN` 环境变量或 PATH 中的 `go`。
+- 构建环境：Go 1.22+（纯 Go、`CGO_ENABLED=0`）。构建脚本不内置任何机器专属路径，按「显式环境变量 → PATH → 明确报错退出」解析工具；缺失时打印工具名与应设的环境变量并 `exit 1`。环境变量清单：
+  - `GO_BIN`（go 二进制；否则 PATH 中的 `go`）、`GOROOT`（可选）、`GOMODCACHE` / `GOCACHE`（可选，设置后自动启用 `GOFLAGS=-mod=mod` / `GOPROXY=off`）
+  - `JAVA_HOME`（否则 PATH 中的 `java` 推导）、`GRADLE_BIN`（否则 PATH 中的 `gradle`）、`GRADLE_USER_HOME`（可选）
+  - `ANDROID_SDK_ROOT`（或 `ANDROID_HOME`；AAPT2 从其 `build-tools/*/` 查找，或直接设 `AAPT2`）
+  - `GOPROXY` / `GOFLAGS` 由脚本内部固定，无需设置；`APP_VERSION` / `CONTROLLER_APK` 为可选覆盖
 - 版本号：`module/module.prop` 是唯一版本源（`version=vX.Y.Z`、`versionCode=YYYYMMDD` 手工维护，每次升版改这两行）；控制器 `build.gradle.kts` 动态读取同一文件，控制器 versionName = 去掉 `v` 的 version、versionCode = module versionCode；`build.sh` 不再按日期改写 versionCode，也不支持 `VERSION_CODE` 覆盖。
 - 内置控制器：`build-controller.sh` 从 `module/module.prop` 取版本输出 `dist/MioBPF-Controller-v<versionName>.apk`（仅本地中间产物，不随 GitHub Release 单独发布）；`build.sh` 先运行 `aapt2 dump badging` 校验该 APK 实际 versionName/versionCode 与 `module/module.prop` 一致（不一致直接报错，需重跑 `build-controller.sh`），再打包到模块内 `controller/MioBPF-Controller.apk` 并写 `controller/version.txt`，由 `customize.sh` 安装。可用 `CONTROLLER_APK` 指定待校验的 APK 路径。
 - GitHub Release 附件约定：只上传 `dist/MioBPF-v<version>.zip`，不再单独上传控制器 APK。

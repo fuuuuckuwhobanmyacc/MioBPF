@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Build the MioBPF controller APK (Kotlin + Compose + Miuix 0.9.4).
 # Usage: bash build-controller.sh
-# Optional env overrides: JAVA_HOME, GRADLE_BIN, GRADLE_USER_HOME, ANDROID_SDK_ROOT, APP_VERSION
+# Required env (explicit -> PATH -> fail fast):
+#   JAVA_HOME (or java on PATH), GRADLE_BIN (or gradle on PATH),
+#   ANDROID_SDK_ROOT (or ANDROID_HOME); optional: GRADLE_USER_HOME, APP_VERSION.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP_VERSION="${APP_VERSION:-$(sed -n 's/^version=//p' "$ROOT/module/module.prop" | head -1 | tr -d '\r\n' | sed 's/^v//')}"
@@ -10,24 +12,40 @@ if [ -z "$APP_VERSION" ]; then
   exit 1
 fi
 
-first_dir() { for d in "$@"; do [ -d "$d" ] && { echo "$d"; return 0; }; done; return 1; }
-
+# JAVA_HOME: env wins; otherwise derive from java on PATH. No guessed directories.
 if [ -z "${JAVA_HOME:-}" ]; then
-  JAVA_HOME="$(first_dir "D:/AgentTools/jdk-17.0.2" "D:/AgentTools/_toolchain/jdk25/jdk-25.0.5.0.2+1" /usr/lib/jvm/java-17-openjdk-amd64 || true)"
-  export JAVA_HOME
+  if command -v java >/dev/null 2>&1; then
+    JAVA_BIN="$(command -v java)"
+    JAVA_HOME="$(CDPATH= cd -- "$(dirname "$JAVA_BIN")/.." && pwd)"
+    export JAVA_HOME
+  else
+    echo "ERROR: JAVA_HOME not set and java not found on PATH (set JAVA_HOME)" >&2
+    exit 1
+  fi
 fi
-GRADLE_BIN="${GRADLE_BIN:-}"
-if [ -z "${GRADLE_BIN}" ]; then
-  for g in "D:/AgentTools/_toolchain/gradle-9.9.1/bin/gradle" "D:/AgentTools/_toolchain/gradle-9.8.0/bin/gradle"; do
-    [ -f "$g" ] && { GRADLE_BIN="$g"; break; }
-  done
+if [ ! -x "${JAVA_HOME}/bin/java" ] && [ ! -f "${JAVA_HOME}/bin/java.exe" ]; then
+  echo "ERROR: JAVA_HOME/bin/java is not executable: ${JAVA_HOME}/bin/java" >&2
+  exit 1
 fi
-if [ -z "${GRADLE_BIN}" ] || [ ! -f "${GRADLE_BIN}" ]; then
-  if command -v gradle >/dev/null 2>&1; then GRADLE_BIN="$(command -v gradle)"; else echo "gradle not found (set GRADLE_BIN)" >&2; exit 1; fi
-fi
-export GRADLE_USER_HOME="${GRADLE_USER_HOME:-D:/AgentTools/gradle-home}"
 
-SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-D:/AgentTools/_toolchain/android-sdk}}"
+# GRADLE_BIN: env wins; otherwise use gradle on PATH.
+GRADLE_BIN="${GRADLE_BIN:-}"
+if [ -z "$GRADLE_BIN" ]; then
+  if command -v gradle >/dev/null 2>&1; then GRADLE_BIN="$(command -v gradle)"; else echo "ERROR: gradle not found (set GRADLE_BIN or add gradle to PATH)" >&2; exit 1; fi
+fi
+if [ ! -f "$GRADLE_BIN" ] && [ ! -x "$GRADLE_BIN" ]; then
+  echo "ERROR: GRADLE_BIN is not executable: $GRADLE_BIN" >&2
+  exit 1
+fi
+
+# SDK must be explicit; no machine-specific fallback.
+SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
+  echo "ERROR: Android SDK not found (set ANDROID_SDK_ROOT or ANDROID_HOME to an existing SDK directory)" >&2
+  exit 1
+fi
+if [ -n "${GRADLE_USER_HOME:-}" ]; then export GRADLE_USER_HOME; fi
+
 LOCAL_PROPS="$ROOT/controller/local.properties"
 if [ ! -f "$LOCAL_PROPS" ]; then
   echo "sdk.dir=${SDK//\\//\\\\}" > "$LOCAL_PROPS"
