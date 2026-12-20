@@ -51,7 +51,7 @@ MioBPF 是面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 
 - 工作区：`D:/workspace/2026-12-18-03-10-36`
 - Git 分支：`main`（与 `origin/main` 同步；tag `v1.1.1` 指向本发布提交；2026-12-20 20:35 发布后工作区 clean）
 - 远端：https://github.com/fuuuuckuwhobanmyacc/MioBPF（**公开仓库**，2026-12-18 16:55 由私有改为公开）
-- 最新提交：`git log -1`（v1.1.1 发布提交；代码/文档主体 `a2193082965a9610e4d46fd345e98ecf90078f53`，`v1.1.1: default dual-stack on, root-free dns switch`，另有一笔补记本节的 docs 提交）
+- 最新提交：`git log -1`（v1.1.1 发布后的 docs 提交）；发布提交/标签：tag `v1.1.1` 指向 `f8f43b1bc1d9c3c454ab1ae6c3a8f943f1d90982`（`docs: record v1.1.1 release and device verification`），代码/文档主体 `a2193082965a9610e4d46fd345e98ecf90078f53`（`v1.1.1: default dual-stack on, root-free dns switch`）
 - 近期关键提交（新→旧）：
   | 提交 | 说明 |
   |---|---|
@@ -1284,7 +1284,7 @@ mihomoctl start
 
 ## 30. v1.1.1：双栈开关免 Root + 全局双栈默认开启（2026-12-20，首个对外正式签名版本）
 
-> v1.1.0 是内部基线、不发布；以 v1.1.1 作为首个对外正式签名版本。代码/文档主体提交 `a219308`，发布提交（补记本节）以 `git log -1` 与 tag `v1.1.1` 为准。证据在忽略目录 `build/v1.1.1-device-test/` 及 `build/*v1.1.1*` 日志。
+> v1.1.0 是内部基线、不发布；以 v1.1.1 作为首个对外正式签名版本。代码/文档主体提交 `a219308`，发布记录提交 `f8f43b1`（附注标签 `v1.1.1` 指向它，tag 对象 `c88d381871c44c0daa28c6ace609f29158e2ff99`）。证据在忽略目录 `build/v1.1.1-device-test/` 及 `build/*v1.1.1*` 日志。
 
 ### 30.1 改动
 
@@ -1316,5 +1316,5 @@ mihomoctl start
 ### 30.4 文档与发布
 
 - README：`当前版本 v1.1.1`、v1.1.1 更新说明（置顶签名/卸载提示）、功能列表/CLI/设置入口、下载与 SHA-256 更新为 v1.1.1；新增 `docs/release-notes-v1.1.1.md`；`docs/release-signing.md` 更新为 v1.1.1 首个对外版本 & 检查清单 & 离线备份现状；`docs/development.md`、`docs/controller.md` 的版本/默认值/构建说明同步。
-- 发布：附注标签 `v1.1.1` + GitHub Release <https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.1>，唯一附件 `MioBPF-v1.1.1.zip`；发布后回读 `releases/latest` 指向 `v1.1.1`、asset `state=uploaded`，大小 29,787,912 B 与本地一致。v1.1.0 不发布、无 tag/Release。
+- 发布：附注标签 `v1.1.1`（tag 对象 `c88d381871c44c0daa28c6ace609f29158e2ff99`，指向 `f8f43b1bc1d9c3c454ab1ae6c3a8f943f1d90982`）+ GitHub Release <https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.1>（release id `490007915`，`published_at=2026-12-20T12:35:14Z`，draft=false、prerelease=false），唯一附件 `MioBPF-v1.1.1.zip`（asset id `910601376`，`state=uploaded`，29,787,912 B，`digest=sha256:317412c052298bd23aad098fbbcf045222693eb9a05d1c2cafd8d969296cf09c` 与本地一致）。发布后 API 回读 `releases/latest` 指向 `v1.1.1`；`main` 为 `f8f43b1`（随后仅追加本条的 docs 提交）。v1.1.0 不发布、无 tag/Release。
 - 离线备份：负责人手动复制到 `F:\B\offline-backup` 的 keystore ZIP SHA-256 `274107…f3a` 复核一致；本机 `MANIFEST.txt` 仍 `PENDING_USER_ACTION`（未代改），负责人如需可在确认抽检/登记后更新。
