@@ -5,20 +5,18 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.0.27**（内置控制器 v1.0.27，与模块同版本号）
+- 当前版本：**模块 v1.1.1**（内置控制器 v1.1.1，与模块同版本号；首个对外正式签名版本）
 - 适用：**Android 11+ / API 30+** · arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
-## v1.0.27 更新说明
+## v1.1.1 更新说明
 
-- **全局双栈开关与路线感知 AAAA**：`dns.ipv6: true` 始终开启，让被排除 App、`cn_domain` 直连、3gpp 与本地 IPv6 网络拿到 AAAA。开关**关闭（默认）**时，全局海外 `#PROXY` DoH 与 Google Play 显式代理 DoH 挂原生 `disable-qtype-28=true`（mihomo 的 `disable-qtype-*` 上游参数，28=AAAA）：国内双栈、海外仅 IPv4，IPv4-only 节点仍安全。开关**开启**时移除这些 `#PROXY` AAAA 过滤，国内与海外代理都解析 AAAA（全局双栈）。设置 → 核心「全局双栈（海外 AAAA）」或 `mihomoctl dns ipv6 [on|off]` 控制；旧配置由 `mihomoctl init` 幂等迁移，开启后的配置不会被 init 重新加回过滤。
-- 包含 v1.0.24 全部更新（Android 11 / API 30+、分应用 v2、`hijack + redir-host + sniffer`、三层通话安全边界、动态 3gpp DNS 与免 Root UDS 守护进程）。
+> **升级前必读（v1.1.1）**：控制器 App 从本版起使用正式发布签名，v1.0.x（含 v1.0.27）的 debug 签名 App 无法直接覆盖安装。请**先卸载旧版 MioBPF App**，再刷入 v1.1.1 模块（内置安装器会自动装好正式签名的 v1.1.1 控制器）；若旧 App 仍在，安装器会提示签名冲突但不阻断模块升级，手动卸载旧 App 后再安装 `/data/adb/modules/mihomo-ebpf/controller/MioBPF-Controller.apk`。卸载 App 只清 App 本地数据，`/data/adb/mihomo-ebpf` 的模块配置、订阅与规则不受影响。v1.1.0 是内部基线、未对外发布；本版是首个对外正式签名版本。
 
-- **最低系统提升为 Android 11 / API 30**（`minSdk=30`）；移除旧 Android 8/9 回退，低于 Android 11 的设备不再支持。
-- **分应用代理 v2**：NetProxy 风格交互——无勾选保存确认、无模式切换弹窗；应用勾选与模式切换只改草稿，返回箭头 / 系统返回 / `ON_STOP` 时合并 `apps apply`。`blacklist` 只用 `bypass`，`whitelist` 只用 `proxy`，`off` 保留两份名单；旧格式保留兼容语义。空 whitelist 使用 `0:4294967294` 全直连。
-- **DNS：`hijack` + `redir-host` + `sniffer`**：移除 fake-IP；所有 App 的 DNS 先经 mihomo（含 `nameserver-policy` 与动态 `+.3gppnetwork.org`）返回真实 IP，随后 TCP/UDP 再按 UID include/exclude 接管或直连。`sniffer` 开启 HTTP / TLS / QUIC，用 SNI / Host 还原域名后匹配规则。`mihomoctl system-dns sync` 仅取移动数据 PDN DNS（绝不混入 Wi-Fi DNS），无可用移动数据 DNS 时清除注入回退默认 nameserver。
-- **三层通话安全边界**：① 每个 Android 用户 `appId < 10000`（`uid % 100000`）的低 AID 区间强制直连；② 动态查询 `DIALER` / `SMS` 角色与 `ImsService` / `CarrierService` 包并强制排除；③ 内置电话 / IMS 及管理器等固定保护 overlay。任何模式下安全 UID 都不会进入 `include-uid`；查询失败、超时或解析异常一律 fail-closed。
-- **继续包含 v1.0.23 免 Root UDS 守护进程**：常驻 root `mihomoctl daemon run`（抽象 UDS `@miobpf_ctl`，`SO_PEERCRED` 校验 App UID，帧协议 + `meta.version` 握手 + 命令白名单）；App 通过 `DaemonClient` 完成日常操作，**不给 App 授 Root 也能完整使用**，`autostart=off` 时 daemon 仍常驻；不可达时回退 RootShell。同时保留 `dns-guard` 双栈修复及 v1.0.22 全部功能。
+- **全局双栈（海外 AAAA）默认开启**：全新安装默认不给 `#PROXY` 的 DoH 上游加 `disable-qtype-28=true` 过滤，国内与海外代理均可解析 AAAA；可在 设置 → 核心「全局双栈（海外 AAAA）」或 `mihomoctl dns ipv6 [on|off]` 关闭。关闭后恢复「国内双栈、海外仅 IPv4」，保护 IPv4-only 节点。旧的无开关 `dns.ipv6: false` 配置由 `mihomoctl init` 迁移为开启；已有 `ipv6: true` 的配置（含旧版默认关闭的过滤）保留用户现状，升级后可在设置中开启。
+- **双栈开关免 Root**：`dns ipv6 [on|off]` 已加入常驻 `@miobpf_ctl` daemon 的精确执行白名单（只放行读、on、off 三种形态），App 切换不再回退 `su`；核心运行时热重载（PID 不变），停止时只写配置；daemon 不可用时仍保留 RootShell 兜底。
+- **正式发布签名**：控制器 APK 改用专用 Release keystore（证书 SHA-256 `DC:E6:09:9E:35:F0:1D:40:B0:6B:23:D9:00:66:44:7C:56:5D:6F:0A:0A:B5:F7:91:1D:54:8B:61:08:0F:26:E9`）；缺钥/缺字段时构建在打包前 fail-fast，绝不回退 debug 签名；`lintRelease` 开启阻断（0 errors / 52 warnings / 1 hint）。详见 [docs/release-signing.md](docs/release-signing.md)。
+- **继续包含既有功能**：v1.1.0 内部基线的全部改动，以及 v1.0.27 及更早版本的功能（路线感知 AAAA、Android 11 / API 30+、分应用策略 v2、`hijack + redir-host + sniffer`、三层通话安全边界、免 Root UDS 守护进程、订阅 / 节点 / 规则集 / 日志等）。
 
 ---
 
@@ -50,11 +48,12 @@
 | **节点切换** | 节点页顶部按订阅切换；每订阅专属 `Smart · <sub_name>` + 节点列表；运行时一次本机 `PUT /proxies/PROXY`（真机实测约 7–16ms，核心 PID 不变） |
 | **Smart 过滤** | 每个 Smart 组使用原生 `exclude-filter` 过滤流量/到期/官网/TG群/占位分隔标题等假信息节点，订阅级补充过滤支持 |
 | **统一延迟** | 默认 `unified-delay: true`：测速按 RTT 口径，消除 TCP/TLS/WS 握手差异；不影响正常转发。旧配置由 `mihomoctl init` 幂等补写 |
+| **全局双栈（海外 AAAA）** | 默认开启：国内与海外代理均可解析 AAAA；可在 设置 → 核心 或 `mihomoctl dns ipv6 [on|off]` 关闭为「国内双栈、海外仅 IPv4」。切换经 UDS daemon 免 Root 完成，核心运行时热重载（PID 不变） |
 | **日志与体积** | 日志页最新在上：核心日志按行倒序、服务日志按块倒序（多行 JSON 整块保序）；「核心日志｜服务日志」等分 Tab 固定顶部，刷新或切 Tab 后自动回顶；日志页顶栏纯不透明；`mihomo.log` 4MiB 硬上限、最多 3 份，`service.log` 同样轮转；自动清理旧诊断包；Release 已启用 R8/资源收缩，APK 从 12.75MB 降至 1.50MB |
 | **分应用代理** | 按应用（含多用户/分身）选择走代理或直连；NetProxy 风格草稿交互、离开时保存，两套名单与三态保留；三层 UID 通话安全边界 |
 | **出站模式** | 规则 / 全局 / 直连，下拉切换并即时生效 |
 | **控制器 App** | NetProxy 同款 Miuix 界面：仪表盘、节点、订阅、设置四页 |
-| **免 Root 控制通道** | 常驻 root UDS daemon（`@miobpf_ctl` + `SO_PEERCRED` 鉴权 + 帧协议/白名单）；App 通过 `DaemonClient` 完成状态、启停、测速、订阅、规则、日志、核心 API 与 CPU/内存指标；`autostart=off` 时 daemon 仍常驻；daemon 不可达自动回退 RootShell |
+| **免 Root 控制通道** | 常驻 root UDS daemon（`@miobpf_ctl` + `SO_PEERCRED` 鉴权 + 帧协议/白名单）；App 通过 `DaemonClient` 完成状态、启停、测速、订阅、规则、全局双栈开关（`dns ipv6`）、日志、核心 API 与 CPU/内存指标；`autostart=off` 时 daemon 仍常驻；daemon 不可达自动回退 RootShell |
 | **状态栏磁贴** | 下拉一键启停代理；状态缓存防闪烁，长按打开 App |
 | **通话 / 应用兼容** | 三层安全边界：低 AID 区间、动态 DIALER/SMS/IMS/CarrierService 查询、固定保护 overlay，全部强制排除且 fail-closed；Google Play 下载已修复可完整安装 APK |
 | **ColorOS / Oplus 兼容** | 自动探测 Oplus netd 的 pinned UID 限制表；命中时清除 GMS / Play 商店 / GSF / ConfigUpdater 的限制 key，开机前 5 分钟 5 秒节奏自愈；其他机型零开销跳过（`config/oplus-gms.conf` 写 `off` 可关闭） |
@@ -71,7 +70,7 @@
 | **仪表盘** | 启停核心、实时速率与流量、CPU/内存、内网 IP、出站模式、当前节点 |
 | **节点** | 顶部订阅切换栏；浏览该订阅的 `Smart · <sub_name>` 与节点；点选切换、单节点/整组测速 |
 | **订阅** | 卡片式管理：标题 + 异常徽章、细进度条、用量/到期两行摘要；右侧圆形 `↻` 更新（原地转圈）与 `⋯` 操作面板（编辑 / 复制订阅链接 / 删除）；点卡片进编辑；不再有启用/停用开关或“使用中”徽章 |
-| **设置** | **代理范围**、分应用代理、规则集、开机自启、运行环境、核心管理、日志、主题、诊断 |
+| **设置** | **代理范围**、分应用代理、规则集、开机自启、全局双栈（海外 AAAA）、运行环境、核心管理、日志、主题、诊断 |
 
 状态栏磁贴：点击启停代理，图标随状态变为开启/关闭；长按打开 App。
 
@@ -82,7 +81,7 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.0.27.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.1.1.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
@@ -105,6 +104,7 @@
 
 ### 覆盖升级与卸载
 
+- **从 v1.0.x 升级到 v1.1.1**：控制器 App 已改为正式签名，无法直接覆盖旧 debug 签名 App。请先卸载旧版 MioBPF App（只清 App 本地数据），再刷入 v1.1.1 模块；`/data/adb/mihomo-ebpf/` 的配置、订阅、规则继续保留。详见上方「升级前必读」。
 - **覆盖升级**：直接刷入新版 ZIP 不会清空 `/data/adb/mihomo-ebpf/`，已有配置、订阅、日志和自定义规则继续保留。
 - **真正卸载**：会停止核心并清理 BPF / TC / 运行时状态，然后删除 `/data/adb/mihomo-ebpf/` 全部持久数据（含配置、订阅、规则和日志）。删除前请自行备份需要保留的内容；重装后是全新数据目录，不会带回旧订阅。
 - 卸载模块不会自动卸载已安装的控制器 App；如需移除 App，请在系统应用管理中单独卸载。
@@ -178,6 +178,7 @@ ColorOS / OxygenOS / realmeUI 的 netd 会在内核里用两张 pinned eBPF map 
 mihomoctl status
 mihomoctl start | stop
 mihomoctl mode [rule|global|direct]
+mihomoctl dns ipv6 [on|off]                        # 全局双栈开关（默认开启；off=国内双栈、海外仅 IPv4）
 mihomoctl shared mode [local|shared|both]
 mihomoctl sub add --url "https://example.com/sub" --update-mode auto --update-interval-hours 24
 mihomoctl sub edit "订阅名" --exclude-filter "广告|试用"
@@ -195,12 +196,12 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.0.27.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件 |
+| [MioBPF-v1.1.1.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,787,912 B |
 
 校验（当前版本）：
 
-- `MioBPF-v1.0.27.zip`
-  `6c242c5c2319bfe7739084769e01a555e22fdfe5d49b633d3e9115d3954d555a`
+- `MioBPF-v1.1.1.zip`
+  `317412c052298bd23aad098fbbcf045222693eb9a05d1c2cafd8d969296cf09c`
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 
@@ -241,6 +242,7 @@ bash build.sh                       # 产出模块 zip（版本号取自 module/
 | [docs/controller.md](docs/controller.md) | 控制器 App 使用说明 |
 | [docs/development.md](docs/development.md) | 架构、CLI、构建与测试、工程细节 |
 | [docs/release-signing.md](docs/release-signing.md) | 正式 Release 签名、keystore 备份/恢复与发布注意事项 |
+| [docs/release-notes-v1.1.1.md](docs/release-notes-v1.1.1.md) | v1.1.1 Release Notes（升级提示、改动、验证摘要与下载校验） |
 | [docs/handover.md](docs/handover.md) | 项目交接文档 |
 | [docs/real-device-test-2026-12-18.md](docs/real-device-test-2026-12-18.md) | 真机测试覆盖矩阵 |
 

@@ -18,7 +18,7 @@
 
 面向 MioBPF（mihomo eBPF 模块）的图形化控制器，界面与布局参照 NetProxy（`Fanju6/NetProxy-Magisk`，用户设备上的 v8.6.2）的仪表盘 / 节点 / 订阅 / 设置四页结构，并支持状态栏快捷磁贴。
 
-- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.0.23`（versionCode 20261235，与模块同号，统一由 `module/module.prop` 驱动）
+- 包名：`com.miobpf.manager`　显示名：`MioBPF`　版本：`1.1.1`（versionCode 20261241，与模块同号，统一由 `module/module.prop` 驱动）
 - 产物：`dist/MioBPF-Controller-v1.0.23.apk`（debug 签名，1,604,991 B，SHA-256 `facf307cfe24e61c7a9ab10088828a9dac86afaaf7709ffb7e4467a34edcb894`）；仅为 `build.sh` 打包的本地中间产物，**不随 GitHub Release 单独发布**。
 - 已内置于模块：`dist/MioBPF-v1.0.23.zip` 内含 `controller/MioBPF-Controller.apk` 与 `controller/version.txt`；刷入/升级模块时自动安装或升级控制器，已安装同版本或更高版本则跳过。
 - 源码：`controller/`（Kotlin + Jetpack Compose + Miuix 0.9.4，与 NetProxy 同款组件库）
@@ -64,9 +64,9 @@ adb install -r dist/MioBPF-Controller-v1.0.23.apk
 
 ```sh
 bash build-controller.sh
-# 产物：dist/MioBPF-Controller-v1.1.0.apk（需要正式 Release 签名配置，缺钥会 fail-fast）
+# 产物：dist/MioBPF-Controller-v1.1.1.apk（需要正式 Release 签名配置，缺钥会 fail-fast）
 bash build.sh
-# 产物：dist/MioBPF-v1.1.0.zip（内含 controller/MioBPF-Controller.apk）
+# 产物：dist/MioBPF-v1.1.1.zip（内含 controller/MioBPF-Controller.apk）
 # 单测：JAVA_HOME=... GRADLE_USER_HOME=D:/AgentTools/gradle-home \
 #        D:/AgentTools/_toolchain/gradle-9.9.1/bin/gradle --offline -p controller :app:testDebugUnitTest
 ```

@@ -7,19 +7,21 @@ dns:
   # 继续按 UID 接管；被排除 App 拿到真实 IP 后严格按 exclude-uid / range 直连。
   # 不再返回 198.18.0.0/15 fake-IP，否则 eBPF 会无视 UID 排除强制拦截其流量。
   enhanced-mode: redir-host
-  # 路线感知 AAAA：dns.ipv6: true 让直连 / 国内 DoH / 3gpp 能解析 AAAA；
-  # 全局海外 #PROXY DoH 用原生 disable-qtype-28=true（等价 AAAA）过滤，
-  # IPv4-only 节点只拿 IPv4，双栈节点与直连路径保留 IPv6。
+  # 路线感知 AAAA：dns.ipv6: true 始终开启，直连 / 国内 DoH / 3gpp 与经代理的
+  # 海外 DoH 都能解析 AAAA。v1.1.1 起全局双栈（海外 AAAA）默认开启；只有手动
+  # 关闭开关（`mihomoctl dns ipv6 off`）时，才会给 #PROXY 上游追加原生
+  # disable-qtype-28=true（28=AAAA）过滤，让 IPv4-only 节点只拿 IPv4。
   ipv6: true
   # 必填：用于引导解析 DoH 域名
   default-nameserver:
     - 223.5.5.5
     - 119.29.29.29
   # 经代理组解析的海外 DoH，防止海外域名泄露给运营商 DNS。
-  # disable-qtype-28=true 是 mihomo 原生 per-upstream 参数（28=AAAA），不是核心 fork。
+  # 默认双栈不加 AAAA 过滤；关闭开关时由 CLI/App 追加 disable-qtype-28=true
+  # （mihomo 原生 per-upstream 参数，28=AAAA，不是核心 fork）。
   nameserver:
-    - https://dns.google/dns-query#PROXY&disable-qtype-28=true
-    - https://cloudflare-dns.com/dns-query#PROXY&disable-qtype-28=true
+    - https://dns.google/dns-query#PROXY
+    - https://cloudflare-dns.com/dns-query#PROXY
   # 必填：节点域名独立直连解析，防止死循环
   proxy-server-nameserver:
     - 223.5.5.5
@@ -29,23 +31,23 @@ dns:
   # 海外 DoH；否则启用 bypass-rule-set 时可能解析出国内不可达 GGC IP。
   nameserver-policy:
     "+.xn--ngstr-lra8j.com":
-      - https://dns.google/dns-query#PROXY&disable-qtype-28=true
-      - https://cloudflare-dns.com/dns-query#PROXY&disable-qtype-28=true
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
     "+.googleapis.cn":
-      - https://dns.google/dns-query#PROXY&disable-qtype-28=true
-      - https://cloudflare-dns.com/dns-query#PROXY&disable-qtype-28=true
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
     "+.googleapis.com":
-      - https://dns.google/dns-query#PROXY&disable-qtype-28=true
-      - https://cloudflare-dns.com/dns-query#PROXY&disable-qtype-28=true
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
     "+.gvt1.com":
-      - https://dns.google/dns-query#PROXY&disable-qtype-28=true
-      - https://cloudflare-dns.com/dns-query#PROXY&disable-qtype-28=true
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
     "+.gvt2.com":
-      - https://dns.google/dns-query#PROXY&disable-qtype-28=true
-      - https://cloudflare-dns.com/dns-query#PROXY&disable-qtype-28=true
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
     "+.gvt3.com":
-      - https://dns.google/dns-query#PROXY&disable-qtype-28=true
-      - https://cloudflare-dns.com/dns-query#PROXY&disable-qtype-28=true
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
     rule-set:cn_domain:
       - https://dns.alidns.com/dns-query
       - https://doh.pub/dns-query

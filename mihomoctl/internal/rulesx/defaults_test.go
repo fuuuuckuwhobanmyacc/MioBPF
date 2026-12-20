@@ -183,8 +183,8 @@ func TestDefaultDNSDoesNotMixOverseasAndDomesticResolvers(t *testing.T) {
 		if !hasProxy {
 			t.Errorf("global nameserver %q is not routed through #PROXY", server)
 		}
-		if !disablesAAAA {
-			t.Errorf("global proxy nameserver %q must disable AAAA (disable-qtype-28=true) so IPv4-only nodes stay IPv4-only", server)
+		if disablesAAAA {
+			t.Errorf("default global dual-stack is ON: global proxy nameserver %q must not carry an AAAA filter", server)
 		}
 		for _, token := range domestic {
 			if strings.Contains(strings.ToLower(server), token) {
@@ -192,13 +192,14 @@ func TestDefaultDNSDoesNotMixOverseasAndDomesticResolvers(t *testing.T) {
 			}
 		}
 	}
-	// The explicit Google Play policies use the same proxy-routed DoH pair;
-	// they must carry the same native AAAA filter, while direct/domestic
-	// resolvers (cn_domain) must keep AAAA for IPv6-capable networks.
+	// The explicit Google Play policies use the same proxy-routed DoH pair.
+	// v1.1.1 makes global dual-stack (overseas AAAA) the default, so none of
+	// the #PROXY entries may start with an AAAA filter; the user can still turn
+	// the switch off later with `mihomoctl dns ipv6 off`.
 	for _, line := range strings.Split(string(data), "\n") {
 		if strings.Contains(line, "://") && strings.Contains(line, "#PROXY") {
-			if !strings.Contains(line, "disable-qtype-28=true") && !strings.Contains(line, "disable-ipv6=true") {
-				t.Errorf("proxy nameserver %q is missing native AAAA filter", strings.TrimSpace(line))
+			if strings.Contains(line, "disable-qtype-28=true") || strings.Contains(line, "disable-ipv6=true") {
+				t.Errorf("proxy nameserver %q must not carry an AAAA filter in the default dual-stack-ON config", strings.TrimSpace(line))
 			}
 		}
 	}

@@ -66,7 +66,7 @@ Lifecycle & config:
   restart                       stop then start
   status                        configured + effective status (shared without hotspot = pending)
   mode [rule|global|direct]     show or change top-level mode in config/base.yaml (validates; hot reloads when running)
-  dns ipv6 [on|off]             show or change dns.ipv6 (AAAA); on only for dual-stack proxy nodes
+  dns ipv6 [on|off]             show or change the global dual-stack switch (default on); off filters AAAA on proxy DoH
   autostart [on|off]            show or change whether service.sh starts the core at boot
 
 Probe & diagnostics:

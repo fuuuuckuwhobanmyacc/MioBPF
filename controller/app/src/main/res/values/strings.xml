@@ -146,7 +146,7 @@
     <string name="settings_autostart">开机自启动</string>
     <string name="settings_autostart_summary">默认关闭；开启后重启设备会自动启动服务</string>
     <string name="settings_dns_ipv6">全局双栈（海外 AAAA）</string>
-    <string name="settings_dns_ipv6_summary">关闭（默认）：国内双栈、海外仅 IPv4，IPv4-only 节点安全；开启：国内与海外代理均可解析 AAAA</string>
+    <string name="settings_dns_ipv6_summary">默认开启：国内与海外代理均可解析 AAAA；关闭：国内双栈、海外仅 IPv4，IPv4-only 节点安全</string>
     <string name="settings_theme">主题</string>
     <string name="settings_logs">日志</string>
     <string name="settings_logs_summary">查看核心日志与服务日志</string>

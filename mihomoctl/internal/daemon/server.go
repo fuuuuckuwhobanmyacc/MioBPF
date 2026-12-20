@@ -280,6 +280,12 @@ func execAllowed(argv []string) bool {
 		return len(argv) == 1 || (len(argv) == 2 && validModeArg(argv[1]))
 	case "autostart":
 		return len(argv) == 1 || (len(argv) == 2 && (argv[1] == "on" || argv[1] == "off"))
+	case "dns":
+		if len(argv) == 2 && argv[1] == "ipv6" {
+			return true
+		}
+		return len(argv) == 3 && argv[1] == "ipv6" &&
+			(argv[2] == "on" || argv[2] == "off")
 	case "nodes":
 		if len(argv) == 2 && argv[1] == "list" {
 			return true

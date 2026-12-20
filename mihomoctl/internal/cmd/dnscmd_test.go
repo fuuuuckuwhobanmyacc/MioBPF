@@ -36,7 +36,7 @@ func proxyValues(dns *yaml.Node) []string {
 	return out
 }
 
-func TestSetDualStackDefaultOffSuppressesAAAAOnlyOnProxy(t *testing.T) {
+func TestSetDualStackOffSuppressesAAAAOnlyOnProxy(t *testing.T) {
 	const fragment = `# keep dns comment
 dns:
   enable: true
@@ -60,8 +60,8 @@ dns:
 	}
 	dns := yamlutil.MapGet(root, "dns")
 
-	// The default state is OFF: proxy entries carry the AAAA filter, domestic
-	// and direct/domain-scoped entries never do.
+	// In the OFF state, proxy entries carry the AAAA filter, domestic and
+	// direct/domain-scoped entries never do.
 	if !hasProxyAAAAFilter("https://dns.google/dns-query#PROXY&disable-qtype-28=true") {
 		t.Fatal("hasProxyAAAAFilter must recognize disable-qtype-28=true")
 	}

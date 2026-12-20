@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -96,6 +98,7 @@ func TestExecAllowlistTable(t *testing.T) {
 		{"status"}, {"probe"}, {"version"}, {"diagnose"},
 		{"mode"}, {"mode", "rule"}, {"mode", "GLOBAL"}, {"mode", "direct"},
 		{"autostart"}, {"autostart", "on"}, {"autostart", "off"},
+		{"dns", "ipv6"}, {"dns", "ipv6", "on"}, {"dns", "ipv6", "off"},
 		{"start"}, {"start", "--timeout", "30"}, {"restart", "--timeout", "30"},
 		{"stop"}, {"reload"},
 		{"nodes", "list"}, {"nodes", "preselect", "PROXY", "node-a"},
@@ -119,6 +122,9 @@ func TestExecAllowlistTable(t *testing.T) {
 	denied := [][]string{
 		{}, {"init"}, {"merge"}, {"cleanup"}, {"help"}, {"__logpipe", "x"}, {"daemon", "run"},
 		{"mode", "bogus"}, {"autostart", "maybe"},
+		{"dns"}, {"dns", "ipv6", "maybe"}, {"dns", "ipv6", "ON"}, {"dns", "ipv6", "On"},
+		{"dns", "ipv6", "on", "extra"}, {"dns", "other", "on"}, {"dns", "ipv6", "on", "--url", "x"},
+		{"dns", "ipv6", "--quiet"}, {"dns", "ipv6", "on", "--timeout", "5"},
 		{"start", "--timeout", "0"}, {"start", "--timeout", "121"}, {"start", "--timeout", "abc"},
 		{"start", "--other"}, {"stop", "x"}, {"reload", "x"},
 		{"nodes", "preselect", "PROXY"}, {"nodes", "preselect", "PROXY", "x", "extra"},
@@ -139,5 +145,31 @@ func TestExecAllowlistTable(t *testing.T) {
 		if execAllowed(argv) {
 			t.Errorf("execAllowed(%v) = true, want false", argv)
 		}
+	}
+}
+
+func TestHandleExecDNSIPv6ReadThroughDispatch(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("MIHOMO_DEV_ROOT", root)
+	cfgDir := filepath.Join(root, "data", "config")
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The #PROXY DoH carries the AAAA filter: dual-stack is OFF while dns.ipv6 stays true.
+	fragment := "dns:\n  ipv6: true\n  nameserver:\n    - https://dns.alidns.com/dns-query\n    - https://dns.google/dns-query#PROXY&disable-qtype-28=true\n"
+	if err := os.WriteFile(filepath.Join(cfgDir, "dns.yaml"), []byte(fragment), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(ServerOptions{})
+	resp := s.handleRequest(execRequest(t, "dns", "ipv6"))
+	if !resp.OK || resp.Error != nil {
+		t.Fatalf("exec dns ipv6 = %#v, want OK", resp)
+	}
+	result, ok := resp.Result.(map[string]any)
+	if !ok {
+		t.Fatalf("result type = %T, want map[string]any", resp.Result)
+	}
+	if result["enabled"] != false || result["ipv6"] != true {
+		t.Fatalf("dns ipv6 result = %#v, want enabled=false ipv6=true", result)
 	}
 }

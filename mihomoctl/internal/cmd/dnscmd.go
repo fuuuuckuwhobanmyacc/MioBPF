@@ -41,8 +41,8 @@ func dnsMapFromFragment(p paths.Paths) (*yaml.Node, error) {
 }
 
 // proxyNameserverNodes returns the scalar nameserver entries routed through
-// #PROXY. These are the only entries that should suppress AAAA in the default
-// (domestic dual-stack, overseas IPv4) mode.
+// #PROXY. These are the only entries that should suppress AAAA in the optional
+// OFF mode (domestic dual-stack, overseas IPv4).
 func proxyNameserverNodes(dns *yaml.Node) []*yaml.Node {
 	var out []*yaml.Node
 	appendSeq := func(seq *yaml.Node) {
@@ -84,8 +84,9 @@ func hasProxyAAAAFilter(value string) bool {
 }
 
 // readDNSState reads both the underlying dns.ipv6 bool and the dual-stack
-// switch. The switch is ON when proxy-routed DoH entries retain AAAA;
-// otherwise the default is domestic/cn direct dual-stack and overseas IPv4.
+// switch. The switch is ON (the v1.1.1 default) when proxy-routed DoH entries
+// retain AAAA; otherwise the optional OFF state keeps domestic/cn direct
+// dual-stack and makes overseas proxy-routed resolvers IPv4-only.
 func readDNSState(p paths.Paths) (dualStack bool, ipv6 bool, err error) {
 	dns, err := dnsMapFromFragment(p)
 	if err != nil {

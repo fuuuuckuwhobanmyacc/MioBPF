@@ -99,56 +99,13 @@ func migrateAppPolicyDNS(data []byte) ([]byte, []string, error) {
 			changed = true
 		}
 	}
-	proxyAAAAFiltered := false
-	// Route-aware AAAA: dns.ipv6=true lets direct/cn_domain/3gpp queries return
-	// AAAA, while the proxy-routed DoH upstreams disable type 28 with mihomo's
-	// native per-upstream parameter. Only migrate the legacy ipv6=false default:
-	// once ipv6=true is present, the per-upstream filter is controlled by the
-	// dual-stack switch, so init must not re-add filters after the user turns it on.
-	filterNode := func(n *yaml.Node) {
-		if strings.TrimSpace(yamlutil.ScalarValue(yamlutil.MapGet(dns, "ipv6"))) == "true" {
-			return
-		}
-		if n == nil || n.Kind != yaml.ScalarNode || !strings.Contains(n.Value, "://") {
-			return
-		}
-		at := strings.Index(n.Value, "#")
-		if at < 0 {
-			return
-		}
-		hasProxy, hasDisable := false, false
-		for _, part := range strings.Split(n.Value[at+1:], "&") {
-			switch part {
-			case "PROXY":
-				hasProxy = true
-			case "disable-qtype-28=true", "disable-ipv6=true":
-				hasDisable = true
-			}
-		}
-		if !hasProxy || hasDisable {
-			return
-		}
-		n.Value += "&disable-qtype-28=true"
-		proxyAAAAFiltered = true
-		changed = true
-	}
-	if ns := yamlutil.MapGet(dns, "nameserver"); ns != nil && ns.Kind == yaml.SequenceNode {
-		for _, item := range ns.Content {
-			filterNode(item)
-		}
-	}
-	if policy := yamlutil.MapGet(dns, "nameserver-policy"); policy != nil && policy.Kind == yaml.MappingNode {
-		for i := 1; i < len(policy.Content); i += 2 {
-			value := policy.Content[i]
-			if value.Kind != yaml.SequenceNode {
-				continue
-			}
-			for _, item := range value.Content {
-				filterNode(item)
-			}
-		}
-	}
-	if proxyAAAAFiltered && strings.TrimSpace(yamlutil.ScalarValue(yamlutil.MapGet(dns, "ipv6"))) != "true" {
+	// Route-aware AAAA: dns.ipv6=true is always required. Starting with v1.1.1
+	// the global dual-stack switch defaults to ON, so legacy ipv6:false configs
+	// are normalized to ipv6:true without adding any per-upstream AAAA filter.
+	// The optional OFF state (written by `dns ipv6 off`) is ipv6:true plus a
+	// proxy-DoH filter; once ipv6 is true this migration leaves that choice
+	// untouched so a later init never turns a user's explicit OFF back on.
+	if strings.TrimSpace(yamlutil.ScalarValue(yamlutil.MapGet(dns, "ipv6"))) != "true" {
 		yamlutil.MapSet(dns, "ipv6", yamlutil.BoolNode(true))
 		changed = true
 	}

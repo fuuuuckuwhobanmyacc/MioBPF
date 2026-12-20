@@ -110,7 +110,7 @@ func TestMigrateAppPolicyNetworkingKeepsCustomSniffPorts(t *testing.T) {
 	}
 }
 
-func TestMigrateAppPolicyDNSAddsProxyOnlyAAAAFilter(t *testing.T) {
+func TestMigrateAppPolicyDNSDefaultsToDualStackOn(t *testing.T) {
 	p := migrationTestPaths(t)
 	old := `dns:
   enable: true
@@ -129,36 +129,45 @@ func TestMigrateAppPolicyDNSAddsProxyOnlyAAAAFilter(t *testing.T) {
 	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MigrateAppPolicyNetworking(p); err != nil {
+	res, err := MigrateAppPolicyNetworking(p)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !res.DNSChanged {
+		t.Fatal("legacy DNS config should be migrated")
 	}
 	got := readMigrationFile(t, path)
 	for _, want := range []string{
 		"enhanced-mode: redir-host",
 		"ipv6: true",
-		"https://dns.google/dns-query#PROXY&disable-qtype-28=true",
-		"https://cloudflare-dns.com/dns-query#PROXY&disable-qtype-28=true",
+		"https://dns.google/dns-query#PROXY\n",
+		"https://cloudflare-dns.com/dns-query#PROXY\n",
 		"https://dns.alidns.com/dns-query",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("migrated DNS config missing %q:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "https://dns.alidns.com/dns-query&disable") || strings.Contains(got, "https://dns.alidns.com/dns-query#PROXY") {
-		t.Fatalf("domestic/direct DNS must keep AAAA support:\n%s", got)
+	if strings.Contains(got, "disable-qtype-28=true") || strings.Contains(got, "disable-ipv6=true") {
+		t.Fatalf("legacy migration must default global dual-stack ON without AAAA filters:\n%s", got)
 	}
-	if strings.Count(got, "disable-qtype-28=true") != 3 {
-		t.Fatalf("expected the three proxy-routed entries to be filtered exactly once:\n%s", got)
+	if strings.Contains(got, "https://dns.alidns.com/dns-query#PROXY") {
+		t.Fatalf("domestic/direct DNS must stay direct:\n%s", got)
 	}
-	// After migration a user can explicitly switch DNS IPv6 off; a later init
-	// must not silently flip it back on because the markers already exist.
-	if err := os.WriteFile(path, []byte(strings.Replace(got, "ipv6: true", "ipv6: false", 1)), 0o600); err != nil {
+	// The switch's OFF state is ipv6:true plus a proxy-DoH AAAA filter. Once
+	// written, a later init/migration must preserve it instead of flipping ON.
+	off := strings.ReplaceAll(got, "#PROXY", "#PROXY&disable-qtype-28=true")
+	if err := os.WriteFile(path, []byte(off), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MigrateAppPolicyNetworking(p); err != nil {
+	second, err := MigrateAppPolicyNetworking(p)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if after := readMigrationFile(t, path); !strings.Contains(after, "ipv6: false") {
-		t.Fatalf("migration reset a user's explicit dns.ipv6=false:\n%s", after)
+	if after := readMigrationFile(t, path); after != off {
+		t.Fatalf("migration changed an explicit dual-stack OFF config:\n%s", after)
+	}
+	if second.DNSChanged {
+		t.Fatal("migration should be a no-op for an explicit dual-stack OFF config with ipv6=true")
 	}
 }
