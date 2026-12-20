@@ -62,7 +62,7 @@ keyPassword=<random password>
   - `credentials-media/MioBPF-release-credentials-20261220.txt`：含口令的凭据信封，**必须与 keystore 分开保管**。
   - `MANIFEST.txt`：记录 keystore 文件与备份 ZIP 的 SHA-256，以及离线复制状态。
 
-**当前状态（2026-12-20 20:25 更新）：** 本机恢复演练已通过：2026-12-20 在受 ACL 限制的临时目录展开备份 ZIP，使用凭据信封中的口令打开恢复的 keystore，成功读取 `miobpf-release` 且证书 SHA-256 与正式证书一致；演练副本已删除。负责人已手动把离线备份复制到 `F:\B\offline-backup`；本次复核该处 keystore ZIP 的 SHA-256 为 `274107b37de2c6d629d0c2780774a98c587a7ee81193ecd71dca8a88af974f3a`，与预期一致（凭据信封同目录单独存放）。本机 `MANIFEST.txt` 仍为 `offline_media_copy_status=PENDING_USER_ACTION`（未代改；抽检/登记由负责人确认后自行更新）。
+**当前状态（2026-12-20 20:45 更新）：** 本机恢复演练已通过：2026-12-20 在受 ACL 限制的临时目录展开备份 ZIP，使用凭据信封中的口令打开恢复的 keystore，成功读取 `miobpf-release` 且证书 SHA-256 与正式证书一致；演练副本已删除。负责人已手动把离线备份复制到 `F:\B\offline-backup`；本次复核该处 keystore ZIP 的 SHA-256 为 `274107b37de2c6d629d0c2780774a98c587a7ee81193ecd71dca8a88af974f3a`，与预期一致（凭据信封同目录单独存放）。负责人已于 2026-12-20 20:41 将 `F:\B\offline-backup\MANIFEST.txt` 的 `offline_media_copy_status` 更新为 `VERIFIED_2026-12-20`（同目录保留 `MANIFEST.txt.bak`），本机 `.release-signing/offline-backup/MANIFEST.txt` 已同步为同一内容；两处 MANIFEST 文件 SHA-256 均为 `158709c845c3cdcaa0216db0e7ce427dd313153960e33d9d8c2e0fd905c3573c`。
 
 ### 3.1 正式离线备份步骤（发布前必须完成）
 
