@@ -1,13 +1,19 @@
 # MioBPF 项目交接文档
 
-更新时间：2026-12-20 19:20（GMT+8）
+更新时间：2026-12-20 20:35（GMT+8）
 适用对象：接手继续开发、真机验证或发布的人员。
 
 ---
 
 ## 1. 项目一句话现状
 
-**v1.1.0 准备状态（2026-12-20 19:20，源码版本；未发布）：模块/控制器源码版本 v1.1.0（versionCode 20261240，见 `module/module.prop`）。提交 3 已在 v1.1.0 启动并完成本地实现：Release 改正式签名（证书 `CN=MioBPF Release, OU=Android Release Signing, O=MioBPF, C=CN`，SHA-256 `dce6099e35f01d40b06b23d90066447c565d6f0a0ab5f7911d548b61080f26e9`，详见 `docs/release-signing.md`），缺钥/缺字段时在打包前 fail-fast，绝不回退 debug；`lintRelease` gate 已开启（基线 0 errors / 52 warnings / 1 hint）。本地已构建并验证 `dist/MioBPF-Controller-v1.1.0.apk`（3,162,643 B，SHA-256 `b9cf07b9a5e128b9eb338ce4a8983024e28ef64f0e929aa83c34bfa232e2e116`）与 `dist/MioBPF-v1.1.0.zip`（29,789,502 B，SHA-256 `553625231e48fda0a4c498991d2c4dbd42749aef855766c4bd693f68254ec19f`）；尚未创建 tag / GitHub Release，线上 latest 仍为 v1.0.27，README 仍记 v1.0.27。正式 keystore 已生成并完成本机备份包恢复演练，但**离线介质副本仍待负责人手动复制/抽检**（本机 `MANIFEST.txt` 状态 `PENDING_USER_ACTION`）。发布前必须在 Release Notes 置顶：v1.0.x（debug 签名）不能覆盖安装 v1.1.0，需先卸载旧控制器 App 再重装（清除 App 本地数据，模块配置不受影响）。详见第 27 节。**
+**v1.1.1 已发布状态（2026-12-20 20:35）：模块/控制器 v1.1.1（versionCode 20261241），首个对外正式签名版本；v1.1.0 仅为内部基线（未打 tag / 未发 Release）。v1.1.1 已推送 `main` 并创建附注标签 `v1.1.1` 与 GitHub Release（<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.1>，唯一附件 `MioBPF-v1.1.1.zip`，29,787,912 B，SHA-256 `317412c052298bd23aad098fbbcf045222693eb9a05d1c2cafd8d969296cf09c`；内置控制器/本地 APK `dist/MioBPF-Controller-v1.1.1.apk` 3,162,631 B，SHA-256 `bb4f0037daf727eeb7baefca30308310006579234ee29da9fa7e083841682aad`）。代码与文档主体提交 `a219308`（`v1.1.1: default dual-stack on, root-free dns switch`）。本版改动：① `mihomoctl/internal/daemon/server.go` 的 `execAllowed` 新增精确 `dns` 分支，只放行 `dns ipv6`、`dns ipv6 on`、`dns ipv6 off`（大小写敏感），拒绝其他 `dns` 形态；App 的 `ModuleRepository.setDnsIpv6` 原本就经 `cli()` daemon-first，补白名单后不再因 `not_allowed` 回退 `RootShell`/`su`；`dnscmd.go` 的写路径原有 `withLock` / 事务回滚 / 热重载逻辑未改；测试增加允许/拒绝表与走 `cmd.Dispatch` 的 handler 用例。② 全局双栈（海外 AAAA）默认开启：`module/defaults/dns.yaml` 所有 `#PROXY` DoH 移除 `disable-qtype-28=true`；`migrateAppPolicyDNS` 只把 legacy `ipv6: false` 规范为 `ipv6: true`（不添加过滤），已有 `ipv6: true + filter` 的 OFF 配置保留；控制器设置页文案改为「默认开启」。③ `module/module.prop` 升到 `v1.1.1 / 20261241`，同一把正式 keystore 重签控制器（证书仍 `dce609…26e9`）并重编 mihomoctl；v1.1.0 两件产物原样保留未覆盖（zip `553625…c19f`，控制器 `b9cf…e116`）。验证：`go vet ./...`、`go test -count=1 ./...` 全通过；Gradle `:app:testDebugUnitTest :app:lintRelease` 成功（lint 0 errors / 52 warnings / 1 hint）、`assembleRelease` 成功；`apksigner` 验证 v1.1.1 控制器为正式证书。真机 vivo V2217A（KernelSU）：从 v1.1.0 内部构建同签名覆盖 v1.1.1 成功（`firstInstallTime` 保持 20:04:55，`lastUpdateTime` 20:28:37，配置/订阅/规则哈希不变）；在 KernelSU 将 MioBPF「超级用户」开关保持关闭时，App 设置页点击「全局双栈（海外 AAAA）」完成 OFF→ON→OFF→ON，全部成功、无 `MioBpfRoot` / Permission denied 日志，核心 PID 15226 三次热重载均不变且 `running/reachable=true`，`dns_ipv6.enabled` 与 `runtime_sha256` 同步（ON `f060e2700a4d…`、OFF `3626e2d685c5…`），`runtime_modified_at` 依次 20:29:57 / 20:30:17 / 20:30:20；隔离的全新数据目录 `mihomoctl init` 后 `dns ipv6` 读回 `enabled:true, ipv6:true`。文档：README 当前版本/下载/哈希、新增 `docs/release-notes-v1.1.1.md`、`docs/release-signing.md`、`docs/development.md`、`docs/controller.md` 已同步；真机证据在忽略目录 `build/v1.1.1-device-test/`，详见 §30。负责人已手动复制离线备份到 `F:\B\offline-backup`（keystore ZIP SHA-256 `274107…f3a` 复核一致）；本机 `MANIFEST.txt` 仍为 `PENDING_USER_ACTION`（未代改）。仍未复测：IMS/VoLTE 通话短信、Google Play 下载、分应用策略改动、节点切换、订阅更新、热点/USB 共享、长期稳定性。**
+
+**v1.1.0 真机实测完成状态（2026-12-20 20:10，历史；v1.1.0 仅内部基线，被 v1.1.1 取代）：提交 `98da83e` 已推送且 `origin/main` 与本地一致（工作区仅有本交接文档的未提交改动）；GitHub `releases/latest` 仍重定向到 `v1.0.27`，无 `v1.1.0` tag / GitHub Release，README 仍写 v1.0.27。负责人已手动把离线备份复制到 `F:\B\offline-backup`；本机复核其中 keystore 包 SHA-256 `274107b3…f3a` 与预期一致，凭据信封同目录单独存放；本机 `.release-signing/offline-backup/MANIFEST.txt` 仍为 `PENDING_USER_ACTION`（未代改）。按负责人要求，20:04–20:10 从干净状态完成第二轮真机实测（证据在被忽略的 `build/v1.1.0-clean-install/`，详见第 29 节）：20:03 完整卸载（`ksud module uninstall mihomo-ebpf` 写 remove 标记后重启）→ 确认模块目录、`/data/adb/mihomo-ebpf`、App、进程与 bpffs pin 全部消失 → 20:04 `ksud module install dist/MioBPF-v1.1.0.zip` → 内置安装器自动装入 v1.1.0 / 20261240 正式签名控制器（设备内拉回 APK 的 SHA-256 `b9cf…e116` = dist）→ 重启后模块/控制器均 v1.1.0，默认 `autostart=off`、核心未自启、daemon 常驻 → App 前台正常，force-stop 后冷启动 `COLD 283ms`、无 FATAL/ANR → 在 App 内添加 1 个订阅（25 节点，`last_status=ok`），核心运行后 `running:true`、`reachable:true`、`local/cgroup + shared_data_plane: packet_rewrite`、`shared.enabled:false`、`mode=local`、`dns_ipv6.enabled=false`。**代理链路已实测走通**：被排除的 shell UID（2000）直连 Cloudflare trace 为 `loc=CN`；未被排除的 `net.quetta.browser` UID 10386 访问同一地址为 `loc=SG / colo=SIN`（出口属新加坡），`gstatic generate_204` 返回 204 且 mihomo 日志显示 `using PROXY[[…] 🇸🇬新加坡•移联01]`。**App 界面开关实测**：点击停止 → `running:false`；再点启动 → `running:true`、pid 18929（20:09:44 起），再次 204；最终截图 `09-final-dashboard.png` 显示「运行中 / eBPF / 当前节点 新加坡·移联01」。另外，19:54–20:00 的临时回退补测覆盖了 `v1.0.27 → v1.1.0` 的签名冲突与仅卸载旧 App 两条路径（详见 29.4）；其中发现本地 `dist/MioBPF-v1.0.27.zip`（29,309,712 B，`d624a4…`）已被重建，与 GitHub 已发布 v1.0.27 附件（29,787,213 B，`6c242c…`）不同，升级测试使用从 GitHub 下载并校验的官方附件。仍待：tag/Release/README/Release Notes（本次未做对外发布动作）；未复测 IMS/VoLTE 通话短信、Google Play 下载、分应用策略改动、节点切换、热点/USB 共享、长期稳定性。**
+
+**v1.1.0 真机全新安装验收完成状态（2026-12-20 19:50，历史；已被 20:04 起的重测与第 29 节取代）：在 19:20 准备状态的基础上，提交 `98da83e` 已于 19:24 推送到 `origin/main`（工作区 clean；GitHub 恢复后复核 `origin/main=98da83e`、`releases/latest` 仍重定向到 `v1.0.27`、无 `v1.1.0` tag）。vivo V2217A 于 19:28–19:32 完成 v1.1.0「全新安装」真机验收（证据在被忽略的 `build/v1.1.0-device-test/`，详见第 28 节）：安装前 `/data/adb/modules/mihomo-ebpf`、`/data/adb/modules_update/mihomo-ebpf`、`/data/adb/mihomo-ebpf` 均不存在（旧模块与持久数据已清除，本次不是覆盖升级）；`ksud module install` 刷入 `dist/MioBPF-v1.1.0.zip`（设备端 sha256 与本地 `553625…ec19f` 一致）成功，安装器自动装好的控制器为 v1.1.0 / 20261240、正式签名（设备内 APK 的 `apksigner` 复核：V2、证书 SHA-256 `dce609…26e9`、`firstInstallTime=19:28:37`）；重启后模块为 v1.1.0 / 20261240、默认 `autostart=off` 核心未自启（`service.log`: `autostart disabled ... leaving core stopped`），daemon 常驻；核心自 19:30:33 以 pid 15993 运行、`reachable:true`、eBPF `local/cgroup` + `shared_data_plane: packet_rewrite`；HTTP 冒烟 `gstatic generate_204 → 204`、`baidu → 200`；App 前台 `MainActivity`、force-stop 后冷启动 289ms、无 FATAL EXCEPTION/ANR，运行中仪表盘截图见 `build/v1.1.0-device-test/screenshot-dashboard-running.png`。19:50 只读复核：设备仍为 v1.1.0、核心 pid 15993 自 19:30:33 持续运行且 reachable，`autostart=off`、`dns_ipv6.enabled=false`、`shared.enabled=false`、`mode=local`；`subscriptions/meta.json` 已有 3 个订阅（40/25/50 节点，`last_status=ok`，`last_updated` 19:30:29 / 19:37:53 / 19:38:27），runtime 修改时间更新为 19:38:29 / 19:50:09（19:50:09 的 SHA-256 前缀 `45b70735`）——设备在验收后仍被继续使用，这些订阅导入没有对应的工作区证据，不能据此宣称订阅/节点验收通过。**发布前仍阻塞：① 真实离线介质 keystore 副本仍未完成（本机 `MANIFEST.txt` 仍 `offline_media_copy_status=PENDING_USER_ACTION`）；② 未创建 `v1.1.0` tag / GitHub Release，README 仍写 v1.0.27，Release Notes 未写。另外本轮只验证了「旧模块+旧 App 全部清除后全新安装」；「仅卸载旧 App、保留模块配置再装 v1.1.0」与「旧 debug App 存在时模块内置安装器遇签名冲突的提示/手动安装路径」仍未验证。**
+
+**v1.1.0 准备状态（2026-12-20 19:20，历史；当时真机重装尚未验证，19:28–19:32 已补做全新安装验收，见上方与第 28 节）：模块/控制器源码版本 v1.1.0（versionCode 20261240，见 `module/module.prop`）。提交 3 已在 v1.1.0 启动并完成本地实现：Release 改正式签名（证书 `CN=MioBPF Release, OU=Android Release Signing, O=MioBPF, C=CN`，SHA-256 `dce6099e35f01d40b06b23d90066447c565d6f0a0ab5f7911d548b61080f26e9`，详见 `docs/release-signing.md`），缺钥/缺字段时在打包前 fail-fast，绝不回退 debug；`lintRelease` gate 已开启（基线 0 errors / 52 warnings / 1 hint）。本地已构建并验证 `dist/MioBPF-Controller-v1.1.0.apk`（3,162,643 B，SHA-256 `b9cf07b9a5e128b9eb338ce4a8983024e28ef64f0e929aa83c34bfa232e2e116`）与 `dist/MioBPF-v1.1.0.zip`（29,789,502 B，SHA-256 `553625231e48fda0a4c498991d2c4dbd42749aef855766c4bd693f68254ec19f`）；尚未创建 tag / GitHub Release，线上 latest 仍为 v1.0.27，README 仍记 v1.0.27。正式 keystore 已生成并完成本机备份包恢复演练，但**离线介质副本仍待负责人手动复制/抽检**（本机 `MANIFEST.txt` 状态 `PENDING_USER_ACTION`）。发布前必须在 Release Notes 置顶：v1.0.x（debug 签名）不能覆盖安装 v1.1.0，需先卸载旧控制器 App 再重装（清除 App 本地数据，模块配置不受影响）。详见第 27 节。**
 
 **v1.0.27 已发布状态（2026-12-20 19:10，历史；当时提交 3 仍挂起，现已在 v1.1.0 启动）：模块 v1.0.27、控制器 v1.0.27（versionCode 20261239，统一由 `module/module.prop` 驱动）。当前发行版 `dist/MioBPF-v1.0.27.zip`（29,787,213 B，SHA-256 `6c242c5c2319bfe7739084769e01a555e22fdfe5d49b633d3e9115d3954d555a`），GitHub Release `v1.0.27` 已发布（`releases/latest` 指向它）；README 与 `docs/development.md` 的下载/哈希已同步到 v1.0.27。v1.0.23–27 的主要演进（以 git 提交为准；第 26 节已补写本轮工程卫生与回归测试）：免 Root UDS 守护进程与常驻 daemon（`b4f6068`）、分应用策略 v2 / 三态与 UI（`f6e29ca`/`6bc0491`/`174206b`）、`hijack+redir-host+sniffer` 与动态 3gpp DNS（`8de50c0`）、Android 11 / API 30+ 与三层通话安全边界（`a08b03a`）、DNS 管辖权边界回归（`f9921e8`）、显式 AAAA / 双栈开关（`15ffcf3`/`a974fd3`/`e808339`）。**Phase 3 工程卫生与回归测试已分 6 笔独立提交完成并推送 `origin/main`（代码基线 `0283100`；当前提交见 `git log -1`），详见第 26 节：① `eccf78f` 修 `go vet`（`subcmd.go:160/164`）恢复标准 `go vet ./... && go test -count=1 ./...`，新增 `cmd/dnscmd_test.go` 锁定双栈开关，`customize.sh` 把 init stderr 写入 `install.log` 并保留退出码；② `b9d9e1f` 3gpp DNS 表驱动 + dns-guard mksh 测试 + 三个 fuzz target；③ `e0255b8` `git rm --cached -r dist/`（本地保留、注释同步、新 clone 需先跑 `build-controller.sh`）；④ `0705639` dns-guard enable/disable 边界在 Android mksh 补测（4→6 例）；⑤ `57fefec` 构建脚本去个人路径（env → PATH → 报错）；⑥ `0283100` `core update` / 手动 `rules update` 拆锁（下载移出全局锁，锁内双 SHA 比对，冲突返回 `conflict`）。** 当时未决事项与触发条件：提交 3（正式 Release 签名 + `lintRelease`）当时挂起，计划在下次开始准备大版本（如 v1.1.0）时先定正式 keystore 的生成/备份方案并完成备份与恢复验证，再实施签名与 lint 摸底（现已于 v1.1.0 启动，结果见第 27 节）。Phase 3 期间还有一次未定位的全量测试偶发 FAIL（单次 FAIL、重跑全绿，但未留下包名与报错），已登记为未决风险；发版前任何未知 FAIL 都按未通过处理，重跑全绿不得销账，复现时必须保留失败包名、测试名、报错/堆栈与完整日志（见第 26.8.2 节）。**
 
@@ -43,20 +49,24 @@ MioBPF 是面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 
 ### 2.1 本地工作区
 
 - 工作区：`D:/workspace/2026-12-18-03-10-36`
-- Git 分支：`main`（与 `origin/main` 同步）
+- Git 分支：`main`（与 `origin/main` 同步；tag `v1.1.1` 指向本发布提交；2026-12-20 20:35 发布后工作区 clean）
 - 远端：https://github.com/fuuuuckuwhobanmyacc/MioBPF（**公开仓库**，2026-12-18 16:55 由私有改为公开）
-- 最新提交：`83ab9ae`（`docs: record manual hotspot client verification as passed`）
-- 近期关键提交：
+- 最新提交：`git log -1`（v1.1.1 发布提交；代码/文档主体 `a2193082965a9610e4d46fd345e98ecf90078f53`，`v1.1.1: default dual-stack on, root-free dns switch`，另有一笔补记本节的 docs 提交）
+- 近期关键提交（新→旧）：
   | 提交 | 说明 |
   |---|---|
-  | `83ab9ae` | 文档：热点客户端手动验证通过 |
-  | `a27a3ef` | 文档：记录 v1.0.11 发布状态 |
-  | `9abdb7b` | v1.0.11 磁贴防闪烁 + 设置页代理范围 |
-  | `0c561c1` | v1.0.10 代理范围三选项 |
-  | `70821c1` | v1.0.9 模块内置控制器 APK |
-  | `31afe68` | v1.0.8 + 控制器 v1.0.4 同步 |
-- 发布渠道：GitHub Releases；当前标签 `v1.0.18`（最新，[Release](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.18)）。
-- 工作区状态：v1.0.18 / 控制器 v1.0.10 改动与发布记录已提交推送至 `origin/main`；Release `v1.0.18` 已发布。
+  | `a219308` | v1.1.1：daemon 精确放行 `dns ipv6 [on|off]`（免 root 双栈开关）、全局双栈默认开启、版本号 1.1.1 / 20261241、产物与文档 |
+  | `98da83e` | v1.1.0（内部基线，未对外发布）：正式 Release 签名、`lintRelease` gate、发布签名文档 |
+  | `4380158` | 交接文档补写第 26 节 Phase 3 |
+  | `0283100` | core/rules update：网络下载移出 CLI 全局锁 |
+  | `57fefec` | 构建脚本去个人路径（env → PATH → 报错） |
+  | `0705639` | dns-guard enable/disable 边界 Android mksh 补测 |
+  | `e0255b8` | `dist/` 停止跟踪（本地保留；新 clone 需重建） |
+  | `b9d9e1f` | 3gpp DNS 表驱动 + dns-guard mksh 测试 + 3 个 fuzz target |
+  | `eccf78f` | 恢复 `go vet`、双栈开关测试、init stderr 写入 install.log |
+  | `e808339` | v1.0.27：全局双栈开关与按线路过滤 AAAA（tag `v1.0.27`） |
+- 发布渠道：GitHub Releases；**线上最新为 `v1.1.1`**（[Release](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.1)，唯一附件 `MioBPF-v1.1.1.zip`）。`v1.1.0` 仅内部基线，无 tag/Release；`v1.0.27` 为上一个已发布版本。
+- 工作区状态：v1.1.1 源码、测试、文档已提交并推送 `origin/main`（含此前未提交的 §28–29 真机记录）；`dist/` 为本地忽略产物，v1.1.0 的两件产物原样保留未覆盖。v1.1.1 的 zip 已发布为 Release 附件；文件哈希见 §2.3 与 §30。负责人已手动把离线备份复制到 `F:\B\offline-backup`（keystore 包哈希复核一致；本机 MANIFEST 未代改）。
 
 ### 2.2 关键目录
 
@@ -72,20 +82,46 @@ MioBPF 是面向已 Root Android（arm64-v8a，Magisk / KernelSU / APatch）的 
 | `build.sh` | 构建模块 zip 并将控制器 APK 内置为 `controller/MioBPF-Controller.apk`：`bash build.sh` |
 | `build-controller.sh` | 构建控制器 APK：`bash build-controller.sh` |
 
-### 2.3 正式产物（可刷入/安装；已随本轮同步提交）
+### 2.3 当前产物（v1.1.1 已发布；v1.1.0 仅内部基线）
 
 | 产物 | 版本 | SHA-256 | 大小 |
 |---|---|---|---|
-| `dist/MioBPF-v1.0.11.zip` | 模块 v1.0.11 / versionCode 20261223，内置控制器 v1.0.6、代理范围三选项、磁贴防闪烁 | `b1261b4a3b461c381e31c7f68614e39f93903e75aec107ba9551b372a4bf1b08` | 39,719,223 B |
-| `dist/MioBPF-Controller-v1.0.6.apk` | 控制器 v1.0.6 / versionCode 7 | `1b3d5f8ea49f4ceed72eee38c24ed34b347912bec2ed53db36ba700b6cf334c2` | 12,749,969 B |
+| `dist/MioBPF-v1.1.1.zip`（**已发布**，tag `v1.1.1`） | 模块 v1.1.1 / versionCode 20261241，内置控制器 v1.1.1 / 20261241（正式签名 `dce609…26e9`） | `317412c052298bd23aad098fbbcf045222693eb9a05d1c2cafd8d969296cf09c` | 29,787,912 B |
+| `dist/MioBPF-Controller-v1.1.1.apk`（本地构建、内嵌于 zip，不单独发布） | 控制器 v1.1.1 / versionCode 20261241，正式签名 | `bb4f0037daf727eeb7baefca30308310006579234ee29da9fa7e083841682aad` | 3,162,631 B |
+| `dist/MioBPF-v1.1.0.zip`（内部基线，未发布，保留不动） | 模块 v1.1.0 / 20261240，内置控制器 v1.1.0 / 20261240 | `553625231e48fda0a4c498991d2c4dbd42749aef855766c4bd693f68254ec19f` | 29,789,502 B |
+| `dist/MioBPF-Controller-v1.1.0.apk`（内部基线，未发布，保留不动） | 控制器 v1.1.0 / 20261240 | `b9cf07b9a5e128b9eb338ce4a8983024e28ef64f0e929aa83c34bfa232e2e116` | 3,162,643 B |
 
-固定核心：`liuran001/mihomo` 提交 `319c9cd033d54082e13a4e715ba4448e9f336470`，ELF SHA-256 `d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`。
+- v1.1.1 产物为 2026-12-20 晚本地构建的最终版：`build/mihomoctl-arm64` SHA-256 `1be3baff25f918b3ffa1b023be84c1256c69fc4bf082f6657dd221f004adcc0b`；zip 19 个条目，`module.prop` / `controller/version.txt` 为 v1.1.1 / 20261241，zip 内 `controller/MioBPF-Controller.apk` 与 dist 控制器哈希一致（`bb4f…`）。构建/验签日志见被忽略的 `build/build-module-v1.1.1.log`、`build/build-controller-v1.1.1.log`、`build/controller-v1.1.1-signature-verify.txt`、`build/gradle-v1.1.1-tests-lint.log`。已上传为 GitHub Release `v1.1.1` 唯一附件（回读见 §30）。
+- `dist/` 自 `e0255b8` 起被 `.gitignore` 忽略、未入库；新 clone 需先 `bash build-controller.sh` 再 `bash build.sh`。
+- 固定核心：`liuran001/mihomo` 提交 `319c9cd033d54082e13a4e715ba4448e9f336470`，ELF SHA-256 `d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`（v1.1.1 zip 内 `bin/mihomo` 与真机安装后回读均为该哈希）。
+- 上一个已发布版本：v1.0.27（`MioBPF-v1.0.27.zip`，29,787,213 B，SHA-256 `6c242c5c2319bfe7739084769e01a555e22fdfe5d49b633d3e9115d3954d555a`，GitHub Release `v1.0.27`，控制器为 debug 签名）。v1.1.0 从未对外发布，无 tag/Release。
+- ⚠️ 本地 `dist/MioBPF-v1.0.27.zip` 实际为 29,309,712 B、SHA-256 `d624a4e481bc01943269f530fb05665f9b5795ce5dc90317fb235faf896e9d1e`，**不是** GitHub 已发布的 v1.0.27 附件；它被 2026-12-20 18:54 的本地构建覆盖，不要当作已发布 v1.0.27 包使用（升级测试用的是从 GitHub 下载并校验的官方附件 `build/v1.1.0-upgrade-test/MioBPF-v1.0.27-github.zip`，被忽略目录）。
 
-> 上表为当前产物：模块 v1.0.11 + 控制器 v1.0.6，均已随代码推送到 `origin/main` 并上传到 Release `v1.0.11`。`dist` 下保留历史版本；历史模块包仍包含旧 WebUI 文件。
 
 ---
 
-## 3. 真机当前状态（2026-12-18 最近一次验证后快照）
+## 3. 真机当前状态（2026-12-20 20:34 只读快照）
+
+设备：vivo V2217A（PD2217A，adb serial `10AC7C1BAW000NP`），Android 16 / SDK 36，内核 `5.10.246-gki-g02b2e21da816`，KernelSU，arm64-v8a。数据来自 `build/v1.1.1-device-test/`（20:23–20:34）；`build/v1.1.0-clean-install/` 是 v1.1.0 的上一轮实测（§29）。pid 等运行时会变化。
+
+| 项目 | 当前值 |
+|---|---|
+| 模块 | **v1.1.1 / versionCode 20261241**，`/data/adb/modules/mihomo-ebpf`；`bin/mihomoctl` SHA-256 `1be3baff…cc0b`，`bin/mihomo` `d4057220…acc19`，内嵌控制器 APK `bb4f0037…82aad` |
+| 控制器 App | **v1.1.1 / versionCode 20261241**，`com.miobpf.manager`；`firstInstallTime=2026-12-20 20:04:55`、`lastUpdateTime=2026-12-20 20:28:37`；签名集合 `[7b89917a]`（V2 正式签名），设备内拉回 APK SHA-256 `bb4f0037…82aad` = dist |
+| 安装/升级 | 20:23 在 v1.1.0 内部构建上同签名覆盖 v1.1.1（日志：`安装内置控制器 App v1.1.1（code 20261241）` / `控制器 App 安装完成`）；最终同一 v1.1.1 版本 `ksud` 刷新模块内 APK 后经 `adb install -r -g` 安装最终控制器（版本号相同、签名同）；配置/订阅/规则哈希未变 |
+| 开机自启动 | **关闭**（`config/autostart.conf=off`）；20:24:34 重启 `service.log`: `autostart disabled ... leaving core stopped`；daemon 常驻 |
+| 核心进程 | **运行中**：pid 15226、`started_at=2026-12-20T12:27:30Z`、`reachable:true`；`controller_version=alpha-smart-319c9cd-ebpf`；双栈开关三次热重载（20:29:57 / 20:30:17 / 20:30:20）PID 保持 15226 |
+| 出站模式 | `mode=rule`（`mihomoctl mode`）；`configured.ebpf_mode` 在 20:30–20:34 间由 `local` 变为 `hybrid` |
+| 代理范围（20:34 只读） | 20:30 实测时 `shared.enabled=false`、`mode=local`。20:34 复核：`shared.enabled=true`、`mode=both`、`raw_mode=hybrid`、`data_paths=both`、`state=active`、`declared=[swlan0,ap0,rndis0,ncm0,usb0,wlan1]`、`detected=[wlan1]`、`upstream=wlan0`，`runtime_modified_at=2026-12-20T12:32:06Z`（`runtime_sha256=495f49d1…`）；这是双栈测试之后设备上发生的后续改动，热点客户端经代理本轮未实测 |
+| 数据面 | eBPF inbound id=2 `mode=hybrid`、`local_data_plane=cgroup`、`shared_data_plane=packet_rewrite`、`self_bypass=userspace_socket_cookie`；双栈测试期间（20:30）为 id=1 `mode=local`、`shared.enabled=false` |
+| DNS | **`dns_ipv6.enabled=true` / `ipv6=true`（20:34）**；运行时 `#PROXY` DoH 无 `disable-qtype-28=true`（`config/dns.yaml` 与 `runtime/config.yaml` 的生效 URL 过滤数为 0；仅注释中有该字样）。`probe` → `private_dns_mode: off`。切换过程见 §30 |
+| 订阅 | **1 个订阅**（25 节点，`last_status=ok`，`last_updated=2026-12-20T12:06:14Z`）；名称/URL 未写入本文档；升级与双栈切换后保留 |
+| 历史代理链路实测 | `build/v1.1.0-clean-install/09-proxy-path-evidence.txt`（v1.1.0）：shell UID（2000，被排除）直连 `loc=CN`；`net.quetta.browser` UID 10386 出口 `loc=SG / colo=SIN`，gstatic 204 且日志 PROXY。v1.1.1 本轮未重复做外网出口测试 |
+| 根权限状态 | KernelSU App Profile 的 MioBPF「超级用户」开关为关闭（截图 `ksu-root-revoked.png`）；在此状态下 App 的双栈切换成功（§30） |
+| 未复测 | IMS/VoLTE 通话与短信、Google Play 下载、分应用策略改动、节点切换、订阅更新、热点/USB 客户端实际转发、长期稳定性本轮未复测 |
+### 3.1 历史快照（2026-12-18，已过时，仅供追溯）
+
+> 以下为 2026-12-18 的旧快照（v1.0.11 时期），不再代表当前设备。旧快照列出的 `/data/local/tmp/...` 备份本轮未核对是否存在，其中可能含订阅/节点敏感信息，不得提交进公开仓库。
 
 设备：vivo V2217A（PD2217A），Android 16 / SDK 36，内核 `5.10.246-gki-g02b2e21da816`，KernelSU，SELinux Enforcing，arm64-v8a，Wi-Fi `wlan1` 双栈。
 
@@ -1108,7 +1144,7 @@ mihomoctl start
 
 ## 27. v1.1.0：正式 Release 签名与 lintRelease gate（2026-12-20）
 
-> 原“提交 3”挂起项随 v1.1.0 启动。本节记录**源码与本地构建准备**：尚未创建 `v1.1.0` tag / GitHub Release，线上 latest 仍为 `v1.0.27`；离线介质副本与真机卸载重装验收仍待负责人完成/确认。
+> 原“提交 3”挂起项随 v1.1.0 启动。本节记录**源码、本地构建与发布准备**（19:20 的主体记录）：`98da83e` 已于 19:24 推送 `origin/main`；尚未创建 `v1.1.0` tag / GitHub Release，线上 latest 仍为 `v1.0.27`；离线介质副本仍待负责人完成/确认。真机重装验收已在 19:28–19:32 以「全新安装」方式完成，见第 28 节（27.3 末尾的覆盖尝试与 27.4 已据此更新）。
 
 ### 27.1 版本、签名与 lint 改动
 
@@ -1138,10 +1174,147 @@ mihomoctl start
   - `dist/MioBPF-Controller-v1.1.0.apk`：3,162,643 B，SHA-256 `b9cf07b9a5e128b9eb338ce4a8983024e28ef64f0e929aa83c34bfa232e2e116`。
   - `dist/MioBPF-v1.1.0.zip`：29,789,502 B，SHA-256 `553625231e48fda0a4c498991d2c4dbd42749aef855766c4bd693f68254ec19f`。共 19 个条目，无 keystore/凭据/备份文件；ZIP 内 `controller/MioBPF-Controller.apk` 与 `dist/MioBPF-Controller-v1.1.0.apk` 哈希一致，`module.prop` 为 `v1.1.0` / `20261240`，`controller/version.txt` 为 `1.1.0` / `20261240`。
   - 两个正式构建脚本 `build-controller.sh`、`build.sh` 均实际运行成功（为在 MinGit 缺 `sha256sum`/`chmod` 的本机跑通，测试时仅在忽略的 `build/toolshims/` 提供临时 shim，不改仓库脚本）。
-- **真机覆盖路径只做了非破坏性验证**：连接的 vivo V2217A（Android 16）当前仍装 v1.0.27 / 20261239（debug 签名）。`adb install -r` 新正式签名 APK 被系统拒绝：`INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package com.miobpf.manager signatures do not match newer version; ignoring!`；之后回读设备仍为 v1.0.27 / 20261239。**没有卸载旧 App，也未验证卸载重装后的完整流程**（会清 App 本地数据，待用户确认/手动验收）；Release Notes 必须先写清该破坏性变更。
+- **真机覆盖路径只做了非破坏性验证（19:20 当时记录；19:28–19:32 已补做全新安装验收，见第 28 节）**：连接的 vivo V2217A（Android 16）当时仍装 v1.0.27 / 20261239（debug 签名）。`adb install -r` 新正式签名 APK 被系统拒绝：`INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package com.miobpf.manager signatures do not match newer version; ignoring!`；之后回读设备仍为 v1.0.27 / 20261239。**当时没有卸载旧 App，也未验证卸载重装后的完整流程**；覆盖安装必然失败（签名不同）的结论仍成立，Release Notes 必须先写清该破坏性变更。19:28 起改为全新安装路径并已验收（安装前旧模块、旧持久数据均不存在），但未验证「仅卸载旧 App、保留模块配置」的升级路径，见 28.5。
 
-### 27.4 尚未完成（对外发布 v1.1.0 前）
+### 27.4 截至 2026-12-20 20:10 的发布前待办
 
-- 负责人手动完成真实离线备份（见 27.2）并抽检；当前仅完成本机备份包与恢复演练。
-- 在真机/目标机确认卸载旧控制器后安装 v1.1.0 正式签名 APK 的流程，以及模块内置安装器遇签名冲突时的提示与手动安装路径。
-- 决定是否/何时推送这些提交、创建 tag `v1.1.0` 与 GitHub Release，并更新 README 的“当前版本/下载/哈希”和 v1.1.0 Release Notes（置顶签名变更提示）。**本次未做这些对外动作。**
+- [已由负责人处理] 负责人已手动将离线备份复制到 `F:\B\offline-backup`（`keystore-media/MioBPF-release-keystore-v1.1.0-20261220.zip` 7,321 B，SHA-256 `274107b37de2c6d629d0c2780774a98c587a7ee81193ecd71dca8a88af974f3a` 与预期一致；`credentials-media/…txt` 同目录另存）。本机 `.release-signing/offline-backup/MANIFEST.txt` 仍写 `PENDING_USER_ACTION`，未代改；如需正式销账请负责人自行确认状态（见 27.2）。
+- [已完成 20:04–20:10] 第二轮从完全干净状态的真机实测：全新安装、重启默认、App/冷启动、订阅导入、核心启停、代理出口链路均通过，见第 29 节；19:54–20:00 另外补测了两条 `v1.0.27 → v1.1.0` 升级路径（旧 debug App 存在时的签名冲突提示与手动卸载/安装；仅卸载旧 App 后重新刷入时自动安装正式签名 App），见 29.4。
+- [已完成 19:24] 提交已推送 `origin/main`（`98da83e`；20:10 本地/远端一致，工作区仅有交接文档未提交改动）。
+- [仍待] 创建 tag `v1.1.0` 与 GitHub Release，并更新 README 的“当前版本/下载/哈希”和 v1.1.0 Release Notes（置顶签名变更提示）。目前 `releases/latest` 仍为 `v1.0.27`，README 仍写 v1.0.27。**本次文档更新未做任何对外发布动作。**
+- [仍待/本轮未复测] IMS/VoLTE 通话短信、Google Play 下载、分应用策略改动、节点切换、订阅更新、热点/USB 共享、长期稳定性。
+
+---
+
+## 28. v1.1.0 真机全新安装验收（2026-12-20 19:28–19:32；19:47–19:50 只读复核）
+
+> 本节补记 `98da83e` 推送后的真机进度，证据保存在被 `.gitignore` 忽略的 `build/v1.1.0-device-test/`（未入库；下文文件名均相对该目录）。结论只覆盖「安装前设备上已无旧模块目录与持久数据」的全新安装路径，不等同于从 v1.0.27 覆盖升级。`_live-*` 文件是本次更新文档时的只读补证。
+
+### 28.1 前置状态与安装
+
+- 设备 vivo V2217A（`00-device-model.txt`），Android 16 / SDK 36，内核 `5.10.246-gki-g02b2e21da816`（`15-mihomoctl-probe.txt`）；模块通过 `/data/adb/ksu/bin/ksud module install` 安装。
+- 安装前 `00-preinstall-module-state.txt`：`/data/adb/modules/mihomo-ebpf`、`/data/adb/modules_update/mihomo-ebpf`、`/data/adb/mihomo-ebpf` 均 `No such file or directory` → 旧模块与持久数据已被清除，本次不是覆盖升级。
+- `01-*`：`adb push dist/MioBPF-v1.1.0.zip`（29,789,502 B）到 `/data/local/tmp/`；设备端 `sha256sum` = `553625231e48fda0a4c498991d2c4dbd42749aef855766c4bd693f68254ec19f`，与本地一致。
+- `02-ksud-module-install.txt`：`ksud module install` 解包并安装到 `/data/adb/modules_update/mihomo-ebpf`；安装日志：「安装内置控制器 App v1.1.0（code 20261240）」「控制器 App 安装完成」「Done」「Module installed successfully!」。
+- `03-pm-path.txt` + `04-installed-apk-apksigner.txt` + `installed-controller-v1.1.0.apk`：从设备拉回的已安装 APK 与 `dist/MioBPF-Controller-v1.1.0.apk` SHA-256 完全相同（`b9cf07b9a5e128b9eb338ce4a8983024e28ef64f0e929aa83c34bfa232e2e116`，3,162,643 B）；dumpsys 显示 `versionName=1.1.0`、`versionCode=20261240`、`firstInstallTime=2026-12-20 19:28:37`、`lastUpdateTime=2026-12-20 19:28:37`、`apkSigningVersion=2`。`apksigner verify` → `Verifies`，V2 signer `CN=MioBPF Release, OU=Android Release Signing, O=MioBPF, C=CN`，证书 SHA-256 `dce6099e35f01d40b06b23d90066447c565d6f0a0ab5f7911d548b61080f26e9`。即内置安装器在无旧 App 的干净环境下可直接装好正式签名控制器。
+- `06-postreboot-module.txt` / `06-postreboot-app.txt`：重启后模块 `version=v1.1.0 / versionCode=20261240`，`/data/adb/modules_update/mihomo-ebpf` 已不存在；`bin/mihomoctl` SHA-256 `b4e21bdb696e1f0c4e74d4872a77829f179bd3c9d1be089861e0eb9c45596f03`，`bin/mihomo` SHA-256 `d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`（与固定核心一致）；App 仍为 v1.1.0 / 20261240，签名集合 `[7b89917a]` 保持。
+
+### 28.2 首次启动与默认值
+
+- `08-install-log.txt`：`mihomoctl init` 返回 `ok:true`，`initialized` 列出 10 个默认配置/规则文件，`preserved: []`，`app_network_migration.sniffer_changed=true`，`secret_generated=true`，`rules_auto_update_baseline=true` → 全新默认配置。
+- `07c-service-log-tail.txt`：重启后 `2026-12-20 19:29:18 autostart disabled (config/autostart.conf=off); leaving core stopped` → 新装默认关闭自启，核心未自动启动。
+- `07b-processes.txt`（19:29:54）：只有 `mihomoctl` 进程，没有 `mihomo` 核心 → 与上一条一致。
+- `09-mihomoctl-status.txt`（19:29）：`runtime_present:false`（尚未 merge）、`effective.running:false`、`autostart.enabled:false`。这是首次打开 App 前的状态。
+- App：`10-am-start.txt`（intent 已投递到已有前台实例）、`11-foreground.txt`（`topResumedActivity=.../.MainActivity`）→ 首次启动后主界面在前台；`13-clean-relaunch.txt` force-stop 后冷启动 `Status: ok / LaunchState: COLD / TotalTime: 289ms`；`19-ui-and-crash-summary.txt`：冷启动后 logcat 对 `com.miobpf.manager` 无 `FATAL EXCEPTION` / ANR，App PID 16214 存活。
+
+### 28.3 启动核心后的状态与验证
+
+- `14-mihomoctl-status-running.txt`（核心 19:30:33 启动，文件反映该时刻）：`running:true`、`reachable:true`、`pid:15993`、`controller_version: alpha-smart-319c9cd-ebpf`；eBPF inbound `mode: local`、`local_data_plane: cgroup`、`shared_data_plane: packet_rewrite`、`self_bypass: userspace_socket_cookie`；`shared.enabled:false`、`mode:local`、`raw_mode:local`、`data_paths:local`；`dns_ipv6.enabled:false`、`ipv6:true`；`runtime_modified_at: 2026-12-20T11:30:33Z`；`fragments_changed_since_merge:false`、`unmerged_fragments: []`。启动动作本身未单独存证，但状态文件、进程表与截图互相印证。
+- `15-mihomoctl-probe.txt`：`ok:true`；`oplus_gms.applicable:false`、`pins:[]`、`maps:[]`（`no Oplus netd UID limit maps pinned on this device`，该机不适用）；`result.supported:true`、`platform:linux`、`arch:arm64`、`kernel.status:ok`（`5.10.246-gki-g02b2e21da816`）、`root.status:ok`（`0`）、`cgroup2.status:warn`（`value:/sys/fs/cgroup`、`detail:"controllers: "`）、`bpffs.status:ok`。文件在 `bpffs` 字段处截断（未保存完整 JSON），以上为文件中可见内容。
+- `16-core-processes.txt`：记录脚本自身 Android shell 引号错误（`syntax error: unexpected 'done'`），**不是产品失败**；`18-processes-after-test.txt` 的进程表可补证：`service.sh`（3049）、`mihomoctl daemon run`（3054）、`mihomoctl __logpipe`（15992）、`mihomo`（15993）、`service.sh --rules-watch`（16009）、`com.miobpf.manager`（16214）。该文件为 UTF-16LE 编码。
+- `17-proxy-http-tests.txt`：`https://www.gstatic.com/generate_204 => HTTP 204 (curl_exit=0)`；`https://www.baidu.com/ => HTTP 200 (curl_exit=0)`。仅为 HTTP 连通性冒烟，不是分应用/热点/长期稳定性验证。
+- `screenshot-dashboard-running.png`（19:31，1080×2400 真机截图）：仪表盘显示「运行中 / 已运行 57s」、eBPF 徽标、CPU 0.1% / 内存 0.7%、内网 IP 192.168.1.5、累计流量 ↑180.55 KB ↓393.99 KB、出站模式「规则」、当前节点「JP-日本 01」；四主 Tab 在底部。截图已人工目检（`19-ui-and-crash-summary.txt`）；截图时已有一个已导入订阅的节点。
+
+### 28.4 验收后的设备演变（19:30–19:50 只读复核）
+
+- 19:50:17 的 `_live-check-1948.txt` / `_live-status-1948.json`（本次更新文档时只读采样）：模块仍 v1.1.0 / 20261240，App 仍 v1.1.0 / 20261240（`firstInstallTime=lastUpdateTime=19:28:37`，签名集合 `[7b89917a]`）；进程 `mihomoctl`(3054)、`mihomoctl`(15992)、`mihomo`(15993)、`com.miobpf.manager`(16214) 均在；`running:true`、`reachable:true`、`pid:15993`、`started_at=2026-12-20T11:30:33Z`（= 19:30:33 +08）；`autostart=off`、`dns_ipv6.enabled=false`、`shared.enabled=false`、`mode=local`；eBPF 仍 `local/cgroup` + `shared_data_plane:packet_rewrite`；`configured.runtime_modified_at=2026-12-20T11:50:09Z`、`runtime_sha256=45b707359818a215384ff54de76703751648c976afd8c25e76cd335b1de3a320`、`fragments_changed_since_merge:false`、`unmerged_fragments:[]`；维护统计 `sb_cg_rec_value entries=64/removed=144`（运行时字段，会变化）。
+- 同次只读查看 `/data/adb/mihomo-ebpf/subscriptions/meta.json`（未把订阅名/URL/节点写进文档）：`schema=2`，3 个订阅，节点数 40 / 25 / 50，均 `last_status=ok`、`update_mode=auto`，`last_updated` 分别为 `2026-12-20T11:30:29Z` / `11:37:53Z` / `11:38:27Z`。`runtime_modified_at` 在 19:38、19:50 均变化过，说明验收后设备仍被继续使用（导入/切换/更新）。**这些导入没有保存到 `build/v1.1.0-device-test/` 的命令或截图证据**，本文只作设备只读快照记录，不据此宣称订阅/节点/代理链路验收通过。
+
+### 28.5 结论与仍未验证
+
+- **通过（全新安装路径）**：`ksud` 刷入 v1.1.0 zip → 内置安装器在干净设备上自动安装正式签名控制器 v1.1.0（设备内 APK 哈希与 dist 一致、证书匹配） → 重启后模块生效且默认 `autostart=off`、核心未自启、daemon 常驻 → 打开 App 前台显示、冷启动无崩溃 → 核心运行 `local/cgroup` + `packet_rewrite`、reachable → HTTP 204/200 冒烟通过。签名阻塞在干净设备上不再出现。
+- **未验证（不得写成已通过）**：从 v1.0.27（debug 签名 App、已有模块数据）仅卸载旧 App、保留模块配置再刷 v1.1.0 的升级路径；旧 App 存在时模块安装器遇签名冲突的提示与手动安装路径（本次安装前旧 App 已不在，`firstInstallTime` 为本次安装时间）；订阅/节点切换、分应用策略、DNS/Play/IMS/热点/USB、长期稳定性等本轮未复测（19:50 的订阅只是设备快照）。
+- **发布状态**：见 §1 顶部与 §27.4——仍待真实离线 keystore 副本、tag `v1.1.0` / GitHub Release、README 版本与哈希、Release Notes；本次只更新交接文档并补充了被忽略的 `_live-*` 只读证据，没有做任何 git 提交/推送或对外发布动作。
+
+> **后续进展（20:04–20:10）**：上述“未验证”的升级路径、订阅/代理链路已在第 29 节补测；§3 已更新为 20:10 的当前状态。
+
+---
+
+## 29. v1.1.0 第二轮真机实测（2026-12-20 20:04–20:10）与升级路径补测（19:54–20:00）
+
+> 负责人说明已手动完成离线备份（`F:\B\offline-backup`）并要求从干净状态进行真机实测。以下证据位于被忽略的 `build/v1.1.0-clean-install/`（第二轮全新安装 + 功能实测）、`build/v1.1.0-upgrade-test/`（19:54–20:00 的升级路径补测，随后被 20:03 的完整卸载清空，再按第 29.1 节重装）。文中的文件名均相对对应目录。**⚠️ 本节及证据中的订阅名、URL、token、节点名、公网 IP 仅用于本次测试，不要提交到公开仓库。**
+
+### 29.1 从完全干净状态安装与首次重启
+
+- 20:03：`adb uninstall com.miobpf.manager` → `Success`；`ksud module uninstall mihomo-ebpf` 写入 `remove` 标记 → `adb reboot`。`01-after-clean-uninstall-reboot.txt`：`/data/adb/modules/mihomo-ebpf`、`/data/adb/modules_update/mihomo-ebpf`、`/data/adb/mihomo-ebpf`、`/dev/mihomo-ebpf`、`/sys/fs/bpf/sb_cg_rec_value` 全部 `No such file or directory`；`pm list packages com.miobpf.manager` 无输出；`ps` 无 mihomo/miobpf 进程。
+- 20:04：`adb push dist/MioBPF-v1.1.0.zip` → 设备端 `sha256sum` `553625231e48fda0a4c498991d2c4dbd42749aef855766c4bd693f68254ec19f`（与本地一致）→ `ksud module install /data/local/tmp/MioBPF-v1.1.0.zip`。`02-ksud-install-v110-clean.log`：`- 安装内置控制器 App v1.1.0（code 20261240）`、`- 控制器 App 安装完成`、`- Done`、`- Module installed successfully!`。
+- 装后 `dumpsys package`：`versionName=1.1.0`、`versionCode=20261240`、`firstInstallTime=lastUpdateTime=2026-12-20 20:04:55`、签名集合 `[7b89917a]`、`apkSigningVersion=2`。`pm path` → `/data/app/~~jkiiu1AwJ188SKEkk0JPiw==/com.miobpf.manager-YM26WiMaT4oP4DcmvJsIfw==/base.apk`；root 拷贝到 `/data/local/tmp/installed-controller-v1.1.0.apk` 后拉回为 `installed-controller-v1.1.0.apk`，SHA-256 `b9cf07b9a5e128b9eb338ce4a8983024e28ef64f0e929aa83c34bfa232e2e116`（3,162,643 B）= `dist/MioBPF-Controller-v1.1.0.apk`；即模块内置安装器在全新设备上自动装好了正式签名控制器。
+- 重启后 `03-post-reboot-check.txt` / `03-status-after-first-reboot.json`：模块 `v1.1.0 / 20261240`，`modules_update/mihomo-ebpf` 已不存在；模块内 `bin/mihomoctl` `b4e21bdb…96f03`、`bin/mihomo` `d4057220…acc19`、`controller/MioBPF-Controller.apk` `b9cf07b9…e116`；App 仍 1.1.0/20261240、签名 `[7b89917a]`。
+- `03-install-log-after-reboot.txt`：首次安装 `mihomoctl init` → `ok:true`、`preserved: []`、`initialized` 10 个默认 config/rules、`secret_generated:true`、`app_network_migration.sniffer_changed:true`（全新默认配置）。
+- `service.log`：`2026-12-20 20:05:31 autostart disabled (config/autostart.conf=off); leaving core stopped` → 新装默认关闭自启、核心未自启。进程只有 `mihomoctl`（daemon）与 App 进程（`com.miobpf.manager`），**没有 `mihomo` 核心**；`status`：`running:false`、`reachable:false`、`runtime_present:false`、`autostart.enabled:false`、`dns_ipv6.enabled:false`、`shared.enabled:false`（首次打开 App 前状态）。
+
+### 29.2 订阅、核心启动、界面
+
+- 负责人在 App 内添加 1 个订阅（名称/URL 未写入本文档）。`09-final-sub-summary.txt`：`count=1`、`node_count=25`、`last_status=ok`、`last_updated=2026-12-20T12:06:14Z`、`auto_update=false`、`update_interval_hours=24`、`update_mode=auto`；`mihomoctl sub current` 返回 `ok:true, count:1`。
+- 20:06 核心已运行（`running:true reachable:true pid=13901`；20:06:24 前后，负责人在 App 内添加订阅期间，启动点击未单独留证）；`05-running-status.json`：eBPF inbound `mode:local`、`local_data_plane:cgroup`、`shared_data_plane:packet_rewrite`、`self_bypass:userspace_socket_cookie`；`shared.enabled:false`、`mode:local`、`dns_ipv6.enabled:false`。`05-probe.json`：`kernel 5.10.246-gki-g02b2e21da816`、`root ok`、`selinux enforcing`、`private_dns_mode off`、`default_route wlan0`、`bpffs ok`、`cgroup2 warn (controllers: )`；`oplus_gms.applicable:false`（本机无 Oplus netd 限制 map）。
+- `07-cold-launch.txt`：force-stop 后 `am start -W` → `Status ok / LaunchState: COLD / TotalTime: 283ms / WaitTime: 291ms`；前台 `MainActivity`、App PID 18697；logcat 扫描无 `FATAL EXCEPTION` / ANR（`com.miobpf.manager`）。`07-app-running-with-subscription.png`：仪表盘「运行中 / 已运行 3m / eBPF / 当前节点 新加坡·移联01」。
+- **App 界面开关实测**（`08-app-toggle-stop-start.txt`）：点仪表盘开关 → CLI 查询 `running:false reachable:false pid:0`；再点 → `running:true reachable:true pid=18929`、`started_at=2026-12-20T12:09:44Z`；随后 App UID 再测 `gstatic` 仍 204。最终截图 `09-final-dashboard.png`：`运行中 / 已运行 13s / eBPF / CPU 0.4% / 内存 0.6% / 内网 IP 192.168.1.5 / 出站模式「规则」/ 当前节点「新加坡·移联01」`。
+- `09-final-status.json`：`running:true`、`reachable:true`、`pid:18929`、`fragments_changed_since_merge:false`、`autostart.enabled:false`。
+
+### 29.3 代理链路实测与“shell UID 被排除”的注意点
+
+- **注意**：`adb shell curl` 的 UID 2000 在 `app-policy` 的排除范围内（`exclude_uid_range: 0:9999`，`com.android.shell` 属 safety package）。shell 直连 `baidu` 200 / `gstatic` 超时只说明系统直连网络，**不能当作经过代理的证据**；§28.3 的 `17-proxy-http-tests.txt` 中 204/200 也只是 shell 直连的 HTTP 连通性冒烟，已在本轮更正表述。
+- 用未被排除的 App UID 实测（`net.quetta.browser`，appId 10386，`su 10386 -c '/system/bin/curl …'`）——`09-proxy-path-evidence.txt`：
+  - shell UID 2000：`https://www.cloudflare.com/cdn-cgi/trace` → `loc=CN`、`colo=SJC`（直连；精确 IP 不写入本文档）。
+  - App UID 10386：同一 URL → `loc=SG`、`colo=SIN`（经代理，出口为新加坡；精确 IP 不写入本文档）。
+  - App UID 10386：`https://www.gstatic.com/generate_204` → **HTTP 204**；`09-mihomo-proxy-log-lines.txt` 同期日志：`[TCP] 127.0.0.1:44728 --> www.gstatic.com:443 match Match using PROXY[[…] 🇸🇬新加坡•移联01]`（20:09:49、20:09:57）。
+- 已知限制：`su 10386` 只有 `uid/gid=10386`、没有正常 App 的 `inet` 等附加组；用它访问走 `cn_ip` bypass 的国内直连目标（baidu/qq）超时且无日志，不能据此判定直连分流故障。真实 App 进程的国内直连未在本轮单独测量；代理判定以 Cloudflare trace 与 mihomo 日志为准。
+- `mihomoctl delay group PROXY --timeout 5000` 返回 `ok:true`，列出 25 个节点的延迟（如默认 🇸🇬新加坡•移联01 76ms、🇯🇵日本•移联01 96ms、🇭🇰香港•移联01 132ms 等；订阅名前缀略），说明节点可达。
+
+### 29.4 升级路径补测：`v1.0.27 (debug App) → v1.1.0`（19:54–20:00，`build/v1.1.0-upgrade-test/`）
+
+> 这是负责人在 20:00 前后指出“已卸载模块和 App”之前，按 §27.4/§28.5 的“未验证”清单临时做的补测；完成后被 20:03 的完整卸载清空，再按 29.1 重测。**测试用的是从 GitHub 下载并校验的正式 v1.0.27 附件**（`MioBPF-v1.0.27-github.zip`，29,787,213 B，SHA-256 `6c242c…555a`），不是被重建的本地 `dist/MioBPF-v1.0.27.zip`（见 §2.3）。
+
+- 19:54 备份：`backup-preupgrade-data.tgz`（613,464 B，SHA-256 `ac226fa1…a8bc8`）、`backup-preupgrade-appdata.tgz`（526 B，SHA-256 `5f91a142…8d1b`，仅 `mio_controller.xml` 的 `tile_running` 缓存）。
+- 19:54 装回 v1.0.27：卸载 v1.1.0 App → 安装 `dist/MioBPF-Controller-v1.0.27.apk`（`versionCode=20261239`、`versionName=1.0.27`、签名集合 `[ba9e2015]`）→ 推送并 `ksud module install` **官方 v1.0.27 zip** → 重启。重启后模块 v1.0.27/20261239、App 1.0.27/20261239（debug 签名），`autostart=off` 核心未起；12 个跟踪文件的 SHA-256 中仅 `cache/nodes-index.json` 变化（重新生成），其余 11 个（`config/*`、`subscriptions/meta.json`、`rules/*`）全部一致，3 个订阅（40/25/50 节点）都在。
+- **路径 A：旧 debug App 还在时直接刷 v1.1.0**（`04-ksud-install-v110-over-v1027-with-old-app.log`）→ 安装器打印：
+  `- 安装内置控制器 App v1.1.0（code 20261240）`
+  `! 控制器 App 安装失败：请检查签名冲突，或手动安装 /data/adb/modules_update/mihomo-ebpf/controller/MioBPF-Controller.apk`
+  随后仍 `Module installed successfully!`。重启后模块是 v1.1.0，App 仍是 v1.0.27/20261239（签名 `[ba9e2015]`）；`data/logs/install.log` 显示 `initialized:[]`、`preserved` 含 10 个 config/rules 文件；`sub list` 仍 3 个订阅（40/25/50）；跟踪哈希同样仅 `cache/nodes-index.json` 变化。**提示里的 `modules_update` 路径在重启后已不存在**；重启后实际可用的内置 APK 在 `/data/adb/modules/mihomo-ebpf/controller/MioBPF-Controller.apk`（本轮用 root 拷贝到 `/data/local/tmp` 后拉回，`pulled-controller-from-module.apk` SHA-256 `b9cf…e116` 与 dist 一致）。
+- 手动补救（`06-manual-uninstall-old-app.log`、`07-manual-reinstall-start.json`、`07-manual-reinstall-status.json`、`post-manual-reinstall-dashboard.png`）：只 `adb uninstall com.miobpf.manager`（旧 App），模块 v1.1.0 与 `/data/adb/mihomo-ebpf` 配置/订阅/规则哈希全部保持；再把内置 APK 拖回并 `adb install -r -g` → 20:04 前 App 变回 v1.1.0/20261240、签名 `[7b89917a]`、`firstInstallTime=19:57:45`；`am start -W` 冷启动 670ms，前台 `MainActivity`，截图显示「运行中 / 新加坡·移联01」且 3 个订阅仍在；CLI `start` → pid 14246 running/reachable。
+- **路径 B：先只卸载旧 App、保留 v1.0.27 模块与配置，再刷 v1.1.0**（`08-prepare-second-cycle.log`、`08b-after-second-downgrade-check.txt`、`09-second-cycle-uninstall-app-flash-v110.log`、`10-after-second-cycle-upgrade-check.txt`、`11-final-*.json/txt`）：再次（卸载 App → `ksud` 装官方 v1.0.27 → 重启）得到 v1.0.27 模块 + 自动装上的 debug App；`adb uninstall com.miobpf.manager` 只卸 App；`ksud module install` v1.1.0 zip → 日志 `- 安装内置控制器 App v1.1.0（code 20261240）`、`- 控制器 App 安装完成`、`- Module installed successfully!`；重启后模块 v1.1.0、App v1.1.0/20261240（签名 `[7b89917a]`、`firstInstallTime=19:59:24`）；哈希仍仅 `cache/nodes-index.json` 变化；`sub list` 仍 3 个订阅（40/25/50）；`service.log` `20:00:01 autostart disabled ... leaving core stopped`；CLI `start` → pid 8741 reachable；随后按负责人要求 20:03 完整卸载清空、进入第 29.1 节重测。
+
+### 29.5 结论与剩余事项
+
+- **通过（20:04–20:10 干净状态真机实测）**：完全卸载 → ksud 刷 v1.1.0 → 内置安装器自动安装正式签名控制器（设备内 APK 哈希 = dist）→ 重启模块/控制器 v1.1.0 → 默认关闭自启、核心未自启、daemon 常驻 → App 界面显示/冷启动无崩溃 → 订阅导入 25 节点 → App 开关启停核心 → eBPF `local/cgroup + packet_rewrite` → **非排除 App UID 经 PROXY 出口 SG（trace `loc=SG/colo=SIN`），gstatic 204 且日志命中 PROXY** → App 开关停止/再启动（pid 18929）再测仍 204。负责人已在 App 中导入 1 个 25 节点订阅，最终设备保持**运行中**（pid 18929）。
+- **通过（19:54–20:00 升级路径补测）**：旧 debug App 存在时刷 v1.1.0 → 明确打印签名冲突失败提示但不阻断模块安装；仅卸载旧 App 后模块/配置/订阅/规则保留（仅缓存索引重建），手动装内置 APK 或先卸 App 再刷模块自动装 v1.1.0 正式签名 App 均可完成；两条路径数据保持，3 个订阅仍可用。
+- **仍未复测/待办**：IMS/VoLTE 通话与短信、Google Play 实际下载安装、分应用策略改动、节点切换与订阅更新、热点/USB 共享、长期稳定性。发布前仍需：创建 tag `v1.1.0` / GitHub Release、更新 README 的当前版本/下载/哈希与 v1.1.0 Release Notes（置顶签名迁移提示）。离线备份：负责人已手动复制到 `F:\B\offline-backup`（keystore 包 SHA-256 `274107b3…f3a` 与预期一致），但本机 `.release-signing/offline-backup/MANIFEST.txt` 仍为 `PENDING_USER_ACTION`、F 盘副本的 MANIFEST 也原样为 PENDING（未代改）。**本次仅更新交接文档与忽略目录证据，没有做 git 提交、tag/Release 或任何对外发布动作。**
+
+---
+
+## 30. v1.1.1：双栈开关免 Root + 全局双栈默认开启（2026-12-20，首个对外正式签名版本）
+
+> v1.1.0 是内部基线、不发布；以 v1.1.1 作为首个对外正式签名版本。代码/文档主体提交 `a219308`，发布提交（补记本节）以 `git log -1` 与 tag `v1.1.1` 为准。证据在忽略目录 `build/v1.1.1-device-test/` 及 `build/*v1.1.1*` 日志。
+
+### 30.1 改动
+
+- `mihomoctl/internal/daemon/server.go` 的 `execAllowed` 增加 `case "dns"`：只允许 `{"dns","ipv6"}`、`{"dns","ipv6","on"}`、`{"dns","ipv6","off"}`，大小写敏感、拒绝其他参数/多余参数。原因：App `ModuleRepository.setDnsIpv6` 已走 `cli()` daemon-first，但 `dns` 不在白名单 → `DaemonClient.exec` 对 `not_allowed` 返回 null → 回退 `RootShell` → 触发 `su`。补齐后不再回退；`ModuleRepository` / `RootShell` / `dnscmd.go` 的 `withLock` 与热重载均未改。读状态仍走 `status` 的 `configured.dns_ipv6`（原本就已免 root）。
+- `mihomoctl/internal/daemon/server_test.go`：`TestExecAllowlistTable` 新增允许 3 个与拒绝用例（未知子命令、非法 on/off 大小写、额外参数、flag 等）；新增 `TestHandleExecDNSIPv6ReadThroughDispatch`，用 `MIHOMO_DEV_ROOT` 临时配置走 `handleRequest("exec") → cmd.Dispatch → cmdDNS` 读回 `enabled:false/ipv6:true`（临时 config 带 `#PROXY&disable-qtype-28=true`）。
+- 默认双栈开启：`module/defaults/dns.yaml` 所有 `#PROXY` DoH 去掉 `disable-qtype-28=true`（全局 nameserver 2 条 + Play 域名 nameserver-policy 12 条 = 14 条）；注释更新为「默认开启」。`migrateAppPolicyDNS` 改为仅在 `ipv6 != true` 时设 `ipv6: true`（不再添加过滤）；`ipv6: true + filter` 的 OFF 配置保持不变。`mihomoctl/internal/cmd/dnscmd.go` / `root.go` 帮助文案与相关注释同步；`dnscmd_test.go` 仅改测试名/注释（OFF 行为语义不变）。
+- `mihomoctl/internal/rulesx/defaults_test.go`：默认 DNS 断言从“必须带 AAAA filter”改为“不得带”；`configx/app_policy_network_migration_test.go` 改为验证 legacy ipv6:false → 默认 ON 且无过滤，并验证显式 OFF（ipv6:true + filter）迁移后保持、`DNSChanged=false`。
+- `controller/app/src/main/java/...` 未改业务逻辑；`controller/app/src/main/res/values/strings.xml` 设置页「全局双栈（海外 AAAA）」说明改为「默认开启：国内与海外代理均可解析 AAAA；关闭：国内双栈、海外仅 IPv4，IPv4-only 节点安全」。
+- `module/module.prop`：`version=v1.1.1`、`versionCode=20261241`。控制器和模块同版本重建：`bash build-controller.sh` / `bash build.sh` 流程（本机用 MinGit sh + 临时 shim 与显式 `GO_BIN/GOCACHE/GOMODCACHE/GOFLAGS/GOPROXY/AAPT2` 跑通；临时 wrapper 位于忽略的 `build/run-build-v1.1.1.sh`，未改仓库脚本）；未改 keystore。`build/build-controller-v1.1.1.log` 中最终 BUILD SUCCESSFUL。
+
+### 30.2 构建产物与保留
+
+- `dist/MioBPF-v1.1.1.zip`：29,787,912 B，SHA-256 `317412c052298bd23aad098fbbcf045222693eb9a05d1c2cafd8d969296cf09c`；19 entries；`module.prop` v1.1.1/20261241；`controller/version.txt` 1.1.1/20261241；zip 内 mihomoctl SHA-256 `1be3baff25f918b3ffa1b023be84c1256c69fc4bf082f6657dd221f004adcc0b`、mihomo `d4057220…acc19`、controller `bb4f0037…82aad`。
+- `dist/MioBPF-Controller-v1.1.1.apk`：3,162,631 B，SHA-256 `bb4f0037daf727eeb7baefca30308310006579234ee29da9fa7e083841682aad`；`aapt2 badging` versionName 1.1.1 / versionCode 20261241；`apksigner`：Verifies、v2 true、1 signer、DN `CN=MioBPF Release, OU=Android Release Signing, O=MioBPF, C=CN`、证书 SHA-256 `dce6099e35f01d40b06b23d90066447c565d6f0a0ab5f7911d548b61080f26e9`（与 v1.1.0 相同证书）。最终控制器改动仅版本号与 UI 文案（因设置页出现「关闭（默认）」旧文案，重编了一次；同一 v1.1.1 构建覆盖本地 v1.1.1 产物，未发布前允许；v1.1.0 未动）。
+- `dist/MioBPF-v1.1.0.zip` 与 `dist/MioBPF-Controller-v1.1.0.apk` 原样保留（哈希 `553625…c19f` / `b9cf…e116`，大小 29,789,502 B / 3,162,643 B）；不打 v1.1.0 tag/Release。`dist/` 所有文件仍被忽略不入库。
+
+### 30.3 验证
+
+- Go：`go vet ./...` exit 0、`go test -count=1 ./...` 全通过（`build/go-vet-v1.1.1.log`、`build/go-test-v1.1.1.log`）；daemon 定向 `go test ./internal/daemon -run 'TestExecAllowlistTable|TestHandleExecDNSIPv6ReadThroughDispatch'` PASS。
+- Gradle：`assembleRelease` BUILD SUCCESSFUL（`build/build-controller-v1.1.1.log`）；`testDebugUnitTest` + `lintRelease` BUILD SUCCESSFUL，lint **0 errors / 52 warnings / 1 hint**（`build/gradle-v1.1.1-tests-lint.log`）。凭据仍来自本机未跟踪配置/正式 keystore，未打印。
+- 真机 `build/v1.1.1-device-test/`（vivo V2217A / Android 16 / KernelSU）：
+  - 升级前备份 `backup-v110-pre111-data.tgz`（575,494 B，SHA-256 `a9866c711a25881589e51da23053dc08ee1eaccdde3787cceefb7fc928ed14c1`）。20:23 `ksud module install /data/local/tmp/MioBPF-v1.1.1.zip` 覆盖 v1.1.0：安装日志「安装内置控制器 App v1.1.1（code 20261241）」「控制器 App 安装完成」；重启后 module v1.1.1/20261241、`bin/mihomoctl` `1be3baff…cc0b`、`controller` `bb4f0037…82aad`、App 1.1.1/20261241（`firstInstallTime` 仍 20:04:55，`lastUpdateTime` 20:23:55，随后最终重装为 20:28:37）；升级后 11 个配置/订阅/规则哈希与升级前完全一致（`02-after-upgrade-config-sha256.txt` 对 `00-pre-config-sha256.txt` 比较无差异）；`install.log` preserved 10 个 config/rules、`initialized: []`；重启 `autostart=off` 核心未自启。升级前 `dns_ipv6=False/True`（旧 v1.1.0 默认 OFF 配置），符合「已有配置保留」。
+  - 同一 v1.1.1 的最终 controller 重新出包后（仅 UI 文案+版本不变）：`ksud` 刷新模块内 APK，`adb install -r -g dist/MioBPF-Controller-v1.1.1.apk` 成功（`lastUpdateTime=20:28:37`）；设备内拉取 APK hash `bb4f0037…82aad`、签名 `[7b89917a]`。随后 `am start -W` 冷启动 `COLD / TotalTime 248ms`。
+  - **免 Root 双栈切换**：在 KernelSU App Profile 将 MioBPF「超级用户」开关关闭（`ksu-root-revoked.png` 为关闭态）后，在 App 设置页点击「全局双栈（海外 AAAA）」：20:29:57 OFF→ON 成功，`dns_ipv6.enabled=True / ipv6=True`，`runtime_sha=f060e2700a4d…`；20:30:17 ON→OFF 成功，`enabled=False / ipv6=True`，`runtime_sha=3626e2d685c5…`，生效 `#PROXY` DoH 行带 `disable-qtype-28=true` 共 14 条；20:30:20 OFF→ON 成功，`enabled=True`，`runtime_sha=f060e2700a4d…` 回到第一次 ON 的值、生效过滤 0 条。三次切换核心 PID 均 15226、`started_at=2026-12-20T12:27:30Z`、`running/reachable=true`，`runtime_modified_at` 分别为 20:29:57 / 20:30:17 / 20:30:20；mihomo 日志对应三次 `Start initial configuration ... complete`（热重载），无核心重启。切换后 logcat 无 `MioBpfRoot` / `Permission denied` 错误。截图 `07-after-dns-on.png`（开关 teal + toast「已开启全局双栈：国内与海外均可解析 AAAA」）、`08-ui-after-off.png`、`08-ui-final-on.png`；状态文件 `07-after-dns-on-status.json`、`08-dns-after-off-status.json`、`08-dns-after-on-again-status.json`；DNS 文本 `07-dns-yaml-after-on.txt`、`08-dns-yaml-after-off.txt`、`08-dns-yaml-final-on.txt`。
+  - 新装默认 ON（隔离验证）：`MIHOMO_DATA_DIR=/data/local/tmp/v111-fresh-data ... mihomoctl init`（临时目录，不动设备真实数据）后 `dns ipv6` 读回 `{"enabled":true,"ipv6":true,"ok":true,...}`（`06-fresh-dns-default-read.json`、`06-fresh-init-isolated.json`）；临时目录随后删除。
+  - 20:34 只读状态：核心仍 pid 15226 / running / reachable，`dns_ipv6.enabled=true`；此后设备 `configured.ebpf_mode=hybrid`、`shared.enabled=true / mode=both / raw_mode=hybrid / state=active / detected=[wlan1]`（runtime 20:32:06），是双栈测试之后的后续改动，未做热点客户端实测（见 §3）。
+  - 现有 1 个订阅（25 节点）在升级与双栈切换后保留（订阅/规则哈希未变）；v1.1.1 本轮未重复做外网出口实测（v1.1.0 的 App UID SG 出口/204 证据见 §29.3），未复测 IMS/VoLTE、Play 下载、分应用策略改动、节点切换、订阅更新、热点/USB、长期稳定性。
+
+### 30.4 文档与发布
+
+- README：`当前版本 v1.1.1`、v1.1.1 更新说明（置顶签名/卸载提示）、功能列表/CLI/设置入口、下载与 SHA-256 更新为 v1.1.1；新增 `docs/release-notes-v1.1.1.md`；`docs/release-signing.md` 更新为 v1.1.1 首个对外版本 & 检查清单 & 离线备份现状；`docs/development.md`、`docs/controller.md` 的版本/默认值/构建说明同步。
+- 发布：附注标签 `v1.1.1` + GitHub Release <https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.1>，唯一附件 `MioBPF-v1.1.1.zip`；发布后回读 `releases/latest` 指向 `v1.1.1`、asset `state=uploaded`，大小 29,787,912 B 与本地一致。v1.1.0 不发布、无 tag/Release。
+- 离线备份：负责人手动复制到 `F:\B\offline-backup` 的 keystore ZIP SHA-256 `274107…f3a` 复核一致；本机 `MANIFEST.txt` 仍 `PENDING_USER_ACTION`（未代改），负责人如需可在确认抽检/登记后更新。
