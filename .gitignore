@@ -13,5 +13,13 @@ controller/local.properties
 controller/**/build/
 controller/build/
 
+# Official Release signing material — never commit
+.release-signing/
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+
 # Preview canvas sidecar files
 *.miora

@@ -64,12 +64,14 @@ adb install -r dist/MioBPF-Controller-v1.0.23.apk
 
 ```sh
 bash build-controller.sh
-# 产物：dist/MioBPF-Controller-v1.0.6.apk
-VERSION_CODE=20261223 bash build.sh
-# 产物：dist/MioBPF-v1.0.11.zip（内含 controller/MioBPF-Controller.apk）
+# 产物：dist/MioBPF-Controller-v1.1.0.apk（需要正式 Release 签名配置，缺钥会 fail-fast）
+bash build.sh
+# 产物：dist/MioBPF-v1.1.0.zip（内含 controller/MioBPF-Controller.apk）
 # 单测：JAVA_HOME=... GRADLE_USER_HOME=D:/AgentTools/gradle-home \
 #        D:/AgentTools/_toolchain/gradle-9.9.1/bin/gradle --offline -p controller :app:testDebugUnitTest
 ```
+
+Release 签名通过 `MIOBPF_RELEASE_*` 环境变量或未跟踪的 `controller/keystore.properties` 提供（详见 [release-signing.md](release-signing.md)）；`:app:testDebugUnitTest` 不需要密钥。
 
 工具链（本机已缓存可离线构建）：Gradle 9.9.1、AGP 9.4.1、Kotlin 2.4.20、Compose BOM 2026.09.00、Miuix 0.9.4、JDK 17、Android SDK 37.2 / build-tools 37.0.0。构建脚本会自动生成 `controller/local.properties`（已忽略提交）。
 

@@ -230,7 +230,7 @@ bash build-controller.sh            # 产出本地控制器 APK（作为模块�
 bash build.sh                       # 产出模块 zip（版本号取自 module/module.prop）
 ```
 
-模块与控制器版本号统一由 `module/module.prop` 驱动（`version` / `versionCode` 同号）。依赖 Go 1.22+ 与 Android 构建环境。架构、CLI、测试与安全说明见 **[docs/development.md](docs/development.md)**。
+模块与控制器版本号统一由 `module/module.prop` 驱动（`version` / `versionCode` 同号）。依赖 Go 1.22+ 与 Android 构建环境。Release 构建需要正式签名配置（`MIOBPF_RELEASE_*` 环境变量或未跟踪的 `controller/keystore.properties`）；缺钥会 fail-fast，绝不回退 debug 签名，详见 **[docs/release-signing.md](docs/release-signing.md)**。架构、CLI、测试与安全说明见 **[docs/development.md](docs/development.md)**。
 
 ---
 
@@ -240,6 +240,7 @@ bash build.sh                       # 产出模块 zip（版本号取自 module/
 |---|---|
 | [docs/controller.md](docs/controller.md) | 控制器 App 使用说明 |
 | [docs/development.md](docs/development.md) | 架构、CLI、构建与测试、工程细节 |
+| [docs/release-signing.md](docs/release-signing.md) | 正式 Release 签名、keystore 备份/恢复与发布注意事项 |
 | [docs/handover.md](docs/handover.md) | 项目交接文档 |
 | [docs/real-device-test-2026-12-18.md](docs/real-device-test-2026-12-18.md) | 真机测试覆盖矩阵 |
 

@@ -1,13 +1,15 @@
 # MioBPF 项目交接文档
 
-更新时间：2026-12-20 19:05（GMT+8）
+更新时间：2026-12-20 19:20（GMT+8）
 适用对象：接手继续开发、真机验证或发布的人员。
 
 ---
 
 ## 1. 项目一句话现状
 
-**最新状态（2026-12-20 19:05）：模块 v1.0.27、控制器 v1.0.27（versionCode 20261239，统一由 `module/module.prop` 驱动）。当前发行版 `dist/MioBPF-v1.0.27.zip`（29,787,213 B，SHA-256 `6c242c5c2319bfe7739084769e01a555e22fdfe5d49b633d3e9115d3954d555a`），GitHub Release `v1.0.27` 已发布（`releases/latest` 指向它）；README 与 `docs/development.md` 的下载/哈希已同步到 v1.0.27。v1.0.23–27 的主要演进（以 git 提交为准，交接文档正文 26/27 节尚待补写）：免 Root UDS 守护进程与常驻 daemon（`b4f6068`）、分应用策略 v2 / 三态与 UI（`f6e29ca`/`6bc0491`/`174206b`）、`hijack+redir-host+sniffer` 与动态 3gpp DNS（`8de50c0`）、Android 11 / API 30+ 与三层通话安全边界（`a08b03a`）、DNS 管辖权边界回归（`f9921e8`）、显式 AAAA / 双栈开关（`15ffcf3`/`a974fd3`/`e808339`）。**Phase 3 工程卫生与回归测试已分 6 笔独立提交完成并推送 `origin/main`（HEAD `0283100`），详见第 26 节：① `eccf78f` 修 `go vet`（`subcmd.go:160/164`）恢复标准 `go vet ./... && go test -count=1 ./...`，新增 `cmd/dnscmd_test.go` 锁定双栈开关，`customize.sh` 把 init stderr 写入 `install.log` 并保留退出码；② `b9d9e1f` 3gpp DNS 表驱动 + dns-guard mksh 测试 + 三个 fuzz target；③ `e0255b8` `git rm --cached -r dist/`（本地保留、注释同步、新 clone 需先跑 `build-controller.sh`）；④ `0705639` dns-guard enable/disable 边界在 Android mksh 补测（4→6 例）；⑤ `57fefec` 构建脚本去个人路径（env → PATH → 报错）；⑥ `0283100` `core update` / 手动 `rules update` 拆锁（下载移出全局锁，锁内双 SHA 比对，冲突返回 `conflict`）。** 未提交、未推送的后续计划：提交 3（正式 Release keystore + `lintRelease`）已挂起，等大版本节点（如 v1.1.0）与正式 keystore 备份方案确定后再做。**
+**v1.1.0 准备状态（2026-12-20 19:20，源码版本；未发布）：模块/控制器源码版本 v1.1.0（versionCode 20261240，见 `module/module.prop`）。提交 3 已在 v1.1.0 启动并完成本地实现：Release 改正式签名（证书 `CN=MioBPF Release, OU=Android Release Signing, O=MioBPF, C=CN`，SHA-256 `dce6099e35f01d40b06b23d90066447c565d6f0a0ab5f7911d548b61080f26e9`，详见 `docs/release-signing.md`），缺钥/缺字段时在打包前 fail-fast，绝不回退 debug；`lintRelease` gate 已开启（基线 0 errors / 52 warnings / 1 hint）。本地已构建并验证 `dist/MioBPF-Controller-v1.1.0.apk`（3,162,643 B，SHA-256 `b9cf07b9a5e128b9eb338ce4a8983024e28ef64f0e929aa83c34bfa232e2e116`）与 `dist/MioBPF-v1.1.0.zip`（29,789,502 B，SHA-256 `553625231e48fda0a4c498991d2c4dbd42749aef855766c4bd693f68254ec19f`）；尚未创建 tag / GitHub Release，线上 latest 仍为 v1.0.27，README 仍记 v1.0.27。正式 keystore 已生成并完成本机备份包恢复演练，但**离线介质副本仍待负责人手动复制/抽检**（本机 `MANIFEST.txt` 状态 `PENDING_USER_ACTION`）。发布前必须在 Release Notes 置顶：v1.0.x（debug 签名）不能覆盖安装 v1.1.0，需先卸载旧控制器 App 再重装（清除 App 本地数据，模块配置不受影响）。详见第 27 节。**
+
+**v1.0.27 已发布状态（2026-12-20 19:10，历史；当时提交 3 仍挂起，现已在 v1.1.0 启动）：模块 v1.0.27、控制器 v1.0.27（versionCode 20261239，统一由 `module/module.prop` 驱动）。当前发行版 `dist/MioBPF-v1.0.27.zip`（29,787,213 B，SHA-256 `6c242c5c2319bfe7739084769e01a555e22fdfe5d49b633d3e9115d3954d555a`），GitHub Release `v1.0.27` 已发布（`releases/latest` 指向它）；README 与 `docs/development.md` 的下载/哈希已同步到 v1.0.27。v1.0.23–27 的主要演进（以 git 提交为准；第 26 节已补写本轮工程卫生与回归测试）：免 Root UDS 守护进程与常驻 daemon（`b4f6068`）、分应用策略 v2 / 三态与 UI（`f6e29ca`/`6bc0491`/`174206b`）、`hijack+redir-host+sniffer` 与动态 3gpp DNS（`8de50c0`）、Android 11 / API 30+ 与三层通话安全边界（`a08b03a`）、DNS 管辖权边界回归（`f9921e8`）、显式 AAAA / 双栈开关（`15ffcf3`/`a974fd3`/`e808339`）。**Phase 3 工程卫生与回归测试已分 6 笔独立提交完成并推送 `origin/main`（代码基线 `0283100`；当前提交见 `git log -1`），详见第 26 节：① `eccf78f` 修 `go vet`（`subcmd.go:160/164`）恢复标准 `go vet ./... && go test -count=1 ./...`，新增 `cmd/dnscmd_test.go` 锁定双栈开关，`customize.sh` 把 init stderr 写入 `install.log` 并保留退出码；② `b9d9e1f` 3gpp DNS 表驱动 + dns-guard mksh 测试 + 三个 fuzz target；③ `e0255b8` `git rm --cached -r dist/`（本地保留、注释同步、新 clone 需先跑 `build-controller.sh`）；④ `0705639` dns-guard enable/disable 边界在 Android mksh 补测（4→6 例）；⑤ `57fefec` 构建脚本去个人路径（env → PATH → 报错）；⑥ `0283100` `core update` / 手动 `rules update` 拆锁（下载移出全局锁，锁内双 SHA 比对，冲突返回 `conflict`）。** 当时未决事项与触发条件：提交 3（正式 Release 签名 + `lintRelease`）当时挂起，计划在下次开始准备大版本（如 v1.1.0）时先定正式 keystore 的生成/备份方案并完成备份与恢复验证，再实施签名与 lint 摸底（现已于 v1.1.0 启动，结果见第 27 节）。Phase 3 期间还有一次未定位的全量测试偶发 FAIL（单次 FAIL、重跑全绿，但未留下包名与报错），已登记为未决风险；发版前任何未知 FAIL 都按未通过处理，重跑全绿不得销账，复现时必须保留失败包名、测试名、报错/堆栈与完整日志（见第 26.8.2 节）。**
 
 **v1.0.22 状态（2026-12-19 14:57，历史）：模块 v1.0.22、控制器 v1.0.22（versionCode 20261234，统一由 `module/module.prop` 驱动）。第 25 节为当时成果：修复全新安装默认关闭自启时热点/USB 下联网卡晚出现无法自动代理的问题——常驻 `service.sh --rules-watch` 每 15 秒无条件静默调用 `mihomoctl shared sync`（不 grep YAML，由 `iface.ModeOf(cfg)` 判断 eBPF listener 模式，local 快速 no-op）；`shared sync` 新增 `missing_runtime` 检测（同时比对 detected、inbound declared、runtime `shared.interface`），`added` 或 `missing_runtime` 非空即 `Build→Commit→ReloadConfig` 热重载、不重启核心。vivo 真机复现故障态：热点打开后 wlan2 出现时 runtime/inbound 尚无它，约 13 秒内自动挂上 `sb_share_in/out`，无需切模式。Go 全量单测（含新增 `TestSharedSyncDelta`）通过；最终产物 `dist/MioBPF-v1.0.22.zip`（29,832,454 B，SHA-256 `45892b76a0bea3485290f7fc8f4ea28d4b46dff7bef5889583318ba041f9d5d2`）与 `dist/MioBPF-Controller-v1.0.22.apk`（1,604,991 B，SHA-256 `159513a51ae4ba1a676f6f67c4542b327e333a2fb42b02d972b8622754f66e5b`）；已提交 `3be3da4762e80c01592e5e0538d40b9182c750ef` 并推送 `origin/main`，附注标签 `v1.0.22`（tag 对象 `15b54f86b8590799871e2bba0ed0d7e004c7f709`）；GitHub Release `v1.0.22` 已发布（id `488857799`，<https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.0.22>），唯一附件 `MioBPF-v1.0.22.zip`（asset id `904817527`，29,832,454 B，`state=uploaded`，digest `sha256:45892b76a0bea3485290f7fc8f4ea28d4b46dff7bef5889583318ba041f9d5d2` 与本地一致）；API `releases/latest` 已指向 `v1.0.22`。热点客户端实际代理访问需另一台手机重连后确认。**
 
@@ -1013,7 +1015,7 @@ mihomoctl start
 
 ## 26. Phase 3：工程卫生与核心回归测试（2026-12-20）
 
-> 目标：把真机踩过的坑固化成不依赖真机的自动化断言，并把发版风险收敛到可评审、可回滚的独立提交。共 6 笔独立提交，已全部推送 `origin/main`（HEAD `0283100`）。
+> 目标：把真机踩过的坑固化成不依赖真机的自动化断言，并把发版风险收敛到可评审、可回滚的独立提交。共 6 笔独立提交，已全部推送 `origin/main`（代码基线 `0283100`；当前提交见 `git log -1`）。
 
 ### 26.1 提交边界一览
 
@@ -1081,12 +1083,65 @@ mihomoctl start
   - `core update` 的 conflict 路径在宿主无法端到端测（`ValidateConfig` 需真实 `mihomo -t`），靠代码审查 + rules 侧 conflict 单测覆盖，真机侧仅验证新 CLI 可运行。
 - **验收**：`go vet ./... && go test -count=1 ./...` 双绿；`corex`/`rulesx` `-count=5` 压测稳定；真机 arm64 新 CLI 在隔离目录可运行、`rules list`/`rules auto-update` 正常。
 
-### 26.8 挂起项与注意事项
+### 26.8 挂起项、注意事项与未决风险
 
-- **提交 3（正式 Release 签名 + release lint）已挂起**，等大版本节点（如 v1.1.0）再做：
-  - 现状：`controller/app/build.gradle.kts` 仍用 `signingConfigs.getByName("debug")`，且 `lint { abortOnError = false; checkReleaseBuilds = false }`。
-  - 目标：签名改为从环境变量或未跟踪的 `keystore.properties` 读取，**缺失时 fail-fast，绝不静默回退 debug 签名**；`.gitignore` 加 `*.jks`/`*.keystore`/`keystore.properties`；开启 `checkReleaseBuilds`/`abortOnError`，先跑一轮 `lintRelease` 摸清存量 error 量级再决定逐条修还是加精确 baseline（不做全局关门禁）。
-  - **一次性破坏性变更**：换正式签名后旧 debug 包无法覆盖安装，用户需卸载重装控制器 App。必须挑明确大版本发布，并在 Release Notes 置顶提示。模块 `customize.sh` 遇签名冲突会 `ui_print "! 控制器 App 安装失败：请检查签名冲突…"`（模块安装不中断），与该提示配套。
-  - **前置条件**：① 正式 keystore 的生成/备份方案（keystore 与密码必须离线妥善备份，丢了无法再给同包名发升级包）；② 目标版本号。
-- **偶发测试失败观察**：2026-12-20 一次全量 `go test -count=1 ./...` 出现过单次 FAIL，随后立即重跑与 `-count=5` 压测均全绿，**未定位到具体失败包与报错**（后续若复现，务必抓包名与错误栈再定位，不要让偶发 flaky 混进发布）。
 - **未做 rewrite**：`.git` 约 636 MB 保留现状，不做历史重写。
+
+#### 26.8.1 提交 3（正式 Release 签名 + `lintRelease`）：已在 v1.1.0 启动
+
+- **状态**：原挂起条件已触发——v1.1.0（2026-12-20）开始实施，实际改动、备份状态与验收见第 27 节。
+- 实施要求：Release 只使用正式签名配置（环境变量或未跟踪的 `controller/keystore.properties`；缺钥/缺字段 fail-fast，绝不回退 debug）；先定 keystore 生成/备份方案并完成恢复演练，再做 `lintRelease` 摸底并启用阻断；一次性破坏性变更（旧 debug 安装不能覆盖升级）必须在大版本 Release Notes 置顶。
+- 正式签名方案、证书指纹与离线备份/恢复流程已单独记录在 `docs/release-signing.md`；离线介质副本仍须负责人在对外发布前手动完成。
+
+#### 26.8.2 未定位的偶发测试失败（未决风险）
+
+- **已观察**：2026-12-20 一次全量 `go test -count=1 ./...` 出现过单次 FAIL，随后立即重跑与 `-count=5` 压测均全绿；**未保留失败包名、测试名与报错/堆栈，目前未定位根因**。`-count=5` 的稳定记录仅覆盖 `corex`/`rulesx`（见第 26.7 节），不代表全仓压测。该现象只能记为“未定位的偶发失败”，不能据此认定已经稳定。
+- **发版闸门**：发版前任何未知 FAIL（或非零退出）都按未通过处理，**重跑全绿不能销账**。只有定位根因并修复复测通过（或给出可靠证据证明无害），才可解除；查不清就保留为未决风险，不能让偶发 flaky 混进发布。
+- **复现时先保现场**：保留完整 stdout/stderr 与退出码、执行时间、命令（建议 `go test -count=1 -json ./...` 整份日志落盘到工作区，不入库）、`git rev-parse HEAD`、`go version`、`GOOS/GOARCH`，以及失败包名、测试名、报错与堆栈。再针对失败包/测试用 `-run` 单独重复跑并放大 `-count`（必要时加 `-shuffle=on`、`-race`），记录失败率后再判因。
+- **登记表**（后续复现追加；定位修复后补提交与验证结论）：
+
+| 日期 | 提交 / 环境 | 命令 | 失败包 / 测试 | 报错摘要 | 复现情况 | 状态 |
+|---|---|---|---|---|---|---|
+| 2026-12-20 | 未记录（Phase 3 期间） | `go test -count=1 ./...` | 未记录 | 未记录 | 单次 FAIL；重跑与 `-count=5`（仅 `corex`/`rulesx`）全绿 | 未定位 · 未决 |
+
+---
+
+## 27. v1.1.0：正式 Release 签名与 lintRelease gate（2026-12-20）
+
+> 原“提交 3”挂起项随 v1.1.0 启动。本节记录**源码与本地构建准备**：尚未创建 `v1.1.0` tag / GitHub Release，线上 latest 仍为 `v1.0.27`；离线介质副本与真机卸载重装验收仍待负责人完成/确认。
+
+### 27.1 版本、签名与 lint 改动
+
+- `module/module.prop`：`version=v1.1.0`、`versionCode=20261240`（沿用逐次递增规则）；控制器由同一文件驱动，`aapt2 dump badging` 实测 `versionName='1.1.0'`、`versionCode='20261240'`。
+- `controller/app/build.gradle.kts`：
+  - 新增独立 `release` signingConfig，按字段读取 `MIOBPF_RELEASE_STORE_FILE` / `MIOBPF_RELEASE_STORE_PASSWORD` / `MIOBPF_RELEASE_KEY_ALIAS` / `MIOBPF_RELEASE_KEY_PASSWORD` 环境变量，或未跟踪的 `controller/keystore.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`；环境变量逐项优先；`storeFile` 相对 `controller/` 解析）。
+  - 缺失任一字段时不创建 release signingConfig，`gradle.taskGraph.whenReady` 在 `packageRelease` / `bundleRelease` / `signRelease*` 等打包任务出现时抛 `GradleException` 并列出缺失字段；keystore 路径不存在时 `validateSigningRelease` 失败。**不再使用 `signingConfigs.getByName("debug")`，不存在缺钥回退 debug 签名的路径。** `:app:testDebugUnitTest`、`:app:lintRelease` 和 debug 构建不需要 release 密钥。
+  - `lint { abortOnError = true; checkReleaseBuilds = true }`。仅开启阻断，未加 baseline、未关检查、未修改任何生产代码。
+- `.gitignore`：新增 `.release-signing/`、`keystore.properties`、`*.jks`、`*.keystore`、`*.p12`、`*.pfx`；`git check-ignore` 与 `git status` 复核未跟踪任何密钥材料。
+- 文档：新增 `docs/release-signing.md`（证书指纹、签名字段、备份/恢复方案、v1.1.0 破坏性变更与发版清单）；`docs/development.md` §7 同步签名环境变量与 lint 基线。
+
+### 27.2 Keystore、备份方案与当前状态
+
+- 2026-12-20 生成正式 Release keystore：PKCS12、别名 `miobpf-release`、RSA 4096、`SHA256withRSA`、自签名；主题/签发者 `CN=MioBPF Release, OU=Android Release Signing, O=MioBPF, C=CN`；有效期 UTC 2026-12-20 11:13:21 至 2056-12-12 11:13:21（30 年）。
+- 正式证书 SHA-256：`DC:E6:09:9E:35:F0:1D:40:B0:6B:23:D9:00:66:44:7C:56:5D:6F:0A:0A:B5:F7:91:1D:54:8B:61:08:0F:26:E9`。旧 v1.0.27 APK 的签名者是 `C=US, O=Android, CN=Android Debug`（SHA-256 `ba4b51e502f9767cce0ed3579da1300fd0fde72abb7f0176c20781a212235198`），两者不同。
+- 密钥本机位置：被忽略的 `.release-signing/vault/miobpf-release.p12`（同目录有公开证书 `miobpf-release-cert.pem`、公开元数据、`RECOVERY.txt`）；本机构建凭据为被忽略的 `controller/keystore.properties`。两者已用 `icacls` 限制为仅当前 Windows 用户可访问，**均不得提交**。
+- 本地离线打包件在 `.release-signing/offline-backup/`：keystore ZIP 只含 keystore 与公开材料、不含密码（SHA-256 `274107b37de2c6d629d0c2780774a98c587a7ee81193ecd71dca8a88af974f3a`，本机 `MANIFEST.txt` 记录校验值）；凭据信封单独在 `credentials-media/`，需与 keystore 分开保管。
+- **本地恢复演练 PASS**：在受 ACL 限制的临时目录展开备份 ZIP，用单独凭据信封里的口令执行 `keytool -list -v`，成功读取 `miobpf-release` 且 SHA-256 指纹与正式证书一致；演练副本已删除。**真正的离线介质副本尚未完成**：需负责人把 keystore ZIP 复制到两块独立离线介质/位置、把凭据另行存入密码管理器或上锁地点、在离线介质上抽检恢复并私下登记；本机 `MANIFEST.txt` 仍为 `offline_media_copy_status=PENDING_USER_ACTION`。完成这些之前不得对外发布 v1.1.0。详细步骤见 `docs/release-signing.md`。
+
+### 27.3 本地验收（2026-12-20）
+
+- **Go**：`go vet ./...` 通过；`go test -count=1 ./...` 首次执行全包通过（`build/go-vet-v1.1.0.log`、`build/go-test-v1.1.0.log`，均被忽略）。本次未复现历史偶发 FAIL；历史未定位记录仍保留在 §26.8.2，发版闸门不放宽。
+- **Gradle**：带本机凭据执行 `:app:testDebugUnitTest :app:lintRelease :app:assembleRelease`，BUILD SUCCESSFUL；JVM 单测 18 个（`AppsPolicyDraftTest` 5、`FormatTest` 7、`ModelsTest` 4、`RootShellAndApiTest` 2）全通过。`lintRelease` 改前摸底和启用阻断后均为 **0 errors / 52 warnings / 1 hint**（warning 未修，未加 baseline；无 lint error 可触发阻断，但配置与任务实际执行已确认）。
+- **缺钥 fail-fast 实测**：临时隐藏 `controller/keystore.properties` 且不设 `MIOBPF_RELEASE_*` → `:app:assembleRelease` 退出码 1，日志含 `Official Release signing is not configured` 并列出缺失字段，已有 APK 的修改时间未变（未产出新包、未回退 debug）；同一缺钥状态 `:app:testDebugUnitTest :app:lintRelease` 仍 BUILD SUCCESSFUL，证明无密钥不会阻止测试/lint；`:app:assembleDebug` 也成功，签名者仍是 `CN=Android Debug`（只影响 debug，不进入 Release）。仅用 4 个环境变量（仍隐藏 properties）执行 `:app:assembleRelease --rerun-tasks` 成功。测试后已恢复凭据文件并清除临时环境变量。
+- **正式签名 APK**：`apksigner verify --verbose --print-certs` → `Verifies`，APK Signature Scheme v2 true，1 个 signer，证书 DN `CN=MioBPF Release, OU=Android Release Signing, O=MioBPF, C=CN`，证书 SHA-256 `dce6099e35f01d40b06b23d90066447c565d6f0a0ab5f7911d548b61080f26e9`（不是 debug 证书）。
+- **本地构建产物**（`dist/` 已忽略、未入库）：
+  - `dist/MioBPF-Controller-v1.1.0.apk`：3,162,643 B，SHA-256 `b9cf07b9a5e128b9eb338ce4a8983024e28ef64f0e929aa83c34bfa232e2e116`。
+  - `dist/MioBPF-v1.1.0.zip`：29,789,502 B，SHA-256 `553625231e48fda0a4c498991d2c4dbd42749aef855766c4bd693f68254ec19f`。共 19 个条目，无 keystore/凭据/备份文件；ZIP 内 `controller/MioBPF-Controller.apk` 与 `dist/MioBPF-Controller-v1.1.0.apk` 哈希一致，`module.prop` 为 `v1.1.0` / `20261240`，`controller/version.txt` 为 `1.1.0` / `20261240`。
+  - 两个正式构建脚本 `build-controller.sh`、`build.sh` 均实际运行成功（为在 MinGit 缺 `sha256sum`/`chmod` 的本机跑通，测试时仅在忽略的 `build/toolshims/` 提供临时 shim，不改仓库脚本）。
+- **真机覆盖路径只做了非破坏性验证**：连接的 vivo V2217A（Android 16）当前仍装 v1.0.27 / 20261239（debug 签名）。`adb install -r` 新正式签名 APK 被系统拒绝：`INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package com.miobpf.manager signatures do not match newer version; ignoring!`；之后回读设备仍为 v1.0.27 / 20261239。**没有卸载旧 App，也未验证卸载重装后的完整流程**（会清 App 本地数据，待用户确认/手动验收）；Release Notes 必须先写清该破坏性变更。
+
+### 27.4 尚未完成（对外发布 v1.1.0 前）
+
+- 负责人手动完成真实离线备份（见 27.2）并抽检；当前仅完成本机备份包与恢复演练。
+- 在真机/目标机确认卸载旧控制器后安装 v1.1.0 正式签名 APK 的流程，以及模块内置安装器遇签名冲突时的提示与手动安装路径。
+- 决定是否/何时推送这些提交、创建 tag `v1.1.0` 与 GitHub Release，并更新 README 的“当前版本/下载/哈希”和 v1.1.0 Release Notes（置顶签名变更提示）。**本次未做这些对外动作。**
