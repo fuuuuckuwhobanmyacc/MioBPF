@@ -192,6 +192,9 @@ func handleExec(req *Request) *Response {
 	if usesAppsApplyStdin(p.Argv) && p.Stdin == nil {
 		return newErrorResponse(req.ID, "bad_params", "apps apply requires params.stdin")
 	}
+	if usesCustomRulesStdin(p.Argv) && p.Stdin == nil {
+		return newErrorResponse(req.ID, "bad_params", "rules custom apply --stdin requires params.stdin")
+	}
 	var stdin io.Reader
 	if p.Stdin != nil {
 		stdin = strings.NewReader(*p.Stdin)
@@ -220,6 +223,10 @@ func usesHeadersStdin(argv []string) bool {
 
 func usesAppsApplyStdin(argv []string) bool {
 	return len(argv) >= 2 && argv[0] == "apps" && argv[1] == "apply"
+}
+
+func usesCustomRulesStdin(argv []string) bool {
+	return len(argv) == 4 && argv[0] == "rules" && argv[1] == "custom" && argv[2] == "apply" && argv[3] == "--stdin"
 }
 
 func hasHeadersFileArg(argv []string) bool {
@@ -311,6 +318,10 @@ func execAllowed(argv []string) bool {
 		case len(argv) == 2 && argv[1] == "auto-update":
 			return true
 		case len(argv) == 3 && argv[1] == "auto-update" && (argv[2] == "on" || argv[2] == "off"):
+			return true
+		case len(argv) == 3 && argv[1] == "custom" && argv[2] == "list":
+			return true
+		case len(argv) == 4 && argv[1] == "custom" && argv[2] == "apply" && argv[3] == "--stdin":
 			return true
 		case len(argv) >= 3 && argv[1] == "update":
 			return true

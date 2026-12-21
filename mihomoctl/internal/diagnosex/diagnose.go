@@ -186,6 +186,7 @@ func Build(p paths.Paths) *Bundle {
 		diagYAML("config/proxy-groups.yaml", p.ConfigFragment("proxy-groups.yaml"), true),
 		diagYAML("config/rules.yaml", p.ConfigFragment("rules.yaml"), true),
 		diagYAML("config/custom.yaml", p.ConfigFragment("custom.yaml"), true),
+		diagJSON("config/custom-rules.json", p.CustomRulesFile()),
 		diagText("config/app-policy.conf", p.ConfigFragment("app-policy.conf")),
 		diagJSON("subscriptions/meta.json", p.SubMeta()),
 		diagJSON("cache/nodes-index.json", p.NodesIndex()),

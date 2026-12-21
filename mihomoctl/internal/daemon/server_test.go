@@ -83,6 +83,10 @@ func TestHandleExecPolicyAndBadParams(t *testing.T) {
 	if resp.OK || resp.Error == nil || resp.Error.Code != "bad_params" {
 		t.Fatalf("apps apply without params.stdin = %#v, want bad_params", resp)
 	}
+	resp = s.handleRequest(execRequest(t, "rules", "custom", "apply", "--stdin"))
+	if resp.OK || resp.Error == nil || resp.Error.Code != "bad_params" {
+		t.Fatalf("rules custom apply without params.stdin = %#v, want bad_params", resp)
+	}
 
 	malformed := &Request{V: ProtocolVersion, ID: "x", Method: "exec", Params: json.RawMessage(`{"argv":"status"}`)}
 	if resp := s.handleRequest(malformed); resp.OK || resp.Error == nil || resp.Error.Code != "bad_params" {
@@ -107,6 +111,7 @@ func TestExecAllowlistTable(t *testing.T) {
 		{"sub", "edit", "sub-a", "--name", "b"}, {"sub", "update", "all"}, {"sub", "remove", "sub-a"},
 		{"rules", "list"}, {"rules", "auto-update"}, {"rules", "auto-update", "on"},
 		{"rules", "update", "cn_domain"}, {"rules", "update", "all"}, {"rules", "update", "--if-due"},
+		{"rules", "custom", "list"}, {"rules", "custom", "apply", "--stdin"},
 		{"core", "status"}, {"core", "update", "https://example.invalid/core"}, {"core", "rollback"},
 		{"apps", "list"}, {"apps", "set", "0:com.example", "proxy"}, {"apps", "remove", "0:com.example"},
 		{"apps", "apply", "--format", "json"},
@@ -133,6 +138,11 @@ func TestExecAllowlistTable(t *testing.T) {
 		{"sub", "remove", "x", "--headers-file", "y"},
 		{"sub", "enable", "x"}, {"sub", "disable", "x"},
 		{"rules", "auto-update", "maybe"}, {"rules", "update"},
+		{"rules", "custom"}, {"rules", "custom", "list", "x"},
+		{"rules", "custom", "apply"}, {"rules", "custom", "apply", "--stdin", "x"},
+		{"rules", "custom", "apply", "--force"}, {"rules", "custom", "add", "--stdin"},
+		{"rules", "custom", "delete", "r_0001"}, {"rules", "custom", "set-enabled", "r_0001", "on"},
+		{"rules", "custom", "list", "--stdin"}, {"rules", "custom", "apply", "--STDIN"},
 		{"core", "status", "x"}, {"core", "rollback", "x"},
 		{"apps", "set"}, {"apps", "remove"}, {"apps", "list", "x"},
 		{"shared", "sync"}, {"shared", "mode", "bad"}, {"shared", "status", "x"},
