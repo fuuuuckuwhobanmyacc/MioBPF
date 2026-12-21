@@ -206,6 +206,9 @@
     <string name="logs_core">核心日志</string>
     <string name="logs_empty">（暂无日志）</string>
 
+    <!-- Proxy hint -->
+    <string name="hint_proxy_direct">当前为直连，海外流量不会走代理。点此切换到 %1$s</string>
+
     <!-- About -->
     <string name="about_desc">MioBPF 控制器 — 面向 mihomo eBPF 模块的图形化管理器</string>
     <string name="about_github">GitHub 仓库</string>

@@ -1394,6 +1394,15 @@ mihomoctl start
 - `module/module.prop`：v1.1.3 / 20261243。控制器 App 代码未改，仅随版本号重编（正式签名不变）。
 - README：新增 v1.1.3 更新说明，v1.1.2 降为历史；下载文件名/大小/SHA-256 更新；新增 `docs/release-notes-v1.1.3.md`。
 
+### 32.2b 合并的第二批改动（同并入 v1.1.3，Release 未发）
+
+用户审查分流配置后确认的 4 项取舍，并入本版一起收口（不另开 v1.1.4）：
+
+- **补齐 Play DNS 例外**（真实缺陷）：`module/defaults/dns.yaml` 的 `nameserver-policy` 与 `configx/play_migration.go` 的 `playDNSExceptions` 原本只有 6 条，`rules.yaml` 有 8 条——漏 `+.gvt0.com`、`+.googleusercontent.com`。两处补齐；新增 `playRuleToDNSPolicyKey()` 与 `TestPlayRuleAndDNSExceptionsMatch` / `TestDefaultDNSHasAllPlayExceptions`（断言规则与 DNS 例外一一对应、defaults 含全部例外），并更新 `cmd/init_migration_test.go` 的迁移计数 6→8。老用户升级 `init` 也能补上。
+- **PROXY=DIRECT 提示条**（不做自动切换）：`AppViewModel.directProxyHintTarget()`（纯函数：核心运行 + `proxyNow=="DIRECT"` + 首个有节点的订阅 → `Smart · <name>`），`DashboardScreen.kt` / `NodesScreen.kt` 用现有 `HintCard`（error=false）显示，点击调 `selectProxy()`；新增 `R.string.hint_proxy_direct`。用户手动切走后自然消失，不抢用户意图。
+- **文档**：`docs/development.md` §4.5 补 `bypass-rule-set: [cn_ip]` 边界（入站层放行解析到中国 IP 的连接、到不了规则引擎，置顶 DOMAIN 规则对其无效）；§3.1 新增 `config/custom.yaml` 小节，核实 `DeepMerge` 语义为「map 递归、list 整体替换」——custom 的 `rules` 会覆盖默认全部规则，必须抄全（纠正了「置顶追加」的错误认知）。
+- **暂缓**：`default-nameserver` / `proxy-server-nameserver` 补 IPv6（`2400:3200::1` 等）留作后续兼容性项。
+
 ### 32.3 验证
 
 - Go：`go test -count=1 ./...` 全通过、`go vet ./...` exit 0；新增单测覆盖「首台超时不饿死回退」「默认网络优先」「全失败走公共 DNS」「命中即取消慢查询」「去重」「优先级」「诊断包 CLI 哈希」。`-race` 本机无 gcc 未跑（目标平台 `CGO_ENABLED=0` 静态，无影响）。期间 `daemon/TestServerCapsInFlightConnections` 偶发失败一次，单独连跑 3 次与随后全量均通过（时序测试，与本轮无关）。
@@ -1403,6 +1412,7 @@ mihomoctl start
 
 ### 32.4 产物与发布状态
 
-- `dist/MioBPF-v1.1.3.zip`：29,122,015 B，SHA-256 `49e0e233748ff6c9f3c8c99db92ac2e8369e3ff126075cb1f7918253dac986a5`，19 条目（与 v1.1.2 一致）；zip 内 `bin/mihomoctl` SHA-256 `73279c5f283660cdc563b667eeed27f505a915215320b5c2ba887ac1bfeebb53`（`cli.version=1.1.3` 注入已真机核对）、`controller/MioBPF-Controller.apk` SHA-256 `24500f314e306ffe94fc08df45b2950e5da9b5682d5b5e5cf33c4868c785b15e`、`bin/mihomo` SHA-256 `d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`（未变）。
+- `dist/MioBPF-v1.1.3.zip`：29,122,626 B，SHA-256 `6e64ff43e8d4f9ac5cabe5fe21cd1180a6ce8b562bad4642d7af2545c9e80c2b`，19 条目（与 v1.1.2 一致）；zip 内 `bin/mihomoctl` SHA-256 `047f8452733f3e66fc8428263c58d58a99b61f1d19b7608046584f7e36bb6a09`（`cli.version=1.1.3` 注入已真机核对）、`controller/MioBPF-Controller.apk` SHA-256 `0da49e0bcb5cbe1085355db3da3a2f19ded2f3c392d8f3e61e984706ce33decf`、`bin/mihomo` SHA-256 `d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`（未变）。
 - 构建环境：Go `D:/AgentTools/_toolchain/go/bin/go.exe`；Gradle 9.8.0；aapt2 `D:/AgentTools/_toolchain/android-sdk/build-tools/36.0.0/aapt2.exe`；SDK `D:/AgentTools/_toolchain/android-sdk`（`controller/local.properties` 已配置）；正式签名 `controller/keystore.properties`。
-- **发布状态（本节写入时）**：产物已构建、文档已更新，提交/标签/GitHub Release 尚未执行，待负责人确认后推送。
+- 上述产物哈希为**第二批改动并入后重新构建**的最终值（Play 例外 + DIRECT 提示条 + 文档；CLI 因 play_migration 改动从 `73279c5f…` 变为 `047f8452…`，控制器 APK 因提示条改动从 `24500f31…` 变为 `0da49e0b…`，ZIP 从 `49e0e233…` 变为 `6e64ff43…`）。zip 内 `defaults/dns.yaml` 已核对含 8 条 Play 例外；19 条目。
+- **发布状态（本节写入时）**：第一批提交 `e02a062` 与 tag `v1.1.3` 已推 origin/main；第二批改动尚未提交，tag 待移动（Release 未发，移动安全）；GitHub Release 待负责人创建。

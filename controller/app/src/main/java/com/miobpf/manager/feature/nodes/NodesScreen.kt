@@ -207,6 +207,14 @@ fun NodesScreen(
                 )
             }
             Spacer(Modifier.height(8.dp))
+            val directHint = viewModel.directProxyHintTarget()
+            if (directHint != null) {
+                HintCard(
+                    text = stringResource(R.string.hint_proxy_direct, directHint),
+                    onClick = { viewModel.selectProxy(directHint) },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
             if (subNames.isEmpty()) {
                 HintCard(
                     text = stringResource(R.string.nodes_no_subs),

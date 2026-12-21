@@ -201,3 +201,78 @@ func TestMigratePlayExceptionsWarnsOnMalformedFragment(t *testing.T) {
 		t.Fatalf("valid dns.yaml should still be migrated")
 	}
 }
+
+// TestPlayRuleAndDNSExceptionsMatch guards against the two exception lists
+// drifting: every DOMAIN-SUFFIX,xxx,PROXY Play rule must have a matching
+// nameserver-policy key, and vice versa.
+func TestPlayRuleAndDNSExceptionsMatch(t *testing.T) {
+	ruleKeys := map[string]bool{}
+	for _, rule := range playRuleExceptions {
+		key, ok := playRuleToDNSPolicyKey(rule)
+		if !ok {
+			t.Fatalf("play rule %q is not a DOMAIN-SUFFIX,...,PROXY rule", rule)
+		}
+		if ruleKeys[key] {
+			t.Fatalf("duplicate play rule key %q", key)
+		}
+		ruleKeys[key] = true
+	}
+	dnsKeys := map[string]bool{}
+	for _, entry := range playDNSExceptions {
+		if dnsKeys[entry.Key] {
+			t.Fatalf("duplicate DNS exception key %q", entry.Key)
+		}
+		dnsKeys[entry.Key] = true
+	}
+	for key := range ruleKeys {
+		if !dnsKeys[key] {
+			t.Errorf("play rule %q has no nameserver-policy exception", key)
+		}
+	}
+	for key := range dnsKeys {
+		if !ruleKeys[key] {
+			t.Errorf("nameserver-policy %q has no matching play rule", key)
+		}
+	}
+	if len(ruleKeys) != 8 {
+		t.Fatalf("play exceptions = %d, want 8", len(ruleKeys))
+	}
+}
+
+// TestDefaultDNSHasAllPlayExceptions ensures the shipped defaults dns.yaml
+// already carries every exception, so fresh installs do not rely on init
+// migration to add them.
+func TestDefaultDNSHasAllPlayExceptions(t *testing.T) {
+	root := findRepoRoot(t)
+	data, err := os.ReadFile(filepath.Join(root, "module", "defaults", "dns.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range playDNSExceptions {
+		if !strings.Contains(string(data), `"`+entry.Key+`"`) {
+			t.Errorf("defaults dns.yaml is missing %q", entry.Key)
+		}
+	}
+}
+
+func findRepoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// module/defaults sits at the repo root, one level above the Go module
+	// directory that contains go.mod.
+	for i := 0; i < 8; i++ {
+		if _, err := os.Stat(filepath.Join(dir, "module", "defaults", "dns.yaml")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	t.Fatalf("module/defaults/dns.yaml not found above %s", dir)
+	return ""
+}

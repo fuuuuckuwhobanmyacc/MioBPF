@@ -3,6 +3,7 @@ package configx
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -30,10 +31,24 @@ type playDNSException struct {
 var playDNSExceptions = []playDNSException{
 	{Key: "+.xn--ngstr-lra8j.com", Servers: proxyPlayDNS},
 	{Key: "+.googleapis.cn", Servers: proxyPlayDNS},
-	{Key: "+.googleapis.com", Servers: proxyPlayDNS},
+	{Key: "+.gvt0.com", Servers: proxyPlayDNS},
 	{Key: "+.gvt1.com", Servers: proxyPlayDNS},
 	{Key: "+.gvt2.com", Servers: proxyPlayDNS},
 	{Key: "+.gvt3.com", Servers: proxyPlayDNS},
+	{Key: "+.googleusercontent.com", Servers: proxyPlayDNS},
+	{Key: "+.googleapis.com", Servers: proxyPlayDNS},
+}
+
+// playRuleToDNSPolicyKey maps a DOMAIN-SUFFIX rule to its nameserver-policy
+// key. Used by the consistency test so the two exception lists cannot drift.
+func playRuleToDNSPolicyKey(rule string) (string, bool) {
+	const prefix = "DOMAIN-SUFFIX,"
+	const suffix = ",PROXY"
+	if !strings.HasPrefix(rule, prefix) || !strings.HasSuffix(rule, suffix) {
+		return "", false
+	}
+	domain := strings.TrimSuffix(strings.TrimPrefix(rule, prefix), suffix)
+	return "+." + domain, true
 }
 
 var proxyPlayDNS = []string{

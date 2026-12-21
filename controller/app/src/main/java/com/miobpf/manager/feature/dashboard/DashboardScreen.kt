@@ -123,6 +123,17 @@ fun DashboardScreen(
                 }
             }
 
+            val directHint = viewModel.directProxyHintTarget()
+            if (directHint != null) {
+                item {
+                    HintCard(
+                        text = stringResource(R.string.hint_proxy_direct, directHint),
+                        onClick = { viewModel.selectProxy(directHint) },
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+            }
+
             item {
                 ServiceCard(state = state, viewModel = viewModel, modifier = Modifier.padding(top = 12.dp))
             }

@@ -209,12 +209,12 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.1.3.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,122,015 B |
+| [MioBPF-v1.1.3.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,122,626 B |
 
 校验（当前版本）：
 
 - `MioBPF-v1.1.3.zip`
-  `49e0e233748ff6c9f3c8c99db92ac2e8369e3ff126075cb1f7918253dac986a5`
+  `6e64ff43e8d4f9ac5cabe5fe21cd1180a6ce8b562bad4642d7af2545c9e80c2b`
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 

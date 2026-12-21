@@ -163,6 +163,18 @@ listeners:
 - `rules.yaml`：`cn_ip`/`cn_domain` 使用 `type: file` 与 `__DATA_DIR__/rules/*.mrs`；Play 8 条显式 PROXY 规则位于 `RULE-SET,cn_domain,DIRECT` 之前；`RULE-SET,cn_ip,DIRECT,no-resolve`；`MATCH,PROXY`。
 - `app-policy.conf`：默认 `0:com.android.phone bypass`、`0:com.android.providers.telephony bypass`（保障 IMS/VoLTE）。
 
+**`config/custom.yaml`：高阶定制入口（默认不存在）**
+
+`mihomoctl merge` 按 `base.yaml → inbound.yaml → dns.yaml → proxy-groups.yaml → rules.yaml → custom.yaml` 顺序，用 `DeepMerge` 把 `config/*.yaml` 合并成 `runtime/config.yaml`：`config/custom.yaml`（首次安装不创建，用户自行新建）排在最后，可覆盖或补充原生 mihomo 字段，且**覆盖升级不触碰**（与其余 `config/*.yaml` 一致，真正卸载才删除）。
+
+**关键语义：`DeepMerge` 对列表是「整体替换」，不是追加。** 合并规则是「map 递归、其余（含 list）直接替换」。因此：
+
+- 在 `custom.yaml` 里写 `rules:` 会**整体替换** `rules.yaml` 的全部规则——一旦写了，默认的 Play 例外、`cn_domain` / 私网 / `cn_ip` 兜底、`MATCH,PROXY` 全部失效。**自定义规则必须把需要的默认规则一并抄全**，否则会造成分流异常或泄露。这是高阶入口，不建议普通用户使用。
+- 对 map 型字段（如 `dns.nameserver-policy`、`proxy-groups`）则是递归合并，可只补自己的键，不会丢默认键（已有键以 custom 为准）。
+- 注意 4.5 节的 `bypass-rule-set: [cn_ip]` 边界：解析到中国 IP 的连接在入站层旁路，**到不了规则引擎**，所以 `DOMAIN-SUFFIX,...,PROXY` 仅对解析到非中国 IP 的域名生效；需要域名规则绝对优先时见 4.5 节的临时清空方案。
+- 电话/IMS 豁免在 `app-policy.conf`（UID 排除），不受规则引擎影响，但自定义规则仍需自行避免误伤其它系统服务。
+- 修改后需 `mihomoctl merge` + 核心重载（或重启）生效；App 内无 custom 编辑入口，请用 root shell / 文件管理器编辑，权限 0600。
+
 ---
 
 ## 4. 订阅 / 规则事务与安全
@@ -221,6 +233,8 @@ block_dns53=false   # 可选：阻断上游接口 53（可能影响 bypass 应�
 - 若 `CANNOT_CONNECT (8)`：确认 `PROXY` 为非送中海外节点，并核实上述域名的 DNS 与规则命中。
 - `withFakeIP` 在启用 bypass 时会先解析真实 IP；必要时可临时清空 `bypass-rule-set` 对照，**不要留作默认**。
 - 更新 `cn_ip.mrs` 会重启核心（刷新 BPF map）；`cn_domain.mrs` 热重载。
+
+**`bypass-rule-set: [cn_ip]` 的边界（重要）**：入站 eBPF 层对「解析结果属于 `cn_ip`」的连接**直接旁路放行，根本不进入 `rules.yaml` 的规则引擎**。这是省电、高性能的默认设计，但意味着：任何域名只要解析到中国 IP，即使你在 `rules.yaml` 顶部写了 `DOMAIN-SUFFIX,xxx,PROXY`，也会被入站旁路盖过、不会走代理（Play 例外正是靠「海外 DoH 解析出非中国 IP」+「显式规则」双重配合才绕开该旁路）。高阶用户若需要「域名规则绝对优先」（例如某些有国内 CDN 但希望强制走代理的服务），可临时清空 `inbound.yaml` 的 `bypass-rule-set`（只保留 `rules.yaml` 里的 `RULE-SET,cn_ip,DIRECT,no-resolve` 兜底），代价是性能略降、所有连接都进规则引擎；**不建议作为默认**，改前请确认分应用策略与通话豁免不受影响。
 
 ### 4.6 ColorOS / Oplus GMS 联网限制自愈（`oplus-gms`）
 

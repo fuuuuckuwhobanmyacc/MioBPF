@@ -39,6 +39,12 @@ dns:
     "+.googleapis.com":
       - https://dns.google/dns-query#PROXY
       - https://cloudflare-dns.com/dns-query#PROXY
+    "+.gvt0.com":
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
+    "+.googleusercontent.com":
+      - https://dns.google/dns-query#PROXY
+      - https://cloudflare-dns.com/dns-query#PROXY
     "+.gvt1.com":
       - https://dns.google/dns-query#PROXY
       - https://cloudflare-dns.com/dns-query#PROXY

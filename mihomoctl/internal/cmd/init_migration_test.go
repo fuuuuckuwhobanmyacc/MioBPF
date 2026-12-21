@@ -62,7 +62,7 @@ func TestInitMigratesPlayExceptionsIdempotently(t *testing.T) {
 	if !ok || res == nil {
 		t.Fatalf("second init did not report play_migration")
 	}
-	if len(res.RulesAdded) != 8 || len(res.DNSAdded) != 6 {
+	if len(res.RulesAdded) != 8 || len(res.DNSAdded) != 8 {
 		t.Fatalf("unexpected migration counts: %+v", res)
 	}
 
@@ -75,6 +75,8 @@ func TestInitMigratesPlayExceptionsIdempotently(t *testing.T) {
 	dns := readInitFile(t, p.ConfigFragment("dns.yaml"))
 	if !strings.Contains(dns, `"+.xn--ngstr-lra8j.com":`) ||
 		!strings.Contains(dns, `"+.gvt3.com":`) ||
+		!strings.Contains(dns, `"+.gvt0.com":`) ||
+		!strings.Contains(dns, `"+.googleusercontent.com":`) ||
 		!strings.Contains(dns, `"+.keep.example":`) {
 		t.Fatalf("dns.yaml was not migrated correctly:\n%s", dns)
 	}

@@ -22,6 +22,7 @@ import com.miobpf.manager.core.ProbeItem
 import com.miobpf.manager.core.RootShell
 import com.miobpf.manager.core.RuleFileInfo
 import com.miobpf.manager.core.RulesAutoStatus
+import com.miobpf.manager.core.smartGroupName
 import com.miobpf.manager.core.removeUnresolved
 import com.miobpf.manager.core.ServiceStatus
 import com.miobpf.manager.core.SubInfo
@@ -568,6 +569,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun currentProxyTarget(): String =
         _state.value.proxyNow.ifBlank { _state.value.nodes.group("PROXY")?.defaultSelected.orEmpty() }
+
+    /**
+     * Smart group to hint when PROXY is stuck on DIRECT after the first
+     * subscription is imported. Returns null when no hint is warranted:
+     * core stopped, no subscription with nodes, or the user already selected
+     * a proxy node. Kept as a pure function so dashboard and nodes screens
+     * show the same hint without duplicating the condition.
+     */
+    fun directProxyHintTarget(): String? {
+        val st = _state.value
+        if (!st.status.running) return null
+        if (st.proxyNow.trim() != "DIRECT") return null
+        val first = st.subs.firstOrNull { it.nodeCount > 0 } ?: return null
+        return smartGroupName(first.name)
+    }
 
     private fun markPersistedSelected(target: String) {
         update { st ->
