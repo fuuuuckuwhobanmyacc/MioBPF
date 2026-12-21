@@ -68,6 +68,7 @@ fun SettingsScreen(
     onThemeChange: (String) -> Unit,
     onOpenApps: () -> Unit,
     onOpenRules: () -> Unit,
+    onOpenRouteRules: () -> Unit,
     onOpenProbe: () -> Unit,
     onOpenCore: () -> Unit,
     onOpenLogs: () -> Unit,
@@ -134,6 +135,18 @@ fun SettingsScreen(
                             title = stringResource(R.string.settings_rules),
                             summary = stringResource(R.string.settings_rules_summary),
                             onClick = { onOpenRules() },
+                        )
+                    },
+                    CardItem("route_rules") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_route_rules),
+                            summary = if (state.customRules.isNotEmpty()) {
+                                stringResource(R.string.route_rules_count, state.customRules.count { it.enabled }) +
+                                    " · " + stringResource(R.string.settings_route_rules_summary)
+                            } else {
+                                stringResource(R.string.settings_route_rules_summary)
+                            },
+                            onClick = { onOpenRouteRules() },
                         )
                     },
                     CardItem("probe") {

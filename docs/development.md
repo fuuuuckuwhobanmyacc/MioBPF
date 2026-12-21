@@ -175,6 +175,27 @@ listeners:
 - 电话/IMS 豁免在 `app-policy.conf`（UID 排除），不受规则引擎影响，但自定义规则仍需自行避免误伤其它系统服务。
 - 修改后需 `mihomoctl merge` + 核心重载（或重启）生效；App 内无 custom 编辑入口，请用 root shell / 文件管理器编辑，权限 0600。
 
+**`config/custom-rules.json`：控制器管理的自定义路由规则（v1.2.0+，默认不存在）**
+
+设置 → 代理 → 路由规则 的唯一事实源，与 `custom.yaml` 完全隔离（App 只读写此文件，手写 YAML 不受影响）。文件不存在等同空规则列表，覆盖升级 / `init` 保留：
+
+```json
+{
+  "schema": 1,
+  "rules": [
+    { "id": "r_alpha1", "enabled": true, "action": "PROXY", "type": "DOMAIN-SUFFIX", "value": "example.com", "note": "" }
+  ]
+}
+```
+
+- `action`：`PROXY` | `DIRECT` | `REJECT`；`type`：`DOMAIN-SUFFIX` | `DOMAIN` | `DOMAIN-KEYWORD` | `IP-CIDR` | `IP-CIDR6` | `DST-PORT`（单端口或 `8000-8080` 范围）。
+- CLI：`mihomoctl rules custom list` / `mihomoctl rules custom apply --stdin`（整份替换，严格 JSON：`DisallowUnknownFields`、`schema=1`、≤500 条；`withLock` + `txn` 快照 + `mihomo -t` 预检 + 失败回滚；核心运行中热重载，停止时只落盘）。App 通过 daemon 白名单免 root 调用这两个命令。
+- 注入顺序：自定义规则（按列表顺序，仅 `enabled: true`）→ Play 例外 → `cn_domain` → 私网 → `cn_ip` → `MATCH,PROXY`；IP 规则自动带 `no-resolve`。注入点位于 `configx.Build` 的 `injectCustomRules`（在 `injectSystemDNSPolicy` 之前，保证 `+.3gppnetwork.org` 永远覆盖用户规则）。
+- DNS 联动：`DOMAIN-SUFFIX` → `+.value`、`DOMAIN` → `value`；`PROXY` 用海外 `#PROXY` DoH、`DIRECT` 用国内 DoH；同名 key 覆盖 `dns.yaml` 已有条目（含 Play 例外）；`DOMAIN-KEYWORD` / IP / 端口 / `REJECT` 不写 DNS。双栈关闭（`dns.yaml` 的 `#PROXY` 条目带 `disable-qtype-28=true`）时，merge 注入的自定义 `PROXY` 条目自动追加同样过滤（`configx.HasProxyAAAAFilter` 与 `cmd/dnscmd.go` 共用）。
+- 与 `custom.yaml` 叠加时：`custom.yaml` 在 `FragmentOrder` 最后，若其中写了 `rules:` 会整体替换默认规则，但自定义规则的 `rules` 仍会 prepend 在最前；`nameserver-policy` 为 map 递归合并，`injectCustomRules` 在合并之后执行，因此自定义规则的 DNS 键会覆盖 `dns.yaml` / `custom.yaml` 的同名键（`+.3gppnetwork.org` 除外，由 `injectSystemDNSPolicy` 最后覆盖）。
+- 校验：`3gppnetwork.org` 禁止自定义；非 ASCII 域名需改用 Punycode；同 `type+value` 不同 `action` 视为冲突；同 `action` 重复自动去重。文件损坏时 `configx.Build` 报错（fail closed，不静默丢规则）。
+- 已知边界见 4.5 节：`bypass-rule-set: [cn_ip]` 下，解析到国内 IP 的目标对 `PROXY` 与 `REJECT` 均不生效。
+
 ---
 
 ## 4. 订阅 / 规则事务与安全

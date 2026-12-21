@@ -42,6 +42,7 @@ import com.miobpf.manager.feature.settings.CoreScreen
 import com.miobpf.manager.feature.settings.LogsScreen
 import com.miobpf.manager.feature.settings.ProbeScreen
 import com.miobpf.manager.feature.settings.RulesScreen
+import com.miobpf.manager.feature.settings.RouteRulesScreen
 import com.miobpf.manager.feature.settings.SettingsScreen
 import com.miobpf.manager.feature.subscriptions.SubscriptionsScreen
 import com.miobpf.manager.feature.subscriptions.SubscriptionEditorScreen
@@ -60,6 +61,7 @@ sealed interface Route {
     data object Main : Route
     data object Apps : Route
     data object Rules : Route
+    data object RouteRules : Route
     data object Probe : Route
     data object Core : Route
     data object Logs : Route
@@ -158,6 +160,7 @@ class MainActivity : ComponentActivity() {
                                 onThemeChange = { themeMode = it },
                                 onOpenApps = { push(Route.Apps) },
                                 onOpenRules = { push(Route.Rules) },
+                                onOpenRouteRules = { push(Route.RouteRules) },
                                 onOpenProbe = { push(Route.Probe) },
                                 onOpenCore = { push(Route.Core) },
                                 onOpenLogs = { push(Route.Logs) },
@@ -166,6 +169,7 @@ class MainActivity : ComponentActivity() {
                             )
                             Route.Apps -> AppsScreen(state = state, viewModel = viewModel, onBack = pop)
                             Route.Rules -> RulesScreen(state = state, viewModel = viewModel, onBack = pop)
+                            Route.RouteRules -> RouteRulesScreen(state = state, viewModel = viewModel, onBack = pop)
                             Route.Probe -> ProbeScreen(state = state, viewModel = viewModel, onBack = pop)
                             Route.Core -> CoreScreen(state = state, viewModel = viewModel, onBack = pop)
                             Route.Logs -> LogsScreen(state = state, viewModel = viewModel, onBack = pop)
@@ -207,6 +211,7 @@ private fun MainPager(
     onThemeChange: (String) -> Unit,
     onOpenApps: () -> Unit,
     onOpenRules: () -> Unit,
+    onOpenRouteRules: () -> Unit,
     onOpenProbe: () -> Unit,
     onOpenCore: () -> Unit,
     onOpenLogs: () -> Unit,
@@ -290,6 +295,7 @@ private fun MainPager(
                     onThemeChange = onThemeChange,
                     onOpenApps = onOpenApps,
                     onOpenRules = onOpenRules,
+                    onOpenRouteRules = onOpenRouteRules,
                     onOpenProbe = onOpenProbe,
                     onOpenCore = onOpenCore,
                     onOpenLogs = onOpenLogs,

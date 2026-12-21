@@ -217,6 +217,16 @@ data class AppsPolicy(
     val revision: String = "",
 )
 
+/** One controller-managed custom routing rule (config/custom-rules.json). */
+data class CustomRule(
+    val id: String = "",
+    val enabled: Boolean = true,
+    val action: String = "PROXY",
+    val type: String = "DOMAIN-SUFFIX",
+    val value: String = "",
+    val note: String = "",
+)
+
 data class CoreStatus(
     val path: String = "",
     val sha256: String = "",

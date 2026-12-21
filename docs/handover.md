@@ -1418,3 +1418,52 @@ mihomoctl start
 - **发布状态**：代码已推送 `origin/main`（当前 HEAD `a64f9d1`），附注标签 `v1.1.3` 指向 tag 对象 `9f75936bb23e7367ae61af701743896d3cd85eb9`（peel 到 `a64f9d1a68adebb7036bf85f8d20f95d44fdd73e`），`git ls-remote` 已核对。
 - GitHub Release <https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.3>：release id `491166493`，draft=false，prerelease=false，published `2026-12-21T12:20:26Z`，`releases/latest` 回读为 `v1.1.3`；唯一附件 `MioBPF-v1.1.3.zip`，asset id `915728142`，size `29122626`，state `uploaded`，digest `sha256:6e64ff43e8d4f9ac5cabe5fe21cd1180a6ce8b562bad4642d7af2545c9e80c2b`，body 长度 3087（与 `docs/release-notes-v1.1.3.md` 一致）。回读存档 `build/v1.1.3-release-api.json`。
 - v1.1.2 的 tag / Release / 附件保持不变；v1.1.1 及更早历史保留。
+
+---
+
+## 33. v1.2.0：自定义路由规则（2026-12-21）
+
+### 33.1 需求与范围
+
+- 新增「设置 → 代理 → 路由规则」：代理 / 直连 / 拦截；匹配方式 `DOMAIN-SUFFIX` / `DOMAIN` / `DOMAIN-KEYWORD` / `IP-CIDR` / `IP-CIDR6` / `DST-PORT`（支持 `8000-8080` 范围，已用 `mihomo -t` 实测确认）；多行批量添加、URL 自动归一化、启用开关、编辑、删除（二次确认）、中文错误映射与 Toast 去重。
+- 唯一事实源 `config/custom-rules.json`（schema 1，原子写入 0600），与 `custom.yaml` 隔离；缺失=空列表，升级/`init` 保留。
+- 注入顺序：自定义规则（按列表顺序）→ Play 例外 → `cn_domain` → 私网 → `cn_ip` → `MATCH,PROXY`；IP 规则带 `no-resolve`。
+- DNS 自动联动：`DOMAIN-SUFFIX`/`DOMAIN` 的 PROXY/DIRECT 写 `nameserver-policy`（PROXY 海外 `#PROXY` DoH、DIRECT 国内 DoH）；同名 key 覆盖 dns.yaml；双栈关闭时自定义 PROXY 条目追加 `&disable-qtype-28=true`；`3gppnetwork.org` 禁止自定义并由 `injectSystemDNSPolicy` 最后覆盖。
+- 评审修正（相对初始规格书）：① `REJECT` 同样受 `cn_ip` 入站旁路影响（不只是 PROXY）；② `nameserver-policy` 按域名特异性匹配、不依赖 YAML 顺序，真正要处理的是同名 key 覆盖与 3gpp 保护；③ 注入点必须在 `configx.Build` 新增 overlay（`DeepMerge` 对 list 是整体替换，不能靠 `custom.yaml`）；④ 双栈联动由 merge 读取 dns.yaml 状态动态加 filter，`HasProxyAAAAFilter` 抽到 `configx` 共享；⑤ CLI 收敛为 `rules custom list` + `rules custom apply --stdin`（与 `apps apply` 同构）；⑥ daemon `handleExec` 增加 `--stdin` 必须带 `params.stdin` 校验。
+
+### 33.2 实现（3 个提交：CLI 后端 → daemon/诊断 → 控制器 App）
+
+- **CLI 后端**：
+  - `internal/paths/paths.go`：`CustomRulesFile()`。
+  - `internal/customrules/customrules.go`（新）：模型、`Load`（缺失=空，损坏/未知字段/不支持 schema 报错 fail closed）、`Save`（`fsx.AtomicWriteFile`）、`Normalize`（域名 URL/端口/`+.`/`*.`/尾点归一化、非 ASCII 拒绝、3gpp 拒绝、IP 单地址补 `/32` `/128` 并按族归类、端口范围、ID/note 校验、≤500 条、同值同 action 去重、同值不同 action 冲突）、`RenderRules`（`TYPE,VALUE,ACTION[,no-resolve]`）、`DNSPolicy`（联动矩阵、首条优先、3gpp 跳过、双栈 filter）。
+  - `internal/configx/custom_rules.go`（新）：`HasProxyAAAAFilter`（从 `cmd/dnscmd.go` 上移共享）、`proxyAAAAOff`、`injectCustomRules`（prepend rules + 注入 DNS，在 `injectSystemDNSPolicy` 之前调用）；`configx/build.go` 接入并在 `Commit` 记录 `custom-rules.json` revision。
+  - `internal/cmd/rulescmd.go`：`cmdRulesWithStdin` + `custom` 分支；`internal/cmd/rulescustomcmd.go`（新）：`list` 与 `apply --stdin`（严格 JSON、schema、`withLock`、`txn.Capture(custom-rules.json, runtime, runtime.bak, nodes-index, revisions)`、Build/Commit、热重载失败回滚）；`cmd/root.go` 传 stdin；`cmd/dnscmd.go` 改用 `configx.HasProxyAAAAFilter`。
+  - 单测：`customrules_test.go`、`configx/custom_rules_test.go`、`cmd/rulescustomcmd_test.go`。
+- **daemon / 诊断**：
+  - `daemon/server.go`：`execAllowed` 放行 `rules custom list` 与 `rules custom apply --stdin`；`handleExec` 增加 `usesCustomRulesStdin` 校验；`server_test.go` 补正反例。
+  - `diagnosex/diagnose.go`：`diagJSON("config/custom-rules.json", ...)`；`diagnose_test.go` 覆盖 missing/ok/corrupt。
+- **控制器 App**：
+  - `core/Models.kt`：`CustomRule`；`core/ModuleRepository.kt`：`customRulesList` / `customRulesApply`。
+  - `AppViewModel.kt`：`UiState` 新增 `customRules*` 字段、`loadCustomRules`、`saveCustomRules`（整份提交、失败重新读取回滚）、中文错误映射。
+  - `feature/settings/RouteRulesScreen.kt`（新）：列表/空态/卡片/开关/编辑/删除确认/添加编辑弹窗（类型与匹配方式 `SelectionTabs`、多行输入、示例提示、cn_ip 提示、前端归一化与校验）。
+  - `SettingsScreen.kt` 加「路由规则」入口；`MainActivity.kt` 加 `Route.RouteRules`；`strings.xml` 新增文案。
+  - `module/module.prop`：v1.2.0 / 20261250。
+
+### 33.3 验证
+
+- Go：`go test -count=1 ./...` 全通过、`go vet ./...` exit 0（含新增 `customrules` 包与 daemon/diagnose 用例）。
+- 控制器：Gradle 9.8.0 `assembleRelease` 成功（正式签名不变）。
+- 真机（vivo V2217A，Android 16，KernelSU，`su` 可用）：
+  - 隔离目录（`/data/local/tmp/miobpf-v120` + 真实核心 + v1.2.0 CLI）：核心关闭时 apply 成功（`validated: true`、`hot_reloaded: false`）；归一化与注入顺序、DNS 联动、双栈 off/on 增删 `disable-qtype-28=true`、禁用项不注入、非法输入（3gpp / 冲突 / 未知字段）拒绝且状态不变、`init` 重跑保留均验证通过。
+  - 隔离核心运行中（PID 21706）：`DST-PORT,443,REJECT` 生效时经 mixed-port 访问 HTTPS 被拒；禁用后 `hot_reloaded: true`、PID 不变、curl 恢复 HTTP 200。
+  - 生产模块升级到 v1.2.0（模块文件覆盖 + daemon 重启 + `adb install -r` v1.2.0 APK）：App 免 root 完成列表加载、添加（`Test2.Example.COM` → `test2.example.com`、ID `r_b312d521a2bf`）、开关停用、删除；均经 UDS daemon 落盘，无 su 弹窗。测试后已删除 `custom-rules.json` 并 `merge` 恢复 runtime，核心保持停止。
+  - 踩坑记录：模块文件用 `cp -a` 从 `/data/local/tmp` 覆盖时保留了 0644 权限，导致 `mihomo -t` 报 `permission denied`；已 `chmod 755` + `chown -R root:root` 修复。正式 ZIP 刷入由安装器处理权限，不受影响。另 `uiautomator dump` 在该机被系统 Killed，改用 `screencap` + 坐标点击完成 UI 验收。
+  - 未复测：v1.0.x 迁移、纯 IPv6 环境、长期稳定性。
+- 规则格式踩坑：mihomo 规则为 `TYPE,VALUE,ACTION[,no-resolve]`（如 `DOMAIN-SUFFIX,example.com,PROXY`），初版误写为 `ACTION,TYPE,VALUE`，被真机 `mihomo -t` 捕获并修正，单测已覆盖。
+
+### 33.4 产物与发布状态
+
+- `dist/MioBPF-v1.2.0.zip`：29,160,346 B，SHA-256 `37bcb520de59192791c89c446ce2134622b21742819b8dd8f7c624abfe760a99`，19 条目。
+- 包内 `bin/mihomoctl`：`d7f76c2c504473c45f25a7b189bb1f4601b7dd455e336e7b790ee953686024b8`（`cli.version=1.2.0` 注入）；`controller/MioBPF-Controller.apk`：`6556212893fd39f7c37f624d411c4f15b8ecff6d8acfc620685eb9e054348513`（badging 1.2.0 / 20261250）；`bin/mihomo`：`d4057220…`（未变）。
+- 提交：3 个提交（CLI 后端 / daemon+诊断 / 控制器 App+文档+版本），tag `v1.2.0`；GitHub Release 与附件上传状态见提交后的发布记录。
+- 已知边界：`bypass-rule-set: [cn_ip]` 下解析到国内 IP 的目标对 `PROXY` 与 `REJECT` 均不生效（仅 `DIRECT` 结果一致）；纯 IPv6 nameserver 兼容性仍为后续项。

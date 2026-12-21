@@ -483,6 +483,52 @@ class ModuleRepository {
         if (!r.ok) cliErr(r)
     }
 
+    // ---- custom routing rules ----
+
+    suspend fun customRulesList(): Pair<List<CustomRule>, String> {
+        val j = cli("rules", "custom", "list").requireOk()
+        return parseCustomRules(j) to j.optString("revision", "")
+    }
+
+    suspend fun customRulesApply(rules: List<CustomRule>): Pair<List<CustomRule>, String> {
+        val arr = JSONArray()
+        for (r in rules) {
+            arr.put(
+                JSONObject()
+                    .put("id", r.id)
+                    .put("enabled", r.enabled)
+                    .put("action", r.action)
+                    .put("type", r.type)
+                    .put("value", r.value)
+                    .put("note", r.note)
+            )
+        }
+        val payload = JSONObject().put("schema", 1).put("rules", arr).toString()
+        val res = cli("rules", "custom", "apply", "--stdin", timeoutSec = 60, stdin = payload)
+        if (!res.ok) cliErr(res)
+        val j = res.json ?: return customRulesList()
+        return parseCustomRules(j) to j.optString("revision", "")
+    }
+
+    private fun parseCustomRules(j: JSONObject): List<CustomRule> {
+        val arr = j.optJSONArray("rules") ?: return emptyList()
+        val out = ArrayList<CustomRule>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out.add(
+                CustomRule(
+                    id = o.optString("id"),
+                    enabled = o.optBoolean("enabled", true),
+                    action = o.optString("action", "PROXY"),
+                    type = o.optString("type", "DOMAIN-SUFFIX"),
+                    value = o.optString("value"),
+                    note = o.optString("note"),
+                )
+            )
+        }
+        return out
+    }
+
     // ---- probe / diagnose ----
 
     suspend fun probe(): List<ProbeItem> {

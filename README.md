@@ -5,12 +5,26 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.1.3**（内置控制器 v1.1.3，与模块同版本号；正式发布签名）
+- 当前版本：**模块 v1.2.0**（内置控制器 v1.2.0，与模块同版本号；正式发布签名）
 - 许可证：**GPL-3.0-only**（GNU General Public License v3.0，仅限第 3 版；见 [LICENSE](LICENSE)）
 - 适用：**Android 11+ / API 30+** · arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
-## v1.1.3 更新说明
+## v1.2.0 更新说明
+
+> **升级前必读**：v1.2.0 与 v1.1.1 / v1.1.2 / v1.1.3 使用同一正式发布签名，覆盖刷入即可，无需卸载 App；配置、订阅、规则保留。v1.0.x（含 v1.0.27）的 debug 签名 App 仍无法直接覆盖安装：请**先卸载旧版 MioBPF App**（卸载会清除 App 本地数据；`/data/adb/mihomo-ebpf` 的模块配置、订阅、规则不受影响，仍建议先备份），再刷入 v1.2.0 模块并重启；内置安装器会自动装好正式签名的 v1.2.0 控制器。
+
+- **自定义路由规则**：设置 → 代理 → **路由规则**，可添加代理 / 直连 / 拦截规则，匹配方式支持域名及子域名、完整域名、域名关键词、IP / 网段（自动识别 v4/v6 并补 `/32`、`/128`）、目标端口（支持 `8000-8080` 范围）；支持多行批量添加、粘贴 URL 自动归一化、启用开关、编辑与删除（二次确认）。
+- **独立存储**：规则保存在 `config/custom-rules.json`（schema 1，原子写入），与手写 `config/custom.yaml` 彻底隔离；升级 / `init` 保留，缺失等同空列表。
+- **注入顺序**：自定义规则（按列表顺序，先匹配先命中）→ Google Play 例外 → `cn_domain` → 私网 → `cn_ip` → `MATCH,PROXY`；IP 规则自动带 `no-resolve`。
+- **DNS 自动联动**：`DOMAIN-SUFFIX` / `DOMAIN` 的代理与直连规则自动写入 `dns.nameserver-policy`（代理走海外 `#PROXY` DoH、直连走国内 DoH）；域名关键词 / IP / 端口 / 拦截不写 DNS。关闭「全局双栈（海外 AAAA）」时，自定义代理域名的海外 DoH 自动追加 `&disable-qtype-28=true`，重新开启后自动移除；`3gppnetwork.org` 由系统自动管理，不可覆盖。
+- **校验与事务**：严格 JSON（schema=1、拒绝未知字段、≤500 条、字段长度上限）、`mihomo -t` 预检、失败整体回滚；核心运行中热重载（不重启、不断连），核心停止时只落盘不拉起核心。
+- **免 Root**：daemon 白名单精确放行 `rules custom list` 与 `rules custom apply --stdin`（与 `apps apply` 同构），App 全程经 UDS daemon 操作，无需 su。
+- **诊断包**：收录 `config/custom-rules.json`（JSON 校验，损坏标 `corrupt`）。
+- **已知边界**：`bypass-rule-set: [cn_ip]` 开启时，解析到国内 IP 的目标会在入站层被直接旁路——自定义「代理」不生效、自定义「拦截」也拦不住（仅「直连」结果一致）；添加代理规则时弹窗已提示。
+- **其余不变**：沿用 v1.1.3 的全部功能与正式签名（证书 SHA-256 `DC:E6:09:9E:35:F0:1D:40:B0:6B:23:D9:00:66:44:7C:56:5D:6F:0A:0A:B5:F7:91:1D:54:8B:61:08:0F:26:E9`）。
+
+## v1.1.3 更新说明（历史）
 
 > **升级前必读**：v1.1.3 与 v1.1.1 / v1.1.2 使用同一正式发布签名，覆盖刷入即可，无需卸载 App；配置、订阅、规则保留。v1.0.x（含 v1.0.27）的 debug 签名 App 仍无法直接覆盖安装：请**先卸载旧版 MioBPF App**（卸载会清除 App 本地数据；`/data/adb/mihomo-ebpf` 的模块配置、订阅、规则不受影响，仍建议先备份），再刷入 v1.1.3 模块并重启；内置安装器会自动装好正式签名的 v1.1.3 控制器。
 
@@ -93,7 +107,7 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.1.3.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.2.0.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
@@ -116,8 +130,8 @@
 
 ### 覆盖升级与卸载
 
-- **从 v1.0.x 升级到 v1.1.3**：控制器 App 已改为正式签名，无法直接覆盖旧 debug 签名 App。请先卸载旧版 MioBPF App（只清 App 本地数据），再刷入 v1.1.3 模块；`/data/adb/mihomo-ebpf/` 的配置、订阅、规则继续保留。详见上方「升级前必读」。
-- **从 v1.1.1 / v1.1.2 升级到 v1.1.3**：同一正式签名，直接刷入 v1.1.3 ZIP 并重启；配置、订阅、规则与 App 本地数据保留。
+- **从 v1.0.x 升级到 v1.2.0**：控制器 App 已改为正式签名，无法直接覆盖旧 debug 签名 App。请先卸载旧版 MioBPF App（只清 App 本地数据），再刷入 v1.2.0 模块；`/data/adb/mihomo-ebpf/` 的配置、订阅、规则继续保留。详见上方「升级前必读」。
+- **从 v1.1.1 / v1.1.2 / v1.1.3 升级到 v1.2.0**：同一正式签名，直接刷入 v1.2.0 ZIP 并重启；配置、订阅、规则与 App 本地数据保留。
 - **覆盖升级**：直接刷入新版 ZIP 不会清空 `/data/adb/mihomo-ebpf/`，已有配置、订阅、日志和自定义规则继续保留。
 - **真正卸载**：会停止核心并清理 BPF / TC / 运行时状态，然后删除 `/data/adb/mihomo-ebpf/` 全部持久数据（含配置、订阅、规则和日志）。删除前请自行备份需要保留的内容；重装后是全新数据目录，不会带回旧订阅。
 - 卸载模块不会自动卸载已安装的控制器 App；如需移除 App，请在系统应用管理中单独卸载。
@@ -161,6 +175,17 @@
 - **规则**（默认）：国内直连，其余走代理  
 - **全局**：全部走代理  
 - **直连**：全部直连（临时关代理分流）
+
+### 自定义路由规则
+
+设置 → 代理 → 路由规则：
+
+- 规则类型：**代理 / 直连 / 拦截**；匹配方式：**域名及子域名**、**完整域名**、**域名关键词**、**IP / 网段**（自动识别 v4/v6，单地址补 `/32`、`/128`）、**目标端口**（单端口或 `8000-8080` 范围）。
+- 多行输入每行一个匹配值；粘贴完整 URL、带端口、`+.` / `*.` 前缀或尾随点会自动归一化；重复项去重，同匹配值冲突会提示。
+- 规则保存在 `config/custom-rules.json`，与手写 `config/custom.yaml` 隔离，升级保留；合并时按「自定义规则 → Play 例外 → `cn_domain` → 私网 → `cn_ip` → `MATCH,PROXY`」注入，IP 规则自动带 `no-resolve`。
+- 域名规则自动联动 DNS：代理走海外 `#PROXY` DoH、直连走国内 DoH，并跟随「全局双栈（海外 AAAA）」开关自动增删 `disable-qtype-28=true`；域名关键词、IP、端口与拦截不写 DNS。`3gppnetwork.org` 由系统自动管理，不可自定义。
+- 已知边界：`bypass-rule-set: [cn_ip]` 开启时，解析到国内 IP 的目标在入站层被直接旁路——自定义「代理」不生效，自定义「拦截」也拦不住（仅「直连」结果一致）；添加代理规则时弹窗会提示。
+- 核心运行中修改会热重载（不重启、不断连）；核心停止时只落盘。App 经免 Root daemon 操作，无需 su。
 
 ### 分应用
 
@@ -209,12 +234,12 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.1.3.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,122,626 B |
+| [MioBPF-v1.2.0.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,160,346 B |
 
 校验（当前版本）：
 
-- `MioBPF-v1.1.3.zip`
-  `6e64ff43e8d4f9ac5cabe5fe21cd1180a6ce8b562bad4642d7af2545c9e80c2b`
+- `MioBPF-v1.2.0.zip`
+  `37bcb520de59192791c89c446ce2134622b21742819b8dd8f7c624abfe760a99`
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 
@@ -255,6 +280,7 @@ bash build.sh                       # 产出模块 zip（版本号取自 module/
 | [docs/controller.md](docs/controller.md) | 控制器 App 使用说明 |
 | [docs/development.md](docs/development.md) | 架构、CLI、构建与测试、工程细节 |
 | [docs/release-signing.md](docs/release-signing.md) | 正式 Release 签名、keystore 备份/恢复与发布注意事项 |
+| [docs/release-notes-v1.2.0.md](docs/release-notes-v1.2.0.md) | v1.2.0 Release Notes（改动、验证摘要与下载校验） |
 | [docs/release-notes-v1.1.3.md](docs/release-notes-v1.1.3.md) | v1.1.3 Release Notes（改动、验证摘要与下载校验） |
 | [docs/release-notes-v1.1.2.md](docs/release-notes-v1.1.2.md) | v1.1.2 Release Notes（改动、验证摘要与下载校验） |
 | [docs/release-notes-v1.1.1.md](docs/release-notes-v1.1.1.md) | v1.1.1 Release Notes（升级提示、改动、验证摘要与下载校验） |

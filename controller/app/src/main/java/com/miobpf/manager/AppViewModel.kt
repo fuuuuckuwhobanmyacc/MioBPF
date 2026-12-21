@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.miobpf.manager.core.AppsPolicy
 import com.miobpf.manager.core.AppsPolicyDraft
 import com.miobpf.manager.core.CoreStatus
+import com.miobpf.manager.core.CustomRule
 import com.miobpf.manager.core.DaemonClient
 import com.miobpf.manager.core.DiagnosticResult
 import com.miobpf.manager.core.editableDraft
@@ -102,6 +103,10 @@ data class UiState(
     val appsPolicySaving: Boolean = false,
     val appsPolicyRequiresReload: Boolean = false,
     val appsPolicyError: String = "",
+    val customRules: List<CustomRule> = emptyList(),
+    val customRulesRevision: String = "",
+    val customRulesLoaded: Boolean = false,
+    val customRulesSaving: Boolean = false,
     val probe: List<ProbeItem> = emptyList(),
     val logs: String = "",
     val logsTarget: String = "core",
@@ -1107,6 +1112,83 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 update { it.copy(busy = false) }
                 notify(e.message ?: "移除策略失败")
             }
+        }
+    }
+
+    // ---- custom routing rules ----
+
+    fun loadCustomRules(showError: Boolean = false) {
+        viewModelScope.launch {
+            try {
+                val (rules, revision) = repo.customRulesList()
+                update {
+                    it.copy(
+                        customRules = rules,
+                        customRulesRevision = revision,
+                        customRulesLoaded = true,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (showError) notify(customRuleErrorText(e))
+            }
+        }
+    }
+
+    /**
+     * Replaces the whole rule list in one `rules custom apply` call (same
+     * all-or-nothing transaction as apps apply). On failure the UI re-reads
+     * the confirmed state from disk so the toggle/delete rolls back visibly.
+     */
+    fun saveCustomRules(next: List<CustomRule>, successMessage: String) {
+        if (_state.value.customRulesSaving) return
+        if (!readyOrHint()) return
+        viewModelScope.launch {
+            update { it.copy(customRulesSaving = true) }
+            try {
+                val (rules, revision) = repo.customRulesApply(next)
+                update {
+                    it.copy(
+                        customRules = rules,
+                        customRulesRevision = revision,
+                        customRulesLoaded = true,
+                        customRulesSaving = false,
+                    )
+                }
+                notify(successMessage)
+                runCatching { doRefresh(true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update { it.copy(customRulesSaving = false) }
+                notify(customRuleErrorText(e))
+                runCatching {
+                    val (rules, revision) = repo.customRulesList()
+                    update {
+                        it.copy(
+                            customRules = rules,
+                            customRulesRevision = revision,
+                            customRulesLoaded = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun customRuleErrorText(e: Throwable): String {
+        val code = (e as? RootShell.ModuleCommandException)?.code.orEmpty()
+        val msg = e.message.orEmpty()
+        return when {
+            code == "not_allowed" -> "当前模块版本不支持自定义规则，请更新模块"
+            msg.contains("3gppnetwork.org") -> "3gppnetwork.org 由系统自动管理，不能自定义"
+            msg.contains("non-ASCII") -> "暂不支持中文域名，请改用 Punycode（xn--...）"
+            code == "reload_failed" || msg.contains("hot reload") -> "热重载失败，已回滚到修改前"
+            code == "corrupt_data" -> "自定义规则文件已损坏，请检查 config/custom-rules.json"
+            code == "validation_failed" -> "规则格式不正确，请检查后重试"
+            msg.isNotBlank() -> msg
+            else -> "保存自定义规则失败"
         }
     }
 
