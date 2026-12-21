@@ -74,15 +74,6 @@ func proxyNameserverNodes(dns *yaml.Node) []*yaml.Node {
 	return out
 }
 
-func hasProxyAAAAFilter(value string) bool {
-	for _, token := range strings.Split(value, "&") {
-		if token == "disable-qtype-28=true" || token == "disable-ipv6=true" {
-			return true
-		}
-	}
-	return false
-}
-
 // readDNSState reads both the underlying dns.ipv6 bool and the dual-stack
 // switch. The switch is ON (the v1.1.1 default) when proxy-routed DoH entries
 // retain AAAA; otherwise the optional OFF state keeps domestic/cn direct
@@ -101,7 +92,7 @@ func readDNSState(p paths.Paths) (dualStack bool, ipv6 bool, err error) {
 	}
 	hasFilter := false
 	for _, n := range proxyNameserverNodes(dns) {
-		if hasProxyAAAAFilter(n.Value) {
+		if configx.HasProxyAAAAFilter(n.Value) {
 			hasFilter = true
 			break
 		}
@@ -147,7 +138,7 @@ func setDualStack(dns *yaml.Node, wantOn bool) bool {
 				n.Value = prefix + strings.Join(filtered, "&")
 				changed = true
 			}
-		} else if !hasProxyAAAAFilter(n.Value) {
+		} else if !configx.HasProxyAAAAFilter(n.Value) {
 			n.Value += "&disable-qtype-28=true"
 			changed = true
 		}

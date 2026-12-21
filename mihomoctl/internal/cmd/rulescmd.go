@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,11 +16,17 @@ import (
 )
 
 func cmdRules(args []string) (any, error) {
+	return cmdRulesWithStdin(args, nil)
+}
+
+func cmdRulesWithStdin(args []string, stdin io.Reader) (any, error) {
 	if len(args) == 0 {
-		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl rules update <name|all> [--if-due] [--url URL] [--sha256 HEX] | rules list | rules auto-update [on|off]"))
+		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl rules update <name|all> [--if-due] [--url URL] [--sha256 HEX] | rules list | rules auto-update [on|off] | rules custom list | rules custom apply --stdin"))
 	}
 	p := paths.Load()
 	switch args[0] {
+	case "custom":
+		return cmdRulesCustom(p, args[1:], stdin)
 	case "list":
 		if _, err := nest.Parse(args[1:], "quiet"); err != nil {
 			return fail(errs.Wrap(errs.CodeUsage, err, "rules list"))

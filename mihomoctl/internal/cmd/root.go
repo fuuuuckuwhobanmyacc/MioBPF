@@ -195,7 +195,7 @@ func Dispatch(args []string, stdin io.Reader) (any, error) {
 	case "sub":
 		return cmdSub(rest, stdin)
 	case "rules":
-		return cmdRules(rest)
+		return cmdRulesWithStdin(rest, stdin)
 	case "core":
 		return cmdCore(rest)
 	case "delay":

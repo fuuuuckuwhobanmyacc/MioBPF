@@ -6,6 +6,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"mihomoctl/internal/configx"
 	"mihomoctl/internal/yamlutil"
 )
 
@@ -62,8 +63,8 @@ dns:
 
 	// In the OFF state, proxy entries carry the AAAA filter, domestic and
 	// direct/domain-scoped entries never do.
-	if !hasProxyAAAAFilter("https://dns.google/dns-query#PROXY&disable-qtype-28=true") {
-		t.Fatal("hasProxyAAAAFilter must recognize disable-qtype-28=true")
+	if !configx.HasProxyAAAAFilter("https://dns.google/dns-query#PROXY&disable-qtype-28=true") {
+		t.Fatal("configx.HasProxyAAAAFilter must recognize disable-qtype-28=true")
 	}
 	if changed := setDualStack(dns, false); !changed {
 		t.Fatal("setDualStack(off) should have added the proxy AAAA filter")

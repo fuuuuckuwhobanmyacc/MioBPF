@@ -258,6 +258,11 @@ func build(p paths.Paths, validate bool) (*BuildResult, error) {
 	}
 	res.AppPolicy = appRes
 	res.Warnings = append(res.Warnings, appRes.Warnings...)
+	customWarnings, customErr := injectCustomRules(merged, p)
+	if customErr != nil {
+		return nil, customErr
+	}
+	res.Warnings = append(res.Warnings, customWarnings...)
 	res.Warnings = append(res.Warnings, injectSystemDNSPolicy(merged, p)...)
 
 	sharedInfo, err := iface.ApplyMerge(merged)
@@ -351,6 +356,9 @@ func Commit(p paths.Paths, b *BuildResult) error {
 	}
 	if data, rerr := os.ReadFile(p.ConfigFragment("app-policy.conf")); rerr == nil {
 		revs.Set("app-policy.conf", fsx.SHA256Bytes(data))
+	}
+	if data, rerr := os.ReadFile(p.CustomRulesFile()); rerr == nil {
+		revs.Set("custom-rules.json", fsx.SHA256Bytes(data))
 	}
 	if err := revs.Save(p.RevisionsFile()); err != nil {
 		return errs.Wrap(errs.CodeInternal, err, "save revisions")

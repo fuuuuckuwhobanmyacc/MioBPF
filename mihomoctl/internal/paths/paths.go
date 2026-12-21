@@ -104,6 +104,13 @@ func (p Paths) RulesAutoUpdateState() string {
 	return filepath.Join(p.DataInfoDir(), "rules-auto-update.json")
 }
 
+// CustomRulesFile stores the controller-managed custom routing rules
+// (schema-versioned JSON). It is separate from config/custom.yaml so hand-written
+// advanced YAML and the App rule editor never overwrite each other.
+func (p Paths) CustomRulesFile() string {
+	return filepath.Join(p.ConfigDir(), "custom-rules.json")
+}
+
 // SystemDNSPolicyState stores the last non-empty mobile/IMS DNS selection for
 // the +.3gppnetwork.org nameserver-policy. It is separate from user config so
 // network changes do not rewrite config/dns.yaml.
