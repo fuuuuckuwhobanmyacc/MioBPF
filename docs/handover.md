@@ -1465,5 +1465,6 @@ mihomoctl start
 
 - `dist/MioBPF-v1.2.0.zip`：29,160,346 B，SHA-256 `37bcb520de59192791c89c446ce2134622b21742819b8dd8f7c624abfe760a99`，19 条目。
 - 包内 `bin/mihomoctl`：`d7f76c2c504473c45f25a7b189bb1f4601b7dd455e336e7b790ee953686024b8`（`cli.version=1.2.0` 注入）；`controller/MioBPF-Controller.apk`：`6556212893fd39f7c37f624d411c4f15b8ecff6d8acfc620685eb9e054348513`（badging 1.2.0 / 20261250）；`bin/mihomo`：`d4057220…`（未变）。
-- 提交：3 个提交（CLI 后端 / daemon+诊断 / 控制器 App+文档+版本），tag `v1.2.0`；GitHub Release 与附件上传状态见提交后的发布记录。
+- 提交：`5687121`（CLI 后端）、`808d5f5`（daemon + 诊断）、`c2376a3`（控制器 App + 文档 + 版本）已推 `origin/main`；附注 tag `v1.2.0`（tag 对象 `b65f9ea`）已推。
+- GitHub Release：id `491195710`，2026-12-21T12:44:15Z 发布（draft=false），唯一附件 `MioBPF-v1.2.0.zip`（asset id `915822321`，state `uploaded`，29,160,346 B，digest `sha256:37bcb520…` 与本地一致）；`releases/latest` 回读为 v1.2.0，回读存档 `build/v1.2.0-release-api.json`（gitignore）。
 - 已知边界：`bypass-rule-set: [cn_ip]` 下解析到国内 IP 的目标对 `PROXY` 与 `REJECT` 均不生效（仅 `DIRECT` 结果一致）；纯 IPv6 nameserver 兼容性仍为后续项。
