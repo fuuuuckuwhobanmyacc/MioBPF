@@ -7,25 +7,43 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"sync"
 	"time"
 
 	"mihomoctl/internal/androidnet"
 )
 
 const (
-	androidDNSCommandTimeout = 5 * time.Second
-	androidDNSAttemptTimeout = 5 * time.Second
-	androidDNSDialTimeout    = 3 * time.Second
+	// The parent direct-dial probe budget is 4s (fetch.go). Every child timeout
+	// below must stay well under it: a single slow server must not consume the
+	// whole budget and starve the remaining fallbacks.
+	androidDNSCommandTimeout = 1 * time.Second
+	androidDNSAttemptTimeout = 1500 * time.Millisecond
+	androidDNSDialTimeout    = 1 * time.Second
 )
 
+// publicFallbackDNSServers mirrors config/dns.yaml default-nameserver. It is
+// consulted only on Android with the core stopped, when dumpsys-provided
+// servers are missing or unusable, so the pure-Go resolver never has to fall
+// back to the dead loopback:53 address.
+var publicFallbackDNSServers = []netip.Addr{
+	netip.MustParseAddr("223.5.5.5"),
+	netip.MustParseAddr("119.29.29.29"),
+}
+
+// isAndroidHost reports whether this process runs on Android. A statically
+// linked Go binary has no /etc/resolv.conf there, which is why the default
+// resolver cannot be trusted for the core-stopped path.
+func isAndroidHost() bool {
+	_, err := os.Stat("/system/bin/dumpsys")
+	return err == nil
+}
+
 // androidSystemDNSServers reads the DNS servers Android assigned to the
-// current networks. A statically linked Go binary has no /etc/resolv.conf on
-// Android and its built-in net.DefaultResolver falls back to loopback:53,
-// which only works while eBPF/mihomo is there to intercept it. With the core
-// stopped we must query the real network-provided servers ourselves.
+// current networks. The active default network (typically wlan0) is listed
+// first so a slow cellular/IMS server cannot eat the resolution budget.
 func androidSystemDNSServers(ctx context.Context) []netip.Addr {
-	const dumpsys = "/system/bin/dumpsys"
-	if _, err := os.Stat(dumpsys); err != nil {
+	if !isAndroidHost() {
 		return nil
 	}
 	cmdCtx, cancel := context.WithTimeout(ctx, androidDNSCommandTimeout)
@@ -56,23 +74,78 @@ func dnsStringsToAddrs(servers []string) []netip.Addr {
 
 type systemServerLookup func(ctx context.Context, host string, server netip.Addr) ([]netip.Addr, error)
 
+type queryResult struct {
+	index int
+	ips   []netip.Addr
+	err   error
+	done  bool
+}
+
+// decidedResult returns the highest-priority successful answer once it is
+// determined: a result at index k wins only when k succeeded and every higher
+// priority (index < k) has already finished. Index 0 succeeding is decided
+// immediately. This preserves "default-network DNS first" while allowing an
+// early return the moment a winner is known.
+func decidedResult(results []queryResult) ([]netip.Addr, bool) {
+	for _, r := range results {
+		if !r.done {
+			return nil, false // a higher-priority server is still in flight
+		}
+		if len(r.ips) > 0 {
+			return r.ips, true
+		}
+	}
+	return nil, false
+}
+
+// lookupWithSystemDNSServers queries every candidate server concurrently and
+// returns the highest-priority successful answer (server order is preserved:
+// default-network DNS first, then public DNS). Concurrency is essential here —
+// a sequential first attempt that hangs would burn the short parent (4s)
+// direct-dial budget and starve every later fallback. As soon as the winning
+// answer is determined the remaining lookups are cancelled rather than waited
+// out, so a fast default-network answer never stalls on a slow public server.
+// Each attempt is also bounded by its own timeout, including caller-supplied
+// lookups that would otherwise hang forever.
 func lookupWithSystemDNSServers(ctx context.Context, host string, servers []netip.Addr, lookup systemServerLookup) ([]netip.Addr, error) {
+	results := make([]queryResult, len(servers))
+	doneCh := make(chan queryResult, len(servers))
+	queryCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var wg sync.WaitGroup
+	for i, server := range servers {
+		wg.Add(1)
+		go func(i int, server netip.Addr) {
+			defer wg.Done()
+			attemptCtx, attemptCancel := context.WithTimeout(queryCtx, androidDNSAttemptTimeout)
+			defer attemptCancel()
+			ips, err := lookup(attemptCtx, host, server)
+			doneCh <- queryResult{index: i, ips: dedupeAddrs(ips), err: err, done: true}
+		}(i, server)
+	}
+
+	for completed := 0; completed < len(servers); completed++ {
+		r := <-doneCh
+		results[r.index] = r
+		if ips, ok := decidedResult(results); ok {
+			cancel() // stop the remaining in-flight lookups
+			wg.Wait()
+			return ips, nil
+		}
+	}
+	wg.Wait()
+
 	var errs []error
-	for _, server := range servers {
-		if err := ctx.Err(); err != nil {
-			errs = append(errs, err)
-			break
-		}
-		ips, err := lookup(ctx, host, server)
-		if len(ips) > 0 {
-			if usable := dedupeAddrs(ips); len(usable) > 0 {
-				return usable, nil
-			}
-		}
+	for i, r := range results {
+		err := r.err
 		if err == nil {
 			err = errors.New("no address returned")
 		}
-		errs = append(errs, fmt.Errorf("DNS server %s: %w", server, err))
+		errs = append(errs, fmt.Errorf("DNS server %s: %w", servers[i], err))
+	}
+	if len(errs) == 0 {
+		return nil, fmt.Errorf("no DNS servers configured for %q", host)
 	}
 	return nil, errors.Join(errs...)
 }

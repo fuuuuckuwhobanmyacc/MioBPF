@@ -156,30 +156,39 @@ func lookupCoreDNSFamily(ctx context.Context, client *apix.Client, host, qtype s
 }
 
 func lookupSystemAddrs(ctx context.Context, host string) ([]netip.Addr, error) {
-	servers := androidSystemDNSServers(ctx)
-	var androidErr error
-	if len(servers) > 0 {
-		ips, err := lookupWithSystemDNSServers(ctx, host, servers, lookupViaAndroidDNSServer)
-		if err == nil {
-			return ips, nil
+	// On Android, net.DefaultResolver has no /etc/resolv.conf and falls back to
+	// loopback:53, which is dead while the core is stopped. Its "default
+	// resolver" branch is therefore never a usable fallback there: query the
+	// real network DNS and the public bootstrap servers directly instead.
+	if isAndroidHost() {
+		servers := androidSystemDNSServers(ctx)
+		ips, err := lookupAndroidSystemAddrs(ctx, host, servers, lookupViaAndroidDNSServer)
+		if err != nil {
+			return nil, fmt.Errorf("system DNS lookup %q: %w", host, err)
 		}
-		androidErr = err
+		return ips, nil
 	}
+
+	// Non-Android (dev/test) hosts have a working system resolver.
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
-		if androidErr != nil {
-			return nil, fmt.Errorf("system DNS lookup %q: Android DNS servers: %v; default resolver: %w", host, androidErr, err)
-		}
 		return nil, fmt.Errorf("system DNS lookup %q: %w", host, err)
 	}
 	ips = dedupeAddrs(ips)
 	if len(ips) == 0 {
-		if androidErr != nil {
-			return nil, fmt.Errorf("system DNS lookup %q: Android DNS servers: %v; default resolver returned no address", host, androidErr)
-		}
 		return nil, fmt.Errorf("system DNS returned no address for %q", host)
 	}
 	return ips, nil
+}
+
+// lookupAndroidSystemAddrs builds the Android resolution chain: the DNS
+// servers reported by the current network (default network first) followed by
+// the public bootstrap servers. All candidates are queried concurrently so a
+// slow system server cannot starve the public fallback. Keeping this as a
+// separate function makes the fallback chain testable without an Android host.
+func lookupAndroidSystemAddrs(ctx context.Context, host string, servers []netip.Addr, lookup systemServerLookup) ([]netip.Addr, error) {
+	candidates := dedupeAddrs(append(append([]netip.Addr(nil), servers...), publicFallbackDNSServers...))
+	return lookupWithSystemDNSServers(ctx, host, candidates, lookup)
 }
 
 func dedupeAddrs(addrs []netip.Addr) []netip.Addr {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"mihomoctl/internal/buildinfo"
 	"mihomoctl/internal/configx"
 	"mihomoctl/internal/diagnosex"
 	"mihomoctl/internal/errs"
@@ -27,7 +28,9 @@ import (
 	"mihomoctl/internal/subx"
 )
 
-const Version = "1.0.0"
+// Version aliases buildinfo.Version so `mihomoctl version` and the diagnose
+// bundle report the same value (injected at link time by build.sh).
+var Version = buildinfo.Version
 
 // partialFailure lets a command print a machine-readable partial result while
 // still exiting non-zero.
@@ -53,7 +56,7 @@ func writeJSON(w io.Writer, v any) {
 	fmt.Fprintln(w, string(b))
 }
 
-const usageText = `mihomoctl — mihomo eBPF Magisk/KernelSU module control CLI (v` + Version + `)
+var usageText = `mihomoctl — mihomo eBPF Magisk/KernelSU module control CLI (v` + Version + `)
 
 Usage: mihomoctl <command> [args] [flags]
 

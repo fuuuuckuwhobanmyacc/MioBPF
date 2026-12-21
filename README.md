@@ -5,19 +5,30 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.1.2**（内置控制器 v1.1.2，与模块同版本号；正式发布签名）
+- 当前版本：**模块 v1.1.3**（内置控制器 v1.1.3，与模块同版本号；正式发布签名）
 - 许可证：**GPL-3.0-only**（GNU General Public License v3.0，仅限第 3 版；见 [LICENSE](LICENSE)）
 - 适用：**Android 11+ / API 30+** · arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
-## v1.1.2 更新说明
+## v1.1.3 更新说明
 
-> **升级前必读**：v1.1.2 与 v1.1.1 使用同一正式发布签名，v1.1.1 用户可直接刷入覆盖升级，无需卸载 App；配置、订阅、规则保留。v1.0.x（含 v1.0.27）的 debug 签名 App 仍无法直接覆盖安装：请**先卸载旧版 MioBPF App**（卸载会清除 App 本地数据；`/data/adb/mihomo-ebpf` 的模块配置、订阅、规则不受影响，仍建议先备份），再刷入 v1.1.2 模块并重启；内置安装器会自动装好正式签名的 v1.1.2 控制器。`v1.1.0` 是未对外发布的内部基线，`v1.1.1` 是首个对外正式签名版本，其全部功能包含在本版中。
+> **升级前必读**：v1.1.3 与 v1.1.1 / v1.1.2 使用同一正式发布签名，覆盖刷入即可，无需卸载 App；配置、订阅、规则保留。v1.0.x（含 v1.0.27）的 debug 签名 App 仍无法直接覆盖安装：请**先卸载旧版 MioBPF App**（卸载会清除 App 本地数据；`/data/adb/mihomo-ebpf` 的模块配置、订阅、规则不受影响，仍建议先备份），再刷入 v1.1.3 模块并重启；内置安装器会自动装好正式签名的 v1.1.3 控制器。
+
+- **修复核心关闭时订阅导入失败**：核心停止状态下添加/更新域名订阅不再报 `direct dial: resolve`。静态 Go 二进制在 Android 上没有 `/etc/resolv.conf`，旧逻辑回退到无人监听的 `127.0.0.1:53` / `[::1]:53`（核心运行时被 eBPF 的 53 劫持掩盖）。本版让 `direct` 解析在核心停止时自给自足：**默认网络 DNS 优先**（避免先踩蜂窝/IMS 慢 DNS）、**公共 DNS 兜底**（`223.5.5.5`/`119.29.29.29`，不再落回坏的 `net.DefaultResolver`）、**超时分层**（单台 1.5s、命中即取消其余慢查询，不让首台慢 DNS 吃光 4s 父预算）。真机（OnePlus PKG110，核心全程关闭）实测三类请求均不再卡 resolve。
+- **诊断包新增 CLI 身份**：`diagnose` 输出新增 `cli` 段（version / sha256 / size，哈希取自运行中的二进制），排查旧二进制不再靠猜；`mihomoctl version` 由构建脚本注入真实模块版本（本版 `1.1.3`）。
+- **其余不变**：控制器功能、规则、eBPF 数据面、全局双栈、免 Root daemon 等均未改动，沿用正式签名（证书 SHA-256 `DC:E6:09:9E:35:F0:1D:40:B0:6B:23:D9:00:66:44:7C:56:5D:6F:0A:0A:B5:F7:91:1D:54:8B:61:08:0F:26:E9`）。
+
+> v1.1.2（已发布）修复了无订阅误报 Toast、索引缺失提示与重复 Toast/请求；v1.1.1 是首个对外正式签名版本。历史说明见对应 Release Notes。
+
+---
+
+## v1.1.2 更新说明（历史）
+
+> **升级前必读**：v1.1.2 与 v1.1.1 使用同一正式发布签名。v1.0.x（含 v1.0.27）的 debug 签名 App 无法直接覆盖，需先卸载旧版 App 再刷入。
 
 - **无订阅不再误报**：全新安装/未添加订阅时，`mihomoctl nodes list` 对缺失的 `cache/nodes-index.json` 返回正常空结构（`groups: []`、`nodes: {}`、`empty_reason: no_subscriptions`）；进入仪表盘、节点、订阅页均为 0 条错误 Toast，空态引导正常。
 - **真正索引缺失才提示，且说人话**：缺索引改用独立错误码 `nodes_index_missing`（`corrupt_data` 不变）；仅“已有订阅但索引缺失”时 App 提示「节点索引尚未生成，请更新一次订阅」，不再展示原始 CLI 英文，更新一次订阅即可重建索引。
 - **去掉重复 Toast / 重复请求**：主 Pager 只在停稳的页签（`settledPage`）加载，移除节点/订阅子页的重复 `LaunchedEffect(Unit)`；`loadNodes` 只接受最新请求的结果/提示；`notify` 增加 1.5 秒同文案去重。冷启动恢复订阅页时，在根权限/模块就绪后重试加载。
-- **其余不变**：沿用 v1.1.1 的正式签名（证书 SHA-256 `DC:E6:09:9E:35:F0:1D:40:B0:6B:23:D9:00:66:44:7C:56:5D:6F:0A:0A:B5:F7:91:1D:54:8B:61:08:0F:26:E9`）、全局双栈默认开启、免 Root 开关及全部既有功能。
 
 ---
 
@@ -82,7 +93,7 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.1.2.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.1.3.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
@@ -105,8 +116,8 @@
 
 ### 覆盖升级与卸载
 
-- **从 v1.0.x 升级到 v1.1.2**：控制器 App 已改为正式签名，无法直接覆盖旧 debug 签名 App。请先卸载旧版 MioBPF App（只清 App 本地数据），再刷入 v1.1.2 模块；`/data/adb/mihomo-ebpf/` 的配置、订阅、规则继续保留。详见上方「升级前必读」。
-- **从 v1.1.1 升级到 v1.1.2**：同一正式签名，直接刷入 v1.1.2 ZIP 并重启；配置、订阅、规则与 App 本地数据保留。
+- **从 v1.0.x 升级到 v1.1.3**：控制器 App 已改为正式签名，无法直接覆盖旧 debug 签名 App。请先卸载旧版 MioBPF App（只清 App 本地数据），再刷入 v1.1.3 模块；`/data/adb/mihomo-ebpf/` 的配置、订阅、规则继续保留。详见上方「升级前必读」。
+- **从 v1.1.1 / v1.1.2 升级到 v1.1.3**：同一正式签名，直接刷入 v1.1.3 ZIP 并重启；配置、订阅、规则与 App 本地数据保留。
 - **覆盖升级**：直接刷入新版 ZIP 不会清空 `/data/adb/mihomo-ebpf/`，已有配置、订阅、日志和自定义规则继续保留。
 - **真正卸载**：会停止核心并清理 BPF / TC / 运行时状态，然后删除 `/data/adb/mihomo-ebpf/` 全部持久数据（含配置、订阅、规则和日志）。删除前请自行备份需要保留的内容；重装后是全新数据目录，不会带回旧订阅。
 - 卸载模块不会自动卸载已安装的控制器 App；如需移除 App，请在系统应用管理中单独卸载。
@@ -134,7 +145,7 @@
 - 所有已导入订阅默认挂载，订阅页不再有启用/停用开关或 `sub use/enable/disable`。
 - 每个订阅自动生成独立的 `Smart · <sub_name>`；节点页顶部 Tab 切订阅或点节点，运行时只发一次本机 `PUT /proxies/PROXY`，不经过 root 命令、不跑 `mihomo -t`、不重载核心或 eBPF。
 - 切换后 UI 乐观更新；约 400ms 防抖后轻量回写 `default-selected`。停服点击节点只在 `start` 时统一做一次完整校验并生效。
-- 更新方式三档：`auto`（先直连，仅网络/TLS/超时错误且核心运行时经本机 mixed-port 重试一次）、`direct`、`proxy`。`direct` 在核心运行时通过本机受鉴权的 `/dns/query` 取得真实 A/AAAA（支持 CNAME，不返回 FakeIP），再让 UID 0 的 `mihomoctl` 直接连接真实 IP，不再被当前 PROXY 节点接管；核心未运行时读取 Android 当前网络的系统 DNS 服务器直接解析（不依赖不可用的 `[::1]:53`），非 Android 环境再回退系统解析器。`proxy` 仍按当前 PROXY 节点联网，失败时明确提示切换节点/DIRECT 或改用自动/直连。`sub update --mode` 单次覆盖不改变持久设置。
+- 更新方式三档：`auto`（先直连，仅网络/TLS/超时错误且核心运行时经本机 mixed-port 重试一次）、`direct`、`proxy`。`direct` 在核心运行时通过本机受鉴权的 `/dns/query` 取得真实 A/AAAA（支持 CNAME，不返回 FakeIP），再让 UID 0 的 `mihomoctl` 直接连接真实 IP，不再被当前 PROXY 节点接管；核心未运行时按「当前默认网络的系统 DNS → 公共 DNS（223.5.5.5 / 119.29.29.29）」并发解析（默认网络优先、单台超时受限，不依赖 Android 上不可用的 `[::1]:53` 系统解析器，也不再因首台慢而饿死回退）；非 Android 环境仍使用标准系统解析器。`proxy` 仍按当前 PROXY 节点联网，失败时明确提示切换节点/DIRECT 或改用自动/直连。`sub update --mode` 单次覆盖不改变持久设置。
 - 新增/编辑共用全屏二级编辑页：顶栏仅返回 + 紧凑标题，底部唯一按钮「保存并更新」，保存中原地转圈；编辑保存后总是更新（新增由 `sub add` 直接完成首次下载校验）。停服保存只写配置，绝不启动核心。表单顺序：基本信息（名称、URL）→ 自动更新 / 更新间隔（关闭置灰）/ 更新方式 → 默认折叠的「高级选项」（只包含 / 排除 / 自定义请求头，多行框按内容自动增高，最多 6 行，提交仍走 stdin 与 0600 文件）。订阅页右上角刷新图标位于 `+` 左侧，一键更新全部。
 - 更新失败会保留旧节点，不会弄丢配置。
 
@@ -198,12 +209,12 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.1.2.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,788,950 B |
+| [MioBPF-v1.1.3.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,122,015 B |
 
 校验（当前版本）：
 
-- `MioBPF-v1.1.2.zip`
-  `aa81129066d17ed933d67ce8cc1972ad3fc6d6867a5527b7a98593f1cdd31497`
+- `MioBPF-v1.1.3.zip`
+  `49e0e233748ff6c9f3c8c99db92ac2e8369e3ff126075cb1f7918253dac986a5`
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 
@@ -244,6 +255,7 @@ bash build.sh                       # 产出模块 zip（版本号取自 module/
 | [docs/controller.md](docs/controller.md) | 控制器 App 使用说明 |
 | [docs/development.md](docs/development.md) | 架构、CLI、构建与测试、工程细节 |
 | [docs/release-signing.md](docs/release-signing.md) | 正式 Release 签名、keystore 备份/恢复与发布注意事项 |
+| [docs/release-notes-v1.1.3.md](docs/release-notes-v1.1.3.md) | v1.1.3 Release Notes（改动、验证摘要与下载校验） |
 | [docs/release-notes-v1.1.2.md](docs/release-notes-v1.1.2.md) | v1.1.2 Release Notes（改动、验证摘要与下载校验） |
 | [docs/release-notes-v1.1.1.md](docs/release-notes-v1.1.1.md) | v1.1.1 Release Notes（升级提示、改动、验证摘要与下载校验） |
 | [docs/handover.md](docs/handover.md) | 项目交接文档 |

@@ -1368,3 +1368,41 @@ mihomoctl start
 - GitHub Release <https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.1.2>：release id `490029522`，draft=false，prerelease=false，published_at `2026-12-20T13:03:30Z`，`releases/latest` 已回读为 `v1.1.2`；唯一附件 `MioBPF-v1.1.2.zip`，asset id `910707449`，size `29788950`，state `uploaded`，digest `sha256:aa81129066d17ed933d67ce8cc1972ad3fc6d6867a5527b7a98593f1cdd31497`，body 长度 2556（与 `docs/release-notes-v1.1.2.md` 一致）；回读存档 `build/v1.1.2-release-api.json`。tag/release 后只追加 docs 提交（含 handover 与 README 的补充），未移动 tag、未重传附件；当前 main 最新提交见 `git log -1`。
 - v1.1.1 的 tag `v1.1.1`、GitHub Release 与附件保持不变；v1.1.1 文档保留为历史记录。
 - 离线备份状态未变：F 盘与工作区 MANIFEST 均 `VERIFIED_2026-12-20`，keystore 包未被本次发布触碰。
+
+---
+
+## 32. v1.1.3：核心停止时 direct 订阅 DNS 修复（2026-12-21）
+
+### 32.1 问题与根因
+
+- 用户真机反馈：核心运行时添加域名订阅成功（`last_update_mode: direct`），核心关闭后添加同一订阅失败，Toast 为 `download subscription failed: Get "https://***": direct dial: resolve "wap.nnpy.o…"`。诊断包 `MioBPF-diagnose.json`（2026-12-21 19:07）确认两次失败时核心 `running=false`、`.pid` 不存在、用户手动停止。
+- 根因是 v1.0.16 修复链的残留结构缺陷（交接 §18 记录过同类问题）：静态 Go 二进制在 Android 无 `/etc/resolv.conf`，核心关闭时 `net.DefaultResolver` 回退 `127.0.0.1:53` / `[::1]:53`（无人监听）。本轮抓出三处仍存在的缺陷：
+  1. 父 probe 预算 4s < 子 DNS/dumpsys 超时 5s，首台慢 DNS 会饿死整个回退链；
+  2. `AllDNSServers()` 未按 `DefaultNetworkID` 优先——真机现场 network 102（IMS 蜂窝 IPv6 `2408:8663::1`）排在 network 103（wlan0 `192.168.1.1`/`114.114.114.114`）前；
+  3. Android 上所有解析失败后仍落回坏的 `net.DefaultResolver`。
+- 设备侧另确认 `settings get global private_dns_mode = null`（ROM 从未手动切换时的常见返回，等同自动），不能依赖用户先关私人 DNS。
+
+### 32.2 实现（纯 Go CLI，未动 App 功能）
+
+- `internal/androidnet/connectivity.go`：`AllDNSServers()` 把默认网络 DNS 排最前，`DefaultNetworkID=0` 时退化原顺序；新增单测。
+- `internal/subx/systemdns.go`：dumpsys 5s→1s、单台 DNS 5s→1.5s、dial 3s→1s；候选 DNS 并发查询、按优先级取首个成功，命中即 `cancel` 其余；单台超时上移到 `lookupWithSystemDNSServers`（连 caller 传入的 lookup 也受控）；新增公共 DNS 兜底 `223.5.5.5`/`119.29.29.29`、`isAndroidHost()` 环境隔离。
+- `internal/subx/directdns.go`：`lookupSystemAddrs` 抽出 `lookupAndroidSystemAddrs`（可注入 lookup 便于测试）；Android 上不再回退 `net.DefaultResolver`，非 Android 保留标准解析器。
+- `internal/buildinfo/buildinfo.go`（新）：CLI 版本叶子包，避免 cmd↔diagnosex 循环依赖；`Version` 为 var，由 build.sh 的 `-ldflags -X` 注入真实模块版本。
+- `internal/cmd/root.go`：`cmd.Version` / `usageText` 改 var 别名 buildinfo.Version。
+- `internal/diagnosex/diagnose.go`：Bundle 新增 `cli{version,sha256,size}`，哈希由 `os.Executable()` 自哈希；新增 `diagnose_test.go`。
+- `build.sh`：CLI 构建加 `-ldflags "-s -w -X mihomoctl/internal/buildinfo.Version=$MODULE_VERSION_NAME"`。
+- `module/module.prop`：v1.1.3 / 20261243。控制器 App 代码未改，仅随版本号重编（正式签名不变）。
+- README：新增 v1.1.3 更新说明，v1.1.2 降为历史；下载文件名/大小/SHA-256 更新；新增 `docs/release-notes-v1.1.3.md`。
+
+### 32.3 验证
+
+- Go：`go test -count=1 ./...` 全通过、`go vet ./...` exit 0；新增单测覆盖「首台超时不饿死回退」「默认网络优先」「全失败走公共 DNS」「命中即取消慢查询」「去重」「优先级」「诊断包 CLI 哈希」。`-race` 本机无 gcc 未跑（目标平台 `CGO_ENABLED=0` 静态，无影响）。期间 `daemon/TestServerCapsInFlightConnections` 偶发失败一次，单独连跑 3 次与随后全量均通过（时序测试，与本轮无关）。
+- 真机（OnePlus PKG110 / Android 17 / KernelSU，设备 adb 547745ec）：交叉编译 `GOOS=linux GOARCH=arm64 CGO_ENABLED=0` 新 CLI（SHA-256 `1961e12b…`），推 `/data/local/tmp` + `MIHOMO_DEV_ROOT` 隔离目录测试，核心全程关闭、生产数据零改动。三类 URL 均不再报 `direct dial: resolve`：`www.baidu.com` → `HTML not YAML`（HTTP 全通）、`www.google.com` → `connect 69.171.235.22:443 i/o timeout`（已出真实 IP）、真实订阅 → `HTTP 403`（解析+连接+TLS 全通，token 被服务器拒）。诊断包 `cli` 段核对一致。测试临时文件已从设备清理，生产 CLI 未替换、核心未启动。
+- 控制器 APK v1.1.3 用 Gradle 9.8.0（`D:/AgentTools/_toolchain/gradle-dist/gradle-9.8.0`，AGP 9.4.1 要求 ≥9.6）离线构建成功；`aapt2 badging` versionName 1.1.3 / versionCode 20261243。注意 `D:/AgentTools/gradle-8.13` 版本不足会 fail。
+- 未复测：控制器 UI、核心启停、eBPF 转发、热点、分应用、长期稳定性——本版仅改 CLI 解析路径。
+
+### 32.4 产物与发布状态
+
+- `dist/MioBPF-v1.1.3.zip`：29,122,015 B，SHA-256 `49e0e233748ff6c9f3c8c99db92ac2e8369e3ff126075cb1f7918253dac986a5`，19 条目（与 v1.1.2 一致）；zip 内 `bin/mihomoctl` SHA-256 `73279c5f283660cdc563b667eeed27f505a915215320b5c2ba887ac1bfeebb53`（`cli.version=1.1.3` 注入已真机核对）、`controller/MioBPF-Controller.apk` SHA-256 `24500f314e306ffe94fc08df45b2950e5da9b5682d5b5e5cf33c4868c785b15e`、`bin/mihomo` SHA-256 `d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`（未变）。
+- 构建环境：Go `D:/AgentTools/_toolchain/go/bin/go.exe`；Gradle 9.8.0；aapt2 `D:/AgentTools/_toolchain/android-sdk/build-tools/36.0.0/aapt2.exe`；SDK `D:/AgentTools/_toolchain/android-sdk`（`controller/local.properties` 已配置）；正式签名 `controller/keystore.properties`。
+- **发布状态（本节写入时）**：产物已构建、文档已更新，提交/标签/GitHub Release 尚未执行，待负责人确认后推送。

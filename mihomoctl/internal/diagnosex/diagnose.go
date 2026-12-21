@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+	"mihomoctl/internal/buildinfo"
 	"mihomoctl/internal/corex"
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/fsx"
@@ -31,14 +32,42 @@ type FileDiag struct {
 	Content string `json:"content,omitempty"`
 }
 
+// CLIInfo captures the identity of the mihomoctl binary that produced the
+// bundle. SHA-256 of the running executable lets support tell a stale binary
+// from the current release without guessing from behaviour alone.
+type CLIInfo struct {
+	Version string `json:"version"`
+	SHA256  string `json:"sha256,omitempty"`
+	Size    int64  `json:"size,omitempty"`
+}
+
 type Bundle struct {
 	GeneratedAt   string            `json:"generated_at"`
+	CLI           *CLIInfo          `json:"cli"`
 	Probe         *probex.Result    `json:"probe"`
 	Core          *corex.Status     `json:"core"`
 	Process       map[string]any    `json:"process"`
 	Files         []FileDiag        `json:"files"`
 	Logs          map[string]string `json:"logs"`
 	RedactionNote string            `json:"redaction_note"`
+}
+
+// selfCLIInfo hashes the running mihomoctl binary. os.Executable is used
+// instead of p.CtlBin() so the reported hash always matches the code that
+// actually generated the bundle (including ad-hoc /data/local/tmp builds).
+func selfCLIInfo() *CLIInfo {
+	info := &CLIInfo{Version: buildinfo.Version}
+	exe, err := os.Executable()
+	if err != nil {
+		return info
+	}
+	if st, serr := os.Stat(exe); serr == nil {
+		info.Size = st.Size()
+	}
+	if sum, herr := fsx.SHA256File(exe); herr == nil {
+		info.SHA256 = sum
+	}
+	return info
 }
 
 func diagYAML(label, path string, include bool) FileDiag {
@@ -133,6 +162,7 @@ func diagText(label, path string) FileDiag {
 func Build(p paths.Paths) *Bundle {
 	b := &Bundle{
 		GeneratedAt:   time.Now().UTC().Format(time.RFC3339),
+		CLI:           selfCLIInfo(),
 		Probe:         probex.Probe(),
 		Core:          corex.StatusOf(p),
 		Process:       map[string]any{},

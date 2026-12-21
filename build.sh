@@ -80,7 +80,8 @@ mkdir -p build/host dist
 rm -f build/mihomoctl-arm64
 (
   cd mihomoctl
-  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 "$GO" build -trimpath -ldflags "-s -w" \
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 "$GO" build -trimpath \
+    -ldflags "-s -w -X mihomoctl/internal/buildinfo.Version=$MODULE_VERSION_NAME" \
     -o "$ROOT/build/mihomoctl-arm64" .
 )
 

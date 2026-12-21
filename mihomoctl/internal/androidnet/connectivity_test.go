@@ -45,8 +45,27 @@ func TestParseConnectivityKeepsNetworkContextAndFiltersInvalidDNS(t *testing.T) 
 	if len(bad.DNS) != 0 {
 		t.Fatalf("loopback/unspecified/multicast/bad DNS must be filtered: %v", bad.DNS)
 	}
-	if all := snap.AllDNSServers(); len(all) != 6 {
-		t.Fatalf("flat DNS union=%v", all)
+	// Default network is 104 (wlan0): its DNS must lead the flat list so a
+	// slow IMS/mobile server cannot eat the whole resolution budget first.
+	all := snap.AllDNSServers()
+	wantAll := []string{"192.168.1.1", "114.114.114.114", "2408:8663::1", "2408:8662::1", "211.136.17.107", "211.136.20.203"}
+	if fmt.Sprint(all) != fmt.Sprint(wantAll) {
+		t.Fatalf("flat DNS union=%v, want default-network-first %v", all, wantAll)
+	}
+}
+
+func TestAllDNSServersNoDefaultKeepsOriginalOrder(t *testing.T) {
+	snap := ParseConnectivity([]byte(`Active default network: none
+NetworkAgentInfo{network{7} ni{WIFI CONNECTED} lp{{InterfaceName: wlan0 DnsAddresses: [ /192.168.1.1 ]}}}
+NetworkAgentInfo{network{8} ni{MOBILE CONNECTED} lp{{InterfaceName: rmnet_data0 DnsAddresses: [ /211.136.17.107 ]}}}
+`))
+	if snap.DefaultNetworkID != 0 {
+		t.Fatalf("default network=%d, want 0", snap.DefaultNetworkID)
+	}
+	all := snap.AllDNSServers()
+	want := []string{"192.168.1.1", "211.136.17.107"}
+	if fmt.Sprint(all) != fmt.Sprint(want) {
+		t.Fatalf("flat DNS union=%v, want original order %v", all, want)
 	}
 }
 

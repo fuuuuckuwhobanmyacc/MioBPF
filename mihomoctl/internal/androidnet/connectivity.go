@@ -123,12 +123,16 @@ func usableDNSAddress(ip netip.Addr) bool {
 	return true
 }
 
-// AllDNSServers is the legacy flat view used for direct subscription bootstrap
-// where any reachable network server is acceptable.
+// AllDNSServers returns the flat DNS view used for direct subscription
+// bootstrap. Servers of the active default network (typically wlan0) come
+// first: a slow or unreachable cellular/IMS DNS must not consume the short
+// resolution budget before the network that actually carries the traffic is
+// tried. When no default network is reported (DefaultNetworkID == 0) the
+// original network order is preserved. Duplicate addresses are removed.
 func (s Snapshot) AllDNSServers() []string {
 	var out []string
 	seen := map[string]struct{}{}
-	for _, n := range s.Networks {
+	add := func(n Network) {
 		for _, v := range n.DNS {
 			if _, ok := seen[v]; ok {
 				continue
@@ -136,6 +140,16 @@ func (s Snapshot) AllDNSServers() []string {
 			seen[v] = struct{}{}
 			out = append(out, v)
 		}
+	}
+	if s.DefaultNetworkID != 0 {
+		for _, n := range s.Networks {
+			if n.ID == s.DefaultNetworkID {
+				add(n)
+			}
+		}
+	}
+	for _, n := range s.Networks {
+		add(n)
 	}
 	return out
 }
