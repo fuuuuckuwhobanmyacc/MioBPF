@@ -18,10 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +62,7 @@ import java.util.UUID
 
 private val RULE_ACTIONS = listOf("PROXY", "DIRECT", "REJECT")
 private val RULE_TYPES = listOf("DOMAIN-SUFFIX", "DOMAIN", "DOMAIN-KEYWORD", "IP-CIDR", "DST-PORT")
+private val WarningAmber = Color(0xFFE0A030)
 
 @Composable
 fun RouteRulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
@@ -153,7 +155,6 @@ fun RouteRulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit
                                 showEditor = true
                             }
                         },
-                        onDelete = { if (!saving) pendingDelete = rule },
                     )
                 }
             }
@@ -169,6 +170,13 @@ fun RouteRulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit
                 showEditor = false
                 editing = null
             },
+            onDelete = editing?.let { target ->
+                {
+                    pendingDelete = target
+                    showEditor = false
+                    editing = null
+                }
+            },
             onSave = { next, message ->
                 showEditor = false
                 editing = null
@@ -180,12 +188,17 @@ fun RouteRulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit
     pendingDelete?.let { target ->
         OverlayDialog(
             show = true,
-            title = stringResource(R.string.common_delete),
+            title = stringResource(R.string.route_rules_delete_title),
             onDismissRequest = { pendingDelete = null },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = stringResource(R.string.route_rules_delete_confirm) + "\n" + target.value,
+                    text = stringResource(
+                        R.string.route_rules_delete_confirm_fmt,
+                        actionLabelOf(target.action),
+                        typeLabelOf(target.type),
+                        target.value,
+                    ),
                     style = MiuixTheme.textStyles.body2,
                     color = colorScheme.onSurface,
                 )
@@ -198,7 +211,7 @@ fun RouteRulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit
                     TextButton(
                         text = stringResource(R.string.common_delete),
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        colors = ButtonDefaults.textButtonColors(textColor = colorScheme.error),
                         enabled = !saving,
                         onClick = {
                             pendingDelete = null
@@ -215,25 +228,30 @@ fun RouteRulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit
 }
 
 @Composable
+private fun actionLabelOf(action: String): String = when (action) {
+    "DIRECT" -> stringResource(R.string.route_rules_action_direct)
+    "REJECT" -> stringResource(R.string.route_rules_action_reject)
+    else -> stringResource(R.string.route_rules_action_proxy)
+}
+
+@Composable
+private fun typeLabelOf(type: String): String = when (type) {
+    "DOMAIN-SUFFIX" -> stringResource(R.string.route_rules_type_suffix)
+    "DOMAIN" -> stringResource(R.string.route_rules_type_domain)
+    "DOMAIN-KEYWORD" -> stringResource(R.string.route_rules_type_keyword)
+    "IP-CIDR", "IP-CIDR6" -> stringResource(R.string.route_rules_type_ip)
+    else -> stringResource(R.string.route_rules_type_port)
+}
+
+@Composable
 private fun RuleCard(
     rule: CustomRule,
     editable: Boolean,
     onToggle: (Boolean) -> Unit,
     onClick: () -> Unit,
-    onDelete: () -> Unit,
 ) {
-    val actionLabel = when (rule.action) {
-        "DIRECT" -> stringResource(R.string.route_rules_action_direct)
-        "REJECT" -> stringResource(R.string.route_rules_action_reject)
-        else -> stringResource(R.string.route_rules_action_proxy)
-    }
-    val typeLabel = when (rule.type) {
-        "DOMAIN-SUFFIX" -> stringResource(R.string.route_rules_type_suffix)
-        "DOMAIN" -> stringResource(R.string.route_rules_type_domain)
-        "DOMAIN-KEYWORD" -> stringResource(R.string.route_rules_type_keyword)
-        "IP-CIDR", "IP-CIDR6" -> stringResource(R.string.route_rules_type_ip)
-        else -> stringResource(R.string.route_rules_type_port)
-    }
+    val actionLabel = actionLabelOf(rule.action)
+    val typeLabel = typeLabelOf(rule.type)
     val accent = when (rule.action) {
         "DIRECT" -> Color(0xFF2E9E5B)
         "REJECT" -> colorScheme.error
@@ -261,7 +279,7 @@ private fun RuleCard(
                         color = accent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(accent.copy(alpha = 0.12f))
+                            .background(accent.copy(alpha = 0.20f))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                     Text(
@@ -291,13 +309,6 @@ private fun RuleCard(
                 onCheckedChange = onToggle,
                 enabled = editable,
             )
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Rounded.Delete,
-                    contentDescription = stringResource(R.string.common_delete),
-                    tint = colorScheme.onSurfaceVariantSummary,
-                )
-            }
         }
     }
 }
@@ -308,6 +319,7 @@ private fun RuleEditorDialog(
     existing: List<CustomRule>,
     saving: Boolean,
     onDismiss: () -> Unit,
+    onDelete: (() -> Unit)?,
     onSave: (List<CustomRule>, String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -401,7 +413,10 @@ private fun RuleEditorDialog(
         title = stringResource(if (isEdit) R.string.route_rules_edit else R.string.route_rules_add),
         onDismissRequest = onDismiss,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Text(
                 text = stringResource(R.string.route_rules_action_label),
                 style = MiuixTheme.textStyles.footnote2,
@@ -415,6 +430,7 @@ private fun RuleEditorDialog(
                     error = null
                 },
                 equalWidth = true,
+                emphasized = true,
             )
             Text(
                 text = stringResource(R.string.route_rules_type_label),
@@ -428,6 +444,8 @@ private fun RuleEditorDialog(
                     typeIndex = it
                     error = null
                 },
+                wrap = true,
+                emphasized = true,
             )
             TextField(
                 value = text,
@@ -439,19 +457,23 @@ private fun RuleEditorDialog(
                     if (isEdit) R.string.route_rules_value_label else R.string.route_rules_values_label
                 ),
                 singleLine = isEdit,
+                minLines = if (isEdit) 1 else 3,
+                maxLines = if (isEdit) 1 else 6,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Text(
-                text = typeHint,
-                style = MiuixTheme.textStyles.footnote2,
-                color = colorScheme.onSurfaceVariantSummary,
-            )
-            if (action == "PROXY") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = stringResource(R.string.route_rules_proxy_cn_hint),
+                    text = typeHint,
                     style = MiuixTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
+                if (action == "PROXY") {
+                    Text(
+                        text = "• " + stringResource(R.string.route_rules_proxy_cn_hint),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = WarningAmber,
+                    )
+                }
             }
             error?.let {
                 Text(
@@ -460,7 +482,18 @@ private fun RuleEditorDialog(
                     color = colorScheme.error,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isEdit && onDelete != null) {
+                    TextButton(
+                        text = stringResource(R.string.common_delete),
+                        colors = ButtonDefaults.textButtonColors(textColor = colorScheme.error),
+                        enabled = !saving,
+                        onClick = onDelete,
+                    )
+                }
                 TextButton(
                     text = stringResource(R.string.common_cancel),
                     modifier = Modifier.weight(1f),
@@ -469,7 +502,9 @@ private fun RuleEditorDialog(
                 TextButton(
                     text = stringResource(R.string.common_save),
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = ButtonDefaults.textButtonColorsPrimary(
+                        disabledTextColor = colorScheme.onSurface.copy(alpha = 0.4f),
+                    ),
                     enabled = !saving && text.isNotBlank(),
                     onClick = {
                         val next = buildRules() ?: return@TextButton

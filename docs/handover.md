@@ -1468,3 +1468,38 @@ mihomoctl start
 - 提交：`5687121`（CLI 后端）、`808d5f5`（daemon + 诊断）、`c2376a3`（控制器 App + 文档 + 版本）已推 `origin/main`；附注 tag `v1.2.0`（tag 对象 `b65f9ea`）已推。
 - GitHub Release：id `491195710`，2026-12-21T12:44:15Z 发布（draft=false），唯一附件 `MioBPF-v1.2.0.zip`（asset id `915822321`，state `uploaded`，29,160,346 B，digest `sha256:37bcb520…` 与本地一致）；`releases/latest` 回读为 v1.2.0，回读存档 `build/v1.2.0-release-api.json`（gitignore）。
 - 已知边界：`bypass-rule-set: [cn_ip]` 下解析到国内 IP 的目标对 `PROXY` 与 `REJECT` 均不生效（仅 `DIRECT` 结果一致）；纯 IPv6 nameserver 兼容性仍为后续项。
+
+---
+
+## 34. v1.2.1：路由规则界面打磨（2026-12-21）
+
+### 34.1 背景与范围
+
+- v1.2.0 发布后用户反馈 7 条 UI/UX 问题，全部集中在 `RouteRulesScreen.kt`（App 侧），CLI / daemon / 配置逻辑零改动。
+- 评审取舍：① 匹配方式用 `FlowRow` 自动换行（不用 `OverlayDropdownPreference`——项目未在 `OverlayDialog` 内嵌套过下拉 Popup，定位风险未验证）；② 删除入口收进编辑弹窗按钮行三列 `删除 | 取消 | 保存`（只加宽不加高），列表卡片只留开关；③ 输入框只加 `minLines/maxLines`（3/6），不改 Miuix 统一圆角；④ 选中态用 `SelectionTabs(emphasized = true)` 可选参数，避免波及节点页/设置页已验收观感；⑤ 提前处理弹窗加高 + 键盘弹起溢出（内容 `verticalScroll`）。
+
+### 34.2 实现
+
+- `ui/component/SelectionTabs.kt`：新增 `wrap: Boolean = false`（`FlowRow` 两排换行）与 `emphasized: Boolean = false`（选中背景 0.16→0.28、未选中文字 `onSurface 78%`）；默认行为不变。
+- `feature/settings/RouteRulesScreen.kt`：
+  - 弹窗 action tabs `emphasized = true`；type tabs `wrap = true, emphasized = true`；
+  - 删除确认：标题 `route_rules_delete_title`（删除规则）、正文 `route_rules_delete_confirm_fmt`（`确定删除「%1$s · %2$s」%3$s？`）、按钮 `ButtonDefaults.textButtonColors(textColor = colorScheme.error)`；
+  - 抽 `actionLabelOf` / `typeLabelOf` 供卡片与删除确认共用；`RuleCard` 去掉 `onDelete` 与垃圾桶 `IconButton`，徽章背景 alpha `0.12→0.20`；
+  - `RuleEditorDialog` 新增 `onDelete` 回调；编辑态按钮行三列（删除为 error 色紧凑 `TextButton`，取消/保存 `weight(1f)`）；内容 `Column` 加 `verticalScroll`；
+  - 输入框 `singleLine = isEdit, minLines = if (isEdit) 1 else 3, maxLines = if (isEdit) 1 else 6`；
+  - 保存按钮 `textButtonColorsPrimary(disabledTextColor = colorScheme.onSurface.copy(alpha = 0.4f))`（参数名由 Miuix 0.9.4 `ButtonDefaults` 字节码确认：`color, disabledColor, textColor, disabledTextColor`）；
+  - 提示分层：`typeHint` 与 `cn_hint` 包 `Column(spacedBy(4.dp))`，`cn_hint` 加 `• ` 前缀 + 琥珀色 `0xFFE0A030`。
+- `res/values/strings.xml`：新增 `route_rules_delete_title`、`route_rules_delete_confirm_fmt`（替换 `route_rules_delete_confirm`）。
+- `module/module.prop`：v1.2.1 / 20261251。
+
+### 34.3 验证
+
+- 控制器 Gradle 9.8.0 `assembleRelease` 成功（正式签名不变）。
+- 真机（vivo V2217A，Android 16，KernelSU）逐态截图验收：添加弹窗（匹配方式 3+2 两排完整、输入框 3 行、hint 分层琥珀色 `• `）、键盘弹起态（弹窗上移不遮挡、保存按钮启用态清晰）、列表卡片（仅开关、徽章加深）、编辑弹窗（三列 `删除 | 取消 | 保存` 不挤）、删除确认（标题「删除规则」、带类型文案、红色删除按钮）；App 添加 `alpha.example.com` 落盘，删除两条后 `custom-rules.json` 为 `{"schema":1,"rules":[]}`、`runtime/config.yaml` 无 `example.com` 残留。验收后测试规则已清理。
+- 未复测：核心运行中的规则生效（v1.2.0 已验）、其他页面（仅 `SelectionTabs` 默认参数未变，节点页/设置页无行为变化）。
+
+### 34.4 产物与发布状态
+
+- `dist/MioBPF-v1.2.1.zip`：29,170,207 B，SHA-256 `e8ac669d8d0033cdf7d97e3ed4541d938ac55e54aa4639f98c1f7f84fff411a6`。
+- 包内 `bin/mihomoctl`：`50204f2c4a0df256f76c5972413a79a0ce11445816eb32b8f62cb2d720aea0fc`（版本注入 1.2.1，代码未改，故与 v1.2.0 的 `d7f76c2c…` 不同）；`controller/MioBPF-Controller.apk`：`4b57502c2e73bc2f1cbecf922dfb3a9914565c5f9ad5c8679ad13b2588ee4dd0`；`bin/mihomo`：`d4057220…` 未变。
+- 提交 / tag / Release 状态见发布记录。

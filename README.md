@@ -5,12 +5,25 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.2.0**（内置控制器 v1.2.0，与模块同版本号；正式发布签名）
+- 当前版本：**模块 v1.2.1**（内置控制器 v1.2.1，与模块同版本号；正式发布签名）
 - 许可证：**GPL-3.0-only**（GNU General Public License v3.0，仅限第 3 版；见 [LICENSE](LICENSE)）
 - 适用：**Android 11+ / API 30+** · arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
-## v1.2.0 更新说明
+## v1.2.1 更新说明
+
+> **升级前必读**：v1.2.1 与 v1.1.1 及之后的版本使用同一正式发布签名，覆盖刷入即可，无需卸载 App；配置、订阅、规则与 App 本地数据保留。v1.0.x（含 v1.0.27）的 debug 签名 App 仍无法直接覆盖安装：请**先卸载旧版 MioBPF App**（卸载会清除 App 本地数据；`/data/adb/mihomo-ebpf` 的模块配置、订阅、规则不受影响，仍建议先备份），再刷入 v1.2.1 模块并重启；内置安装器会自动装好正式签名的 v1.2.1 控制器。
+
+- **路由规则界面打磨**（v1.2.0 新增功能的 UI/UX 修复，CLI 与配置逻辑零改动）：
+  - **匹配方式不再截断**：添加/编辑弹窗的「匹配方式」改为自动换行（FlowRow），5 个选项分两排完整可见。
+  - **删除确认更醒目**：标题改为「删除规则」，文案带类型与匹配值（`确定删除「代理 · 域名及子域名」example.com？`），确认按钮改为红色警示色。
+  - **删除入口收进编辑弹窗**：列表卡片只保留启用开关，点击卡片进入编辑后按钮行显示 `删除 | 取消 | 保存`（删除为红色紧凑按钮），避免单手误触。
+  - **多行输入框**：添加态输入框高度提升到 3 行（最多 6 行），一眼可知可批量粘贴；弹窗内容可滚动，键盘弹起不遮挡。
+  - **选中态与语义色**：弹窗内选项选中态对比增强；列表卡片「代理 / 直连 / 拦截」徽章底色加深，扫一眼可辨。
+  - **提示层次**：示例文案与 `cn_ip` 旁路提醒分层显示（4.dp 间距 + 琥珀色 `• ` 前缀）；保存按钮禁用态文字对比度提升。
+- **其余不变**：沿用 v1.2.0 的全部功能、CLI 逻辑与正式签名（证书 SHA-256 `DC:E6:09:9E:35:F0:1D:40:B0:6B:23:D9:00:66:44:7C:56:5D:6F:0A:0A:B5:F7:91:1D:54:8B:61:08:0F:26:E9`）。`mihomoctl` 仅因构建时注入版本号变为 `1.2.1`（`cli.version`），代码未改。
+
+## v1.2.0 更新说明（历史）
 
 > **升级前必读**：v1.2.0 与 v1.1.1 / v1.1.2 / v1.1.3 使用同一正式发布签名，覆盖刷入即可，无需卸载 App；配置、订阅、规则保留。v1.0.x（含 v1.0.27）的 debug 签名 App 仍无法直接覆盖安装：请**先卸载旧版 MioBPF App**（卸载会清除 App 本地数据；`/data/adb/mihomo-ebpf` 的模块配置、订阅、规则不受影响，仍建议先备份），再刷入 v1.2.0 模块并重启；内置安装器会自动装好正式签名的 v1.2.0 控制器。
 
@@ -107,7 +120,7 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.2.0.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.2.1.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
@@ -130,8 +143,8 @@
 
 ### 覆盖升级与卸载
 
-- **从 v1.0.x 升级到 v1.2.0**：控制器 App 已改为正式签名，无法直接覆盖旧 debug 签名 App。请先卸载旧版 MioBPF App（只清 App 本地数据），再刷入 v1.2.0 模块；`/data/adb/mihomo-ebpf/` 的配置、订阅、规则继续保留。详见上方「升级前必读」。
-- **从 v1.1.1 / v1.1.2 / v1.1.3 升级到 v1.2.0**：同一正式签名，直接刷入 v1.2.0 ZIP 并重启；配置、订阅、规则与 App 本地数据保留。
+- **从 v1.0.x 升级到 v1.2.1**：控制器 App 已改为正式签名，无法直接覆盖旧 debug 签名 App。请先卸载旧版 MioBPF App（只清 App 本地数据），再刷入 v1.2.1 模块；`/data/adb/mihomo-ebpf/` 的配置、订阅、规则继续保留。详见上方「升级前必读」。
+- **从 v1.1.1 及之后版本（含 v1.2.0）升级到 v1.2.1**：同一正式签名，直接刷入 v1.2.1 ZIP 并重启；配置、订阅、规则与 App 本地数据保留。
 - **覆盖升级**：直接刷入新版 ZIP 不会清空 `/data/adb/mihomo-ebpf/`，已有配置、订阅、日志和自定义规则继续保留。
 - **真正卸载**：会停止核心并清理 BPF / TC / 运行时状态，然后删除 `/data/adb/mihomo-ebpf/` 全部持久数据（含配置、订阅、规则和日志）。删除前请自行备份需要保留的内容；重装后是全新数据目录，不会带回旧订阅。
 - 卸载模块不会自动卸载已安装的控制器 App；如需移除 App，请在系统应用管理中单独卸载。
@@ -234,12 +247,12 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.2.0.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,160,346 B |
+| [MioBPF-v1.2.1.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,170,207 B |
 
 校验（当前版本）：
 
-- `MioBPF-v1.2.0.zip`
-  `37bcb520de59192791c89c446ce2134622b21742819b8dd8f7c624abfe760a99`
+- `MioBPF-v1.2.1.zip`
+  `e8ac669d8d0033cdf7d97e3ed4541d938ac55e54aa4639f98c1f7f84fff411a6`
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 
@@ -280,7 +293,8 @@ bash build.sh                       # 产出模块 zip（版本号取自 module/
 | [docs/controller.md](docs/controller.md) | 控制器 App 使用说明 |
 | [docs/development.md](docs/development.md) | 架构、CLI、构建与测试、工程细节 |
 | [docs/release-signing.md](docs/release-signing.md) | 正式 Release 签名、keystore 备份/恢复与发布注意事项 |
-| [docs/release-notes-v1.2.0.md](docs/release-notes-v1.2.0.md) | v1.2.0 Release Notes（改动、验证摘要与下载校验） |
+| [docs/release-notes-v1.2.1.md](docs/release-notes-v1.2.1.md) | v1.2.1 Release Notes（路由规则界面打磨与下载校验） |
+| [docs/release-notes-v1.2.0.md](docs/release-notes-v1.2.0.md) | v1.2.0 Release Notes（自定义路由规则） |
 | [docs/release-notes-v1.1.3.md](docs/release-notes-v1.1.3.md) | v1.1.3 Release Notes（改动、验证摘要与下载校验） |
 | [docs/release-notes-v1.1.2.md](docs/release-notes-v1.1.2.md) | v1.1.2 Release Notes（改动、验证摘要与下载校验） |
 | [docs/release-notes-v1.1.1.md](docs/release-notes-v1.1.1.md) | v1.1.1 Release Notes（升级提示、改动、验证摘要与下载校验） |

@@ -245,7 +245,8 @@
     <string name="route_rules_type_label">匹配方式</string>
     <string name="route_rules_enabled">已启用</string>
     <string name="route_rules_disabled">已停用</string>
-    <string name="route_rules_delete_confirm">删除这条规则？</string>
+    <string name="route_rules_delete_title">删除规则</string>
+    <string name="route_rules_delete_confirm_fmt">确定删除「%1$s · %2$s」%3$s？</string>
     <string name="route_rules_saved">自定义规则已保存</string>
     <string name="route_rules_toggle_on">规则已启用</string>
     <string name="route_rules_toggle_off">规则已停用</string>
