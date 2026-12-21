@@ -1502,4 +1502,5 @@ mihomoctl start
 
 - `dist/MioBPF-v1.2.1.zip`：29,170,207 B，SHA-256 `e8ac669d8d0033cdf7d97e3ed4541d938ac55e54aa4639f98c1f7f84fff411a6`。
 - 包内 `bin/mihomoctl`：`50204f2c4a0df256f76c5972413a79a0ce11445816eb32b8f62cb2d720aea0fc`（版本注入 1.2.1，代码未改，故与 v1.2.0 的 `d7f76c2c…` 不同）；`controller/MioBPF-Controller.apk`：`4b57502c2e73bc2f1cbecf922dfb3a9914565c5f9ad5c8679ad13b2588ee4dd0`；`bin/mihomo`：`d4057220…` 未变。
-- 提交 / tag / Release 状态见发布记录。
+- 提交 `c79f22c`（v1.2.1: polish route rules UI）已推 `origin/main`，附注 tag `v1.2.1`（对象 `813d300…`）已推。
+- GitHub Release 已发布：https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.2.1（id `491210853`，draft=false，正文取自 `docs/release-notes-v1.2.1.md`），唯一附件 `MioBPF-v1.2.1.zip`（asset `915866182`，29,170,207 B，digest `sha256:e8ac669d…` 与本地一致）；`releases/latest` 回读为 v1.2.1，回读存档 `build/v1.2.1-release-api.json`。
