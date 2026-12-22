@@ -1742,5 +1742,5 @@ mihomoctl start
 
 ### 41.4 状态
 
-- 本地分支 `v2.1.0` 从 `48b850c` 切出，所有改动待提交（提交后即 branch HEAD）；`main` 仍 `48b850c`、远端/`v2.0.0` tag 与已发布 v2.0.0 Release 未动。**未 push、未打 v2.1.0 tag、未发 Release**。
+- 本地分支 `v2.1.0` 从 `48b850c` 切出，代码/文档/版本已按三笔提交（`77a5686` Go 收口、`d91cc5d` App 只读、`88e63fa` v2.1.0 版本与文档）；`main` 仍 `48b850c`、远端/`v2.0.0` tag 与已发布 v2.0.0 Release 未动。**未 push、未打 v2.1.0 tag、未发 Release**。
 - 下一步（待用户确认）：审阅后 push 分支/合入 main/打 `v2.1.0` tag/创建 GitHub Release（上传 `dist/MioBPF-v2.1.0.zip`，回读 SHA-256 应为 `8ac35f92…ca7ef`）。
