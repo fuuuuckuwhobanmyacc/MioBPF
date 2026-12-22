@@ -1701,6 +1701,8 @@ mihomoctl start
 
 ## 41. v2.1.0：核心管理只读化（2026-12-22，本批由用户确认的纯减法）
 
+> 注：§41 记录了第一版“独立只读核心信息页”的实现；用户随后要求按设计截图把核心收成设置页内联只读「核心版本」行，最终设置页 UI、验证和产物哈希以 §42 为准。
+>
 > 从 `main`（`48b850c`，即 v2.0.0 发布后的发布记录）切出本地分支 `v2.1.0`。`v2.0.0` tag/Release 与 `main` 未动。**未 push、未打 tag、未发 Release**。
 
 ### 41.1 实施内容
@@ -1744,3 +1746,46 @@ mihomoctl start
 
 - 本地分支 `v2.1.0` 从 `48b850c` 切出，代码/文档/版本已按三笔提交（`77a5686` Go 收口、`d91cc5d` App 只读、`88e63fa` v2.1.0 版本与文档）；`main` 仍 `48b850c`、远端/`v2.0.0` tag 与已发布 v2.0.0 Release 未动。**未 push、未打 v2.1.0 tag、未发 Release**。
 - 下一步（待用户确认）：审阅后 push 分支/合入 main/打 `v2.1.0` tag/创建 GitHub Release（上传 `dist/MioBPF-v2.1.0.zip`，回读 SHA-256 应为 `8ac35f92…ca7ef`）。
+
+---
+
+## 42. v2.1.0 设置页终稿：核心只读状态行内联（仅 App UI）
+
+> 用户 2026-12-22 第二轮给定设计截图/清单：删除独立 CoreScreen 二级页，在设置「核心」分组内联只读「核心版本」行；只动 App UI，不碰 Go/CLI。本批是 §41 的设置页终稿，最终哈希以本节为准（§41 的 `8ac35f92…` / `9a6013…` 中间候选已被覆盖）。
+
+### 42.1 改动（全部 controller）
+
+- `SettingsScreen.kt`
+  - 新增 `CoreSummaryRow`（设置页内联只读、不可点击、无箭头）：右侧 `v1.19.35-baka.1 · 运行中` / `v1.19.35-baka.1 · 已停止`；版本取当前 `state.core.version`（去 `Mihomo Meta `/`Mihomo ` 前缀后取版号），依次回退 `state.status.controllerVersion` / `pinnedVersion` / `—`；运行态用 `state.status.running`（复用现有 2s `status` 轮询）。
+  - 正常不显示副标题；异常才出副标题：运行中 `reachable=false` → 黄色 `CoreWarningAmber #E39A20`「API 不可达」；`coreLoaded && !matchesPin` → 红色 `CoreErrorRed #F05252`「与内置版本不一致」；两者同时出现时同列显示（红色）。`coreLoaded` 用 `pinnedVersion.isNotBlank()` 判断，避免初始默认 false 误报。
+  - 抽出 `internal fun coreRowWarnings(running, reachable, coreLoaded, matchesPin): List<CoreRowWarning>` 及 enum，便于单测；`CoreRowWarningsTest` 新增 **6 个** 用例：健康运行无提示、停止不误报 API、运行不可达黄色提示、停止时 pin 不一致仍红、未加载不误报 pin、双异常同时报告。
+  - 设置页 `LaunchedEffect(state.rootGranted, state.moduleReady)` 在 ready 后调用 `viewModel.loadCore()`（原先仅 CoreScreen 调用；确保从设置页进入也能读到版本/`matches_pin`，不新增 API 探活）。
+  - 代理分组移除 `probe`，仅剩 4 项（代理范围/应用代理/规则集/路由规则）；`probe` 移到「通用」、位列主题和日志之间；通用顺序=主题、运行环境、日志、导出诊断包。
+  - 关于：删除重复「核心版本」`InfoRow`；新增 `versionLabel()` 给控制器（BuildConfig.VERSION_NAME）和模块版本统一加 `v` 前缀（已带 `v` 不重复加），结果 `v2.1.0`。
+  - 文案：`settings_probe`「运行环境」+「检查内核、eBPF 与网络环境」；`settings_apps_summary`「按应用分流或绕过」；`settings_rules_summary`「管理离线 cn_ip / cn_domain」；`settings_route_rules_summary`「自定义代理、直连或拦截」；`settings_autostart_summary`「重启设备后自动启动服务」；`settings_dns_ipv6`「全局双栈」+「关闭时海外仅 IPv4；开启同时优先 IPv6 节点」；`settings_logs_summary`「核心日志与服务日志」；`settings_diagnose`「导出诊断包」+ `settings_diagnose_summary`「脱敏后用于排障反馈」；`about_desc`「mihomo eBPF 透明代理管理器」；`about_github_summary`「源码、更新与问题反馈」。
+  - 新增 `core_api_unreachable`「API 不可达」；保留 `core_version` / `core_running` / `core_stopped` / `core_pin_mismatch`；删除 CoreScreen 专用的 `core_title` / `core_state` / `core_pid` / `core_reachable*` / `core_pinned*` / `core_sha` / `core_pin_check` / `core_pin_match` / `core_copy` / `core_copied` / `core_readonly_note` / `settings_core` / `settings_core_summary`。
+- `MainActivity.kt`：删除 `import CoreScreen`、`Route.Core`、`Route.Core -> CoreScreen(...)`、`onOpenCore = { push(Route.Core) }` 与 `MainPager(onOpenCore=...)` 参数传递；`SettingsScreen` 调用不再传 `onOpenCore`。
+- `SettingsDetails.kt`：删除整个 `CoreScreen` composable（约 102 行）及仅其使用的 `Toast` / `LocalClipboardManager` / `LocalResources` / `AnnotatedString` import（`LocalContext` 仍被其他页面使用保留）。
+- `CoreRowWarningsTest.kt`：新增设置页核心行异常逻辑单测（6/6）。
+- 未改任何 Go/CLI 文件与 `module.prop`；`corex` / daemon 白名单 / `core status` 字段 / 诊断 / CLI 哈希与 §41 完全一致。
+
+### 42.2 构建与最终产物（覆盖 §41 的中间构建）
+
+- Gradle `--offline --console=plain -p controller testDebugUnitTest lintRelease assembleRelease`：`BUILD SUCCESSFUL in 31s`；lint **0 errors / 58 warnings / 3 hints**；`CoreRowWarningsTest` 6/6。日志：`build/v2.1.0/logs/gradle-settings.log`、`lint-results-release.txt`。
+- **最终产物（`dist/` 与 `build/v2.1.0/out/` 同份）**：
+  - `dist/MioBPF-v2.1.0.zip` **29,824,675 B**，SHA-256 `60bca42b16000e07bbd52e438949142444a7d35c7a19739fc1a2e743d9bc7ca2`；
+  - `dist/MioBPF-Controller-v2.1.0.apk` **3,209,603 B**，SHA-256 `4e1c28461a7342ff77792179e2a0c392a1f03884fd0ef3a30169c81679c90168`（badging 2.1.0 / 20261280，正式签名）；
+  - `bin/mihomoctl` 8,388,770 B，SHA-256 `ee4efbc257cc0aa464ce9f7a0d284d7402626665e4a71e46559d0b197ff999cd`（未变）；
+  - `bin/mihomo` 70,166,808 B，SHA-256 `a05434f30a0d20f0f7e4f709d5a9756b612d51dbca9b54eb5909b20af2882868`（未变）。
+- README、`docs/release-notes-v2.1.0.md`、`docs/controller.md`、`docs/development.md` 已按设置页终稿更新并核对上述最终哈希。
+
+### 42.3 真机最终验收（v2.1.0 UI，vivo V2217A / Android 16 / KernelSU）
+
+- 同版本号最终 APK `adb install -r` 成功、`ksud module install` 最终 zip（检查 `boot_completed=1`，约 49s 回来）后：`/data/adb/modules/mihomo-ebpf/controller/MioBPF-Controller.apk` SHA-256=`4e1c2846…90168`，`pm path` 拉回 installed APK hash 相同；module/App 仍 `2.1.0 / 20261280`（`lastUpdateTime=2026-12-22 20:22:05`），CLI `ee4efb…`，核心 `a05434…` 且 `matches_pin=true`。
+- 最终截图（`build/v2.1.0/device/`）：
+  - `ui-settings-v210-final-top.png`：顶部「代理」仅 4 项（代理范围/应用代理/规则集/路由规则），「核心」内联 `核心版本  v1.19.35-baka.1 · 已停止` 无箭头；`开机自启动` 副标题「重启设备后自动启动服务」；`全局双栈` 标题+副标题按清单；「通用」起始主题。
+  - `ui-settings-v210-final-bottom.png`：「通用」主题/运行环境（检查内核、eBPF 与网络环境）/日志/导出诊断包；「关于」MioBPF 副标题「mihomo eBPF 透明代理管理器」、控制器版本 **v2.1.0**、模块版本 **v2.1.0**、GitHub 与短副标题；**无**重复核心版本行。
+  - 启动核心后（PID 13756）`ui-settings-v210-final-running.png`：同一行只读变为 `v1.19.35-baka.1 · 运行中`（无需进二级页，复用 status 轮询）。点该行前后截图 `ui-settings-v210-final-running.png` 与 `ui-settings-v210-after-core-row-tap.png` 的 SHA-256 完全相同（`76b02e54…`），确认不可点击、无导航。
+- 异常副标题（黄色 API 不可达/红色校验不一致）由 `CoreRowWarningsTest` 6 个用例覆盖；未在真机做破坏核心/断网的异常截图（避免为 UI 验证破坏设备状态）。
+- 收尾：`mihomoctl stop` 成功（pid 13756 → stopped）；`build/v2.1.0/device/final-state-settings.txt`：core stopped、`matches_pin=true`、`dns ipv6 enabled=true`、autostart off、module v2.1.0/20261280、boot_completed=1、无旧哨兵/临时文件；设备最终安装最终 APK。
+- 仍未 push、未打 v2.1.0 tag、未发 Release；`main` 仍 `48b850c`，`v2.0.0` branch/tag/Release 未动。设置页终稿改动已提交到本地 `v2.1.0` 分支（提交见 `git log`）。
