@@ -47,8 +47,7 @@ func Load() Paths {
 	return p
 }
 
-func (p Paths) CoreBak() string { return filepath.Join(p.ModuleDir, "bin", "mihomo.bak") }
-func (p Paths) CtlBin() string  { return filepath.Join(p.ModuleDir, "bin", "mihomoctl") }
+func (p Paths) CtlBin() string { return filepath.Join(p.ModuleDir, "bin", "mihomoctl") }
 
 func (p Paths) DefaultsDir() string  { return filepath.Join(p.ModuleDir, "defaults") }
 func (p Paths) ConfigDir() string    { return filepath.Join(p.DataDir, "config") }
@@ -74,7 +73,6 @@ func (p Paths) OperationLog() string {
 }
 func (p Paths) SmartDir() string { return filepath.Join(p.DataDir, "data", "smart") }
 func (p Paths) GeoDir() string   { return filepath.Join(p.DataDir, "data", "geo") }
-func (p Paths) CoreMeta() string { return filepath.Join(p.DataDir, "data", "core-meta.json") }
 
 // RuntimeConfig is the generated merged config (persistent data directory).
 func (p Paths) RuntimeConfig() string { return filepath.Join(p.DataDir, "runtime", "config.yaml") }

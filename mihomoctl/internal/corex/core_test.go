@@ -6,9 +6,10 @@ import (
 	"testing"
 
 	"mihomoctl/internal/fsx"
+	"mihomoctl/internal/paths"
 )
 
-func TestPinnedCoreHashAndELFArm64(t *testing.T) {
+func TestPinnedCoreHashAndELFMachine(t *testing.T) {
 	path := filepath.Join("..", "..", "..", "module", "bin", "mihomo")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -17,16 +18,30 @@ func TestPinnedCoreHashAndELFArm64(t *testing.T) {
 	if got := fsx.SHA256Bytes(data); got != PinnedSHA256 {
 		t.Errorf("pinned core sha256 drift: got %s want %s", got, PinnedSHA256)
 	}
-	if err := VerifyELFArm64(data); err != nil {
-		t.Errorf("pinned core rejected by ELF check: %v", err)
+	if len(data) < 64 || string(data[:4]) != "\x7fELF" || data[4] != 2 || data[5] != 1 || data[18] != 0xB7 || data[19] != 0 {
+		t.Fatal("pinned core is not a 64-bit little-endian AArch64 ELF")
 	}
-	if err := VerifyELFArm64([]byte("not an elf")); err == nil {
-		t.Error("text accepted as ELF")
+}
+
+func TestStatusOfPinnedCommitAndIdentity(t *testing.T) {
+	core, err := filepath.Abs(filepath.Join("..", "..", "..", "module", "bin", "mihomo"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	bad := make([]byte, 64)
-	copy(bad, data[:64])
-	bad[18], bad[19] = 0x3e, 0x00 // x86-64
-	if err := VerifyELFArm64(bad); err == nil {
-		t.Error("x86-64 ELF accepted")
+	if _, err := os.Stat(core); err != nil {
+		t.Skipf("pinned core not present: %v", err)
+	}
+	root := t.TempDir()
+	st := StatusOf(paths.Paths{
+		ModuleDir:  filepath.Join(root, "module"),
+		DataDir:    filepath.Join(root, "data"),
+		RuntimeDir: filepath.Join(root, "runtime"),
+		CoreBin:    core,
+	})
+	if st.PinnedCommit != PinnedCommit || st.PinnedVersion != PinnedVersion || st.PinnedSHA256 != PinnedSHA256 {
+		t.Fatalf("pinned identity not exposed: %+v", st)
+	}
+	if !st.MatchesPin || st.SHA256 != PinnedSHA256 || st.Version == "" {
+		t.Fatalf("status did not match pinned core: %+v", st)
 	}
 }

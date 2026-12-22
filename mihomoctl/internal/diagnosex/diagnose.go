@@ -245,7 +245,6 @@ func Build(p paths.Paths) *Bundle {
 		diagJSON("subscriptions/meta.json", p.SubMeta()),
 		diagJSON("cache/nodes-index.json", p.NodesIndex()),
 		diagJSON("cache/revisions.json", p.RevisionsFile()),
-		diagJSON("data/core-meta.json", p.CoreMeta()),
 		diagYAML("runtime/config.yaml", p.RuntimeConfig(), true),
 		diagJSON("effective-state.json", p.EffectiveState()),
 	)

@@ -328,10 +328,7 @@ func execAllowed(argv []string) bool {
 		}
 		return false
 	case "core":
-		if len(argv) == 2 && (argv[1] == "status" || argv[1] == "rollback") {
-			return true
-		}
-		return len(argv) >= 3 && argv[1] == "update"
+		return len(argv) == 2 && argv[1] == "status"
 	case "apps":
 		if len(argv) == 2 && argv[1] == "list" {
 			return true

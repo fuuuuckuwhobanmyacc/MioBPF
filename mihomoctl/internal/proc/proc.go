@@ -3,7 +3,6 @@ package proc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -395,12 +394,3 @@ func APIStatus(ctx context.Context, p paths.Paths) (version map[string]any, ebpf
 }
 
 var errNotRunning = errors.New("core not running")
-
-// ParseCoreMeta loads core-meta.json if present.
-func ParseCoreMeta(path string, out any) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data, out)
-}

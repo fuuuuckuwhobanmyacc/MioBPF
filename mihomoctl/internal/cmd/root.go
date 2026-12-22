@@ -111,8 +111,7 @@ Rules:
 
 Core:
   core status
-  core update [url|local-path] [--sha256 HEX]   validate + replace + restart, auto rollback on failure
-  core rollback                                 restore bin/mihomo.bak and restart
+                          show the pinned core version, commit, SHA-256 and match state
 
 Runtime API (core must be running):
   delay proxy <name> [--url URL] [--timeout ms]

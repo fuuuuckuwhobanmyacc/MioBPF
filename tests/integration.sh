@@ -327,14 +327,24 @@ d=json.load(open(sys.argv[1]))
 assert d["configured"]["runtime_present"] and d["effective"]["running"] is False and d["shared"]["state"]=="disabled"
 '
 
-echo "== 9. core rejection =="
-echo "not an elf" > "$IT/notelf.bin"
-run corebad core update "$IT/notelf.bin"; assert_fail "core update rejects non-ELF"
+echo "== 9. core status (read-only) =="
+run corebad core update "$IT/notelf.bin"; assert_fail "core update is removed"
+assert_py "core update is a usage error" '
+import sys,json
+assert json.load(open(sys.argv[1]))["error"]["code"]=="usage"
+'
+run corerollback core rollback; assert_fail "core rollback is removed"
+assert_py "core rollback is a usage error" '
+import sys,json
+assert json.load(open(sys.argv[1]))["error"]["code"]=="usage"
+'
 run corestat core status; assert_ok "core status succeeds"
 assert_py "core status reports pinned metadata" '
 import sys,json
 s=json.load(open(sys.argv[1]))["status"]
 assert s["pinned_version"]=="v1.19.35-baka.1" and s["pinned_sha256"].startswith("a05434f3")
+assert s["pinned_commit"]=="4174f46363aa5b91d3d2162d7ab935891f76ea90"
+assert "backup_present" not in s and "meta" not in s
 assert s["running"] is False
 '
 
