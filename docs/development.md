@@ -152,7 +152,7 @@ listeners:
 - 停服静默：`merge`、`nodes preselect`、`sub` 配置变更、`rules update`、`core update` 在核心停止时绝不自动拉起（`core update` 按规格会重启做健康检查）。
 - 升级迁移：覆盖升级保留已有 `config/*.yaml`；`mihomoctl init` 对旧配置缺失的 Play 规则/DNS 例外、`mixed-port`、`unified-delay` 做幂等补写（已有键不覆盖，显式 `false` 保留）。
 - 空闲/离线启动：内置 `cn_ip.mrs` / `cn_domain.mrs`，默认关闭 `prefer-asn` 与 `uselightgbm`。
-- 诚实状态：`probe` 探测不到的一律 `unknown`；`shared` 无下游网卡报 `pending`；`diagnose` 对损坏 JSON/YAML 省略原文并注明原因。
+- 诚实状态：`probe` 探测不到的一律 `unknown`；`shared` 无下游网卡报 `pending`；`diagnose` 对损坏 JSON/YAML 省略原文并注明原因。`diagnose` 的 `ebpf` 段（v2.0.0）在核心运行时才 best-effort 调 `GET /ebpf`（2s 超时，成功 `status:"ok"`、`http_status:200`、`data` 经 `redact.Any`；未运行 `core_not_running`、429 `busy`、连接失败 `unreachable`、非 2xx `http_error`、非法响应 `invalid_response`，失败不影响诊断包）；`status`/Dashboard 继续只用 `GET /ebpf/summary`。
 
 ### 3.1 默认配置要点
 

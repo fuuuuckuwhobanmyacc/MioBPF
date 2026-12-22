@@ -3,8 +3,10 @@
 package diagnosex
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,15 +43,66 @@ type CLIInfo struct {
 	Size    int64  `json:"size,omitempty"`
 }
 
+// EBPFDiag is the best-effort result of GET /ebpf. Status is "ok" when the
+// detailed diagnostics payload was fetched; otherwise it is one of
+// "core_not_running", "busy" (HTTP 429), "unreachable", "http_error" or
+// "invalid_response". A failure here never fails the diagnostic bundle.
+type EBPFDiag struct {
+	Status     string         `json:"status"`
+	HTTPStatus int            `json:"http_status,omitempty"`
+	Error      string         `json:"error,omitempty"`
+	Data       map[string]any `json:"data,omitempty"`
+}
+
 type Bundle struct {
 	GeneratedAt   string            `json:"generated_at"`
 	CLI           *CLIInfo          `json:"cli"`
 	Probe         *probex.Result    `json:"probe"`
 	Core          *corex.Status     `json:"core"`
 	Process       map[string]any    `json:"process"`
+	EBPF          *EBPFDiag         `json:"ebpf"`
 	Files         []FileDiag        `json:"files"`
 	Logs          map[string]string `json:"logs"`
 	RedactionNote string            `json:"redaction_note"`
+}
+
+const ebpfDiagnoseTimeout = 2 * time.Second
+
+// collectEBPF fetches the detailed eBPF inspection data on a short deadline.
+// The status/Dashboard path keeps using the cheap /ebpf/summary endpoint; only
+// the explicit diagnostic bundle requests /ebpf. Any error is downgraded to a
+// status value in the bundle so it remains best-effort.
+func collectEBPF(p paths.Paths, running bool) *EBPFDiag {
+	if !running {
+		return &EBPFDiag{Status: "core_not_running"}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), ebpfDiagnoseTimeout)
+	defer cancel()
+	status, data, err := proc.Client(p).EbpfDiagnostics(ctx)
+	d := &EBPFDiag{HTTPStatus: status}
+	if err != nil {
+		switch {
+		case status == http.StatusTooManyRequests:
+			d.Status = "busy"
+		case status == 0:
+			d.Status = "unreachable"
+		case status >= 200 && status < 300:
+			d.Status = "invalid_response"
+		default:
+			d.Status = "http_error"
+		}
+		d.Error = redact.String(err.Error())
+		return d
+	}
+	cleaned, ok := redact.Any(data).(map[string]any)
+	if !ok {
+		d.Status = "invalid_response"
+		d.Error = "ebpf response is not a JSON object"
+		return d
+	}
+	d.Status = "ok"
+	d.Data = cleaned
+	return d
 }
 
 // selfCLIInfo hashes the running mihomoctl binary. os.Executable is used
@@ -179,6 +232,7 @@ func Build(p paths.Paths) *Bundle {
 		"circuit_open":       fsx.Exists(p.CircuitMarker()),
 		"tx_journal_present": fsx.Exists(p.TxJournal()),
 	}
+	b.EBPF = collectEBPF(p, running)
 	b.Files = append(b.Files,
 		diagYAML("config/base.yaml", p.ConfigFragment("base.yaml"), true),
 		diagYAML("config/inbound.yaml", p.ConfigFragment("inbound.yaml"), true),

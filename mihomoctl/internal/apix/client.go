@@ -122,6 +122,25 @@ func (c *Client) EbpfSummary(ctx context.Context) (map[string]any, error) {
 	return out, err
 }
 
+// EbpfDiagnostics requests the detailed eBPF inspection payload. It returns
+// the HTTP status even on an error so callers can distinguish 429 (inspection
+// already in progress) from an unreachable controller. The summary endpoint is
+// intentionally left for the lightweight status/Dashboard path.
+func (c *Client) EbpfDiagnostics(ctx context.Context) (int, map[string]any, error) {
+	status, data, err := c.Do(ctx, http.MethodGet, "/ebpf", nil, nil)
+	if err != nil {
+		return status, nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal(data, &out); err != nil {
+		return status, nil, errs.Wrap(errs.CodeCorrupt, err, "decode controller response")
+	}
+	if out == nil {
+		return status, nil, errs.New(errs.CodeCorrupt, "decode controller response: empty JSON object")
+	}
+	return status, out, nil
+}
+
 func (c *Client) DelayProxy(ctx context.Context, name, testURL string, timeoutMs int) (map[string]any, error) {
 	q := url.Values{"url": {testURL}, "timeout": {fmt.Sprint(timeoutMs)}}
 	var out map[string]any
