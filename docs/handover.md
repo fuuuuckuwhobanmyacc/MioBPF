@@ -1620,3 +1620,29 @@ mihomoctl start
 - 更新后 `mihomoctl status`：`pid=8308`、`reachable=true`、`running=true`、`runtime_sha256=6f6e5b05…bb95a` 不变；**PID 未变，无核心重启**（`device/after-update.txt`）。`mihomo.log` 无新的 EBPF refresh 错误行（核心异步 callback 无成功/失败同步回执，CLI 不等待它）。
 - 测试后从 `.bak` 还原 `rules/cn_ip.mrs` → SHA `aa4ca144…eab7`（`.bak` 同为原 SHA），`mihomoctl stop` 返回 `stopped:true`（pid 8308），删除临时备用 mrs fixture；最终 `core status` running=false、`matches_pin=true`、模块 enabled、`sys.boot_completed=1`、`ro.sys.safemode` 为空。最终快照 `build/v2-batch2/device/final-state.txt`。
 - 说明：`tests/integration.sh` 本轮只做 `sh -n` 语法检查；没有在 Windows 主机跑完整 integration harness，等价行为以真实设备手动验证 + Go 单测覆盖；未重测设备上 `cn_domain` 的实际请求（同函数热路径已有 Go 单测与旧版集成断言）。
+
+---
+
+## 38. v2.0.0 第 3 批：Smart 原生 sticky:false + 双栈联动 prefer-ipv6（2026-12-22）
+
+> 承接 `d63bfce`（第 2 批）；只做第 3 批，未 push。证据在 `build/v2-batch3/{logs,out,device}`（忽略目录）。
+
+### 38.1 改动
+
+- `mihomoctl/internal/configx/subgroups.go`：`Smart · <sub_name>` 生成 map 显式写 `"sticky": false`；`"prefer-ipv6"` 取 `preferIPv6 := !proxyAAAAOff(mapOf(merged["dns"]))`（放在组生成循环外只算一次）。`proxyAAAAOff` 与 `custom_rules.go` 自定义 DNS 注入及 `dns ipv6` 开关用同一套探测：存在带 `disable-qtype-28=true`/`disable-ipv6=true` 的 `#PROXY` nameserver 即双栈 OFF → `prefer-ipv6:false`，无过滤（双栈 ON）→ `true`。`mihomoctl dns ipv6 on/off` 的既有 `Build→Commit→ReloadConfig` 流程会从 `dns.yaml` 重新生成并热重载 Smart 组，不需要单独写状态文件。
+- 设置结果始终是显式 bool（不是省略字段）：ON 组为 `sticky:false, prefer-ipv6:true`；OFF 组为 `sticky:false, prefer-ipv6:false`；`sticky:false` 不再依赖新核未写字段时的默认值。
+- `mihomoctl/internal/configx/build_test.go`：既有 `TestApplySubscriptionOverlayAllMountedNativeLayout` 的 Smart 断言加入 `g["sticky"] == false`；新增 `TestApplySubscriptionOverlayPreferIPv6FollowsDualStack`，两个子用例 `dual_stack_on`（`#PROXY` 无过滤 → `prefer-ipv6:true`）与 `dual_stack_off`（`#PROXY&disable-qtype-28=true` → `prefer-ipv6:false`），两者都断言 `sticky` 显式 false。
+- `module/defaults/proxy-groups.yaml` 头部注释同步（`sticky:false`、`prefer-ipv6` 跟双栈开关）；`docs/development.md` Smart 字段说明、`README.md` 全局双栈功能行补充联动；历史段落未改语义。
+
+### 38.2 单测/构建
+
+- `go vet ./...` exit 0；`go test -count=1 ./...` 全通过（`build/v2-batch3/logs/go-vet.log`、`go-test.log`）；本批仍无 Android 业务代码，未重跑 Gradle（`lintRelease` 的 5 条历史错误留第 4 批处理）。
+- `build.sh` exit 0，`build/v2-batch3/out/`：`mihomoctl-arm64` 8,454,306 B `57eb1fcb5e46889c6bad1f1555a8db2c8f31d01b4c2167e312850830139b1ee5`；`mihomoctl-host.exe` 11,798,016 B `aa1bbbb9fe4d788ac86180974167084dfddaa3fd6bbd36f5a15b6c2b469b1525`；`MioBPF-v2.0.0.zip` 29,848,128 B `9555bc0a4ea06d96b5b6a661dbacdd1b0ac3e4ef2fbd94f84287fde7ba0475a4`。core（`a05434f3…`）与控制器 APK（`c7410369…`）未变；zip 仍只是本批 staging，最终包等第 4 批收口重建。
+
+### 38.3 真机验证（vivo V2217A / Android 16 / KernelSU 3.3.2 LKM）
+
+- 接第 2 批结束状态（core stopped、模块 enabled、`cn_ip` 已还原原 SHA）。`adb push` 新 CLI → `/data/adb/modules/mihomo-ebpf/bin/mihomoctl.new` → `chmod 755` → `mv` 覆盖；备份旧 CLI 为 `/data/local/tmp/mihomoctl-v2batch2.bak`（SHA `e888e79b…418b45`）。`adb shell svc power reboot`：30s ADB 回、18s 后 `sys.boot_completed=1`；模块 CLI SHA `57eb1fcb…b1ee5`，`matches_pin=true`，`running=false`（autostart off）。
+- `mihomoctl merge`：`ok=true, validated=true, warnings=0`，`runtime_sha256=d5a56fa551ff18d65ad30f4ba60a91a177256485bf4e67c5b1a30d75220704ac`；runtime 中 3 个 Smart（免流云机场、吹雪云、水牛云）均 `sticky: false`、`prefer-ipv6: true`（当时 `dns ipv6` 显示 enabled=true/ipv6=true）。`start --timeout 30` 成功：pid **8525**、`reachable=true`。
+- **OFF**：`mihomoctl dns ipv6 off` → `changed=true, dual_stack=false, hot_reloaded=true, validated=true, runtime_sha256=ae2c4bc9…6620dd`；PID 仍 **8525**、reachable=true；runtime `sticky: false`=3、`prefer-ipv6: false`=3、`prefer-ipv6: true`=0；`dns ipv6` 返回 `enabled:false, ipv6:true`。
+- **ON**：`mihomoctl dns ipv6 on` → `changed=true, dual_stack=true, hot_reloaded=true, validated=true, runtime_sha256=d5a56fa5…704ac`（回到切换前）；PID 仍 8525、reachable=true；runtime `sticky: false`=3、`prefer-ipv6: true`=3、`prefer-ipv6: false`=0；`dns ipv6` 返回 `enabled:true, ipv6:true`。最终 `config/dns.yaml` SHA 回到第 1 批前记录 `69a20ea9…5b9`（无残留），runtime 回到 `d5a56fa5…704ac`，随后 `mihomoctl stop` 返回 `stopped:true`（pid 8525）。
+- 证据：`build/v2-batch3/device/{merge-result-on.json,merge-and-inspect.txt,start-before-toggle.txt,ipv6-off.json,ipv6-off-state.txt,ipv6-on.json,ipv6-on-state.txt,final-state.txt}`。**未做**：未长时间观测 Smart 按 `prefer-ipv6` 的选路效果（仅验证配置生成、开关热重载、PID 不变、核心 reachable）；未重新跑整机回归/第 4 批。

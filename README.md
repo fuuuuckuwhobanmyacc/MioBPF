@@ -87,7 +87,7 @@
 | **节点切换** | 节点页顶部按订阅切换；每订阅专属 `Smart · <sub_name>` + 节点列表；运行时一次本机 `PUT /proxies/PROXY`（真机实测约 7–16ms，核心 PID 不变） |
 | **Smart 过滤** | 每个 Smart 组使用原生 `exclude-filter` 过滤流量/到期/官网/TG群/占位分隔标题等假信息节点，订阅级补充过滤支持 |
 | **统一延迟** | 默认 `unified-delay: true`：测速按 RTT 口径，消除 TCP/TLS/WS 握手差异；不影响正常转发。旧配置由 `mihomoctl init` 幂等补写 |
-| **全局双栈（海外 AAAA）** | 默认开启：国内与海外代理均可解析 AAAA；可在 设置 → 核心 或 `mihomoctl dns ipv6 [on|off]` 关闭为「国内双栈、海外仅 IPv4」。切换经 UDS daemon 免 Root 完成，核心运行时热重载（PID 不变） |
+| **全局双栈（海外 AAAA）** | 默认开启：国内与海外代理均可解析 AAAA；可在 设置 → 核心 或 `mihomoctl dns ipv6 [on|off]` 关闭为「国内双栈、海外仅 IPv4」。切换经 UDS daemon 免 Root 完成，核心运行时热重载（PID 不变）；同时联动各 Smart 组的 `prefer-ipv6`（开启=true / 关闭=false） |
 | **日志与体积** | 日志页最新在上：核心日志按行倒序、服务日志按块倒序（多行 JSON 整块保序）；「核心日志｜服务日志」等分 Tab 固定顶部，刷新或切 Tab 后自动回顶；日志页顶栏纯不透明；`mihomo.log` 4MiB 硬上限、最多 3 份，`service.log` 同样轮转；自动清理旧诊断包；Release 已启用 R8/资源收缩，APK 从 12.75MB 降至 1.50MB |
 | **分应用代理** | 按应用（含多用户/分身）选择走代理或直连；NetProxy 风格草稿交互、离开时保存，两套名单与三态保留；三层 UID 通话安全边界 |
 | **出站模式** | 规则 / 全局 / 直连，下拉切换并即时生效 |
