@@ -185,6 +185,11 @@ func commitUpdate(p paths.Paths, prep *preparedUpdate) (*UpdateResult, error) {
 		res.NodeCount = sub.NodeCount
 		res.UserInfo = sub.UserInfo
 		res.LastUpdateMode = usedMode
+		// A successful manual OR automatic refresh clears any failure backoff
+		// for this subscription and recomputes the shared next epoch.
+		if nerr := clearSubAutoBackoffLocked(p, prep.name, time.Now().UTC()); nerr != nil {
+			res.Warnings = append(res.Warnings, "sub auto-update state: "+redact.String(nerr.Error()))
+		}
 		opLog(p, "subscription", "update name=%q mode=%s result=ok nodes=%d hot_reloaded=%t validated=false", prep.name, usedMode, sub.NodeCount, res.HotReloaded)
 		return nil
 	})

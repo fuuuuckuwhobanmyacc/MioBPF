@@ -123,6 +123,21 @@ func (p Paths) RulesAutoUpdateNext() string {
 func (p Paths) RulesAutoLock() string {
 	return filepath.Join(p.CacheDir(), "rules-auto-update.lock")
 }
+
+// Subscription auto-update follows the same state + next-epoch layout as the
+// offline rule-set auto updater. The schedule itself is the per-subscription
+// AutoUpdate / UpdateIntervalHours pair in subscriptions/meta.json; these
+// files hold only failure backoff state and the small epoch the shell watch
+// reads without parsing JSON.
+func (p Paths) SubAutoUpdateState() string {
+	return filepath.Join(p.DataInfoDir(), "sub-auto-update.json")
+}
+func (p Paths) SubAutoUpdateNext() string {
+	return filepath.Join(p.DataInfoDir(), "sub-auto-update.next")
+}
+func (p Paths) SubAutoLock() string {
+	return filepath.Join(p.CacheDir(), "sub-auto-update.lock")
+}
 func (p Paths) ProviderFile(name string) string {
 	return filepath.Join(p.ProvidersDir(), name+".yaml")
 }

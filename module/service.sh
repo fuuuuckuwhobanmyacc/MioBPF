@@ -148,6 +148,19 @@ if [ "${1:-}" = "--rules-watch" ]; then
         "$CTL" rules update --if-due >/dev/null 2>&1 || true
       fi
     fi
+    # Subscription auto refresh: the schedule is per-subscription auto_update +
+    # update_interval_hours in subscriptions/meta.json; Go computes due state and
+    # owns failure backoff. data/sub-auto-update.next is a small epoch gate
+    # (0 = no auto subscriptions) so the shell only spawns the CLI at due time.
+    sub_next="$(cat "$DATA/data/sub-auto-update.next" 2>/dev/null | tr -d '\r\n ')"
+    case "$sub_next" in ''|*[!0-9]*) sub_next="" ;; esac
+    sub_now="$(date +%s 2>/dev/null)"
+    case "$sub_now" in ''|*[!0-9]*) sub_now="" ;; esac
+    if [ -z "$sub_next" ]; then
+      "$CTL" sub update --if-due >/dev/null 2>&1 || true
+    elif [ "$sub_next" != "0" ] && [ -n "$sub_now" ] && [ "$sub_now" -ge "$sub_next" ]; then
+      "$CTL" sub update --if-due >/dev/null 2>&1 || true
+    fi
     # Always reconcile: mihomoctl itself checks the eBPF listener mode (fast
     # no-op for local; no YAML text parsing here) and rebuilds/reloads only when
     # a detected downstream interface is missing from the runtime config.

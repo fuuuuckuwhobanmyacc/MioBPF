@@ -265,6 +265,7 @@ func Add(p paths.Paths, name, src string, opts AddOptions) (*Sub, *configx.Build
 			return oerr
 		}
 		op = o
+		refreshSubAutoNextQuiet(p)
 		return nil
 	})
 	if err != nil {
@@ -509,6 +510,7 @@ func Edit(p paths.Paths, name string, opts EditOptions) (*Sub, *OpResult, error)
 			// no runtime rewrite is required. The captured snapshot is unused.
 			sub = &cp
 			op = &OpResult{Name: newName}
+			refreshSubAutoNextQuiet(p)
 			return nil
 		}
 		b, berr := configx.Build(p)
@@ -526,6 +528,12 @@ func Edit(p paths.Paths, name string, opts EditOptions) (*Sub, *OpResult, error)
 		}
 		sub = &cp
 		op = o
+		if newName != name {
+			if merr := moveSubAutoEntryLocked(p, name, newName); merr != nil {
+				opLog(p, "sub-auto-update", "state_move_failed error=%s", merr.Error())
+			}
+		}
+		refreshSubAutoNextQuiet(p)
 		return nil
 	})
 	if err != nil {
@@ -610,6 +618,10 @@ func Remove(p paths.Paths, name string) (*OpResult, error) {
 			return oerr
 		}
 		op = o
+		if merr := moveSubAutoEntryLocked(p, name, ""); merr != nil {
+			opLog(p, "sub-auto-update", "state_remove_failed error=%s", merr.Error())
+		}
+		refreshSubAutoNextQuiet(p)
 		return nil
 	})
 	if err != nil {

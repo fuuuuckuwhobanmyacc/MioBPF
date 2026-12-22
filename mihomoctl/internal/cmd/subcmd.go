@@ -301,12 +301,22 @@ func cmdSub(args []string, stdin io.Reader) (any, error) {
 			"warnings":     op.Warnings,
 		}), nil
 	case "update":
-		a, err := nest.Parse(args[1:], "quiet")
+		a, err := nest.Parse(args[1:], "quiet", "if-due")
 		if err != nil {
 			return fail(errs.Wrap(errs.CodeUsage, err, "sub update"))
 		}
+		if a.Has("if-due") {
+			if len(a.Pos) != 0 || a.Get("mode", "") != "" {
+				return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub update --if-due (cannot be combined with a target or --mode)"))
+			}
+			out, derr := subx.UpdateDue(p)
+			if derr != nil {
+				return nil, derr
+			}
+			return out, nil
+		}
 		if len(a.Pos) != 1 {
-			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub update <name|all> [--mode auto|direct|proxy]"))
+			return fail(errs.New(errs.CodeUsage, "usage: mihomoctl sub update <name|all> [--mode auto|direct|proxy] | sub update --if-due"))
 		}
 		mode := strings.TrimSpace(a.Get("mode", ""))
 		if mode != "" {

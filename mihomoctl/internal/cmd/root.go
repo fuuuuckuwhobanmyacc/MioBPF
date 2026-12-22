@@ -92,6 +92,7 @@ Subscriptions (local type:file providers; every imported subscription is mounted
   sub edit <name> [--name NEW] [--url URL] [same options] [--clear-headers]
                                   url change keeps cached nodes; rename/filter rebuilds layout
   sub update <name|all> [--mode auto|direct|proxy]
+  sub update --if-due          auto-update only due subscriptions (watch scheduler)
                                   fetch, validate, atomic replace; --mode is one-shot
   sub current [--node <name>]   subscription backing the live/default PROXY selection
   sub remove <name>
