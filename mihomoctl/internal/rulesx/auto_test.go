@@ -62,8 +62,8 @@ func readAutoState(t *testing.T, p paths.Paths) *AutoState {
 	return st
 }
 
-func autoTestOps() (runtimeOps, *int, *int) {
-	restarted, reloaded := 0, 0
+func autoTestOps() (runtimeOps, *int) {
+	reloaded := 0
 	ops := runtimeOps{
 		running:        func(paths.Paths) (bool, int) { return true, 1234 },
 		reachable:      func(paths.Paths) bool { return true },
@@ -73,12 +73,19 @@ func autoTestOps() (runtimeOps, *int, *int) {
 			reloaded++
 			return nil
 		},
-		restart: func(paths.Paths) error {
-			restarted++
-			return nil
-		},
 	}
-	return ops, &restarted, &reloaded
+	return ops, &reloaded
+}
+
+func resultByName(t *testing.T, out *DueOutcome, name string) *UpdateResult {
+	t.Helper()
+	for _, r := range out.Results {
+		if r.Name == name {
+			return r
+		}
+	}
+	t.Fatalf("result %q not found in %+v", name, out.Results)
+	return nil
 }
 
 func TestApplyUnchangedSkipsWriteAndRestart(t *testing.T) {
@@ -89,7 +96,7 @@ func TestApplyUnchangedSkipsWriteAndRestart(t *testing.T) {
 	}
 	// stageRuleUpdate wrote src only; write same content to target.
 	seedRule(t, p, "cn_ip", oldBytes)
-	ops, restarted, reloaded := autoTestOps()
+	ops, reloaded := autoTestOps()
 	res, err := updateOne(p, "cn_ip", p.RuleFile("cn_ip"), "", ops)
 	if err != nil {
 		t.Fatalf("updateOne: %v", err)
@@ -97,8 +104,8 @@ func TestApplyUnchangedSkipsWriteAndRestart(t *testing.T) {
 	if !res.OK || !res.Unchanged || res.Restarted || res.HotReloaded {
 		t.Fatalf("unexpected result: %+v", res)
 	}
-	if *restarted != 0 || *reloaded != 0 {
-		t.Fatalf("restart=%d reload=%d, want 0/0", *restarted, *reloaded)
+	if *reloaded != 0 {
+		t.Fatalf("reload=%d, want 0", *reloaded)
 	}
 	if fsx.Exists(p.RuleFile("cn_ip") + ".bak") {
 		t.Fatalf("unchanged update must not create a backup")
@@ -111,7 +118,7 @@ func TestUpdateDueBaselineNotDueAndSuccess(t *testing.T) {
 	prevNow := autoNow
 	autoNow = func() time.Time { return now }
 	defer func() { autoNow = prevNow }()
-	ops, restarted, reloaded := autoTestOps()
+	ops, reloaded := autoTestOps()
 
 	out, err := updateDue(p, now, ops)
 	if err != nil {
@@ -153,8 +160,14 @@ func TestUpdateDueBaselineNotDueAndSuccess(t *testing.T) {
 	if !out.OK || out.Skipped != "" || len(out.Results) != 2 {
 		t.Fatalf("due outcome = %+v", out)
 	}
-	if *restarted != 1 || *reloaded != 1 {
-		t.Fatalf("restart=%d reload=%d, want 1/1", *restarted, *reloaded)
+	if *reloaded != 2 {
+		t.Fatalf("reload=%d, want 2 (cn_ip + cn_domain both hot reload)", *reloaded)
+	}
+	if ip := resultByName(t, out, "cn_ip"); !ip.HotReloaded || !ip.ProviderUpdated || ip.BPFSync != BPFSyncAsync || ip.Restarted || !ip.OK {
+		t.Fatalf("cn_ip result must be hot provider update with async bpf sync: %+v", ip)
+	}
+	if domain := resultByName(t, out, "cn_domain"); !domain.HotReloaded || !domain.ProviderUpdated || domain.BPFSync != "" || domain.Restarted || !domain.OK {
+		t.Fatalf("cn_domain result must be hot provider update without bpf sync tag: %+v", domain)
 	}
 	st = readAutoState(t, p)
 	if st.LastUpdated != isoTime(dueAt) || st.NextAttempt != dueAt.Add(24*time.Hour).Unix() || st.FailCount != 0 {
@@ -182,13 +195,13 @@ func TestUpdateDueUnchangedEverywhereNoRestart(t *testing.T) {
 		"cn_domain": writeRuleFile(t, p, "same_domain", domain),
 	})
 	seedAutoState(t, p, now.Add(-time.Minute).Unix())
-	ops, restarted, reloaded := autoTestOps()
+	ops, reloaded := autoTestOps()
 	out, err := updateDue(p, now, ops)
 	if err != nil {
 		t.Fatalf("updateDue: %v", err)
 	}
-	if !out.OK || out.Skipped != "" || *restarted != 0 || *reloaded != 0 {
-		t.Fatalf("out=%+v restart=%d reload=%d", out, *restarted, *reloaded)
+	if !out.OK || out.Skipped != "" || *reloaded != 0 {
+		t.Fatalf("out=%+v reload=%d", out, *reloaded)
 	}
 	for _, r := range out.Results {
 		if !r.OK || !r.Unchanged {
@@ -213,7 +226,7 @@ func TestUpdateDueBackoffLadderAndCap(t *testing.T) {
 	valid := writeRuleFile(t, p, "ok_domain", fakeMRS(0x41))
 	writeRuleSources(t, p, map[string]string{"cn_ip": invalid, "cn_domain": valid})
 	seedAutoState(t, p, now.Add(-time.Minute).Unix())
-	ops, restarted, _ := autoTestOps()
+	ops, _ := autoTestOps()
 
 	wantHours := []int{1, 2, 4, 6, 6}
 	cur := now
@@ -243,9 +256,6 @@ func TestUpdateDueBackoffLadderAndCap(t *testing.T) {
 		}
 		cur = cur.Add(time.Duration(hours) * time.Hour)
 	}
-	if *restarted != 0 {
-		t.Fatalf("failed runs must not restart core: restarted=%d", *restarted)
-	}
 	if got := readFile(t, p.RuleFile("cn_ip")); string(got) != string(old) {
 		t.Fatalf("old cn_ip must stay intact after failed validation")
 	}
@@ -255,7 +265,7 @@ func TestUpdateDueSkipsWhenCoreNotRunningOrStopped(t *testing.T) {
 	p := ruleTestPaths(t)
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	seedAutoState(t, p, now.Add(-time.Minute).Unix())
-	ops, restarted, reloaded := autoTestOps()
+	ops, reloaded := autoTestOps()
 	ops.running = func(paths.Paths) (bool, int) { return false, 0 }
 	out, err := updateDue(p, now, ops)
 	if err != nil || out.Skipped != "core_stopped" {
@@ -264,14 +274,14 @@ func TestUpdateDueSkipsWhenCoreNotRunningOrStopped(t *testing.T) {
 
 	p2 := ruleTestPaths(t)
 	seedAutoState(t, p2, now.Add(-time.Minute).Unix())
-	ops2, restarted2, reloaded2 := autoTestOps()
+	ops2, reloaded2 := autoTestOps()
 	ops2.stopped = func(paths.Paths) bool { return true }
 	out, err = updateDue(p2, now, ops2)
 	if err != nil || out.Skipped != "core_stopped" {
 		t.Fatalf("stopped marker: out=%+v err=%v", out, err)
 	}
-	if *restarted+*restarted2+*reloaded+*reloaded2 != 0 {
-		t.Fatalf("skipped runs must not restart/reload")
+	if *reloaded+*reloaded2 != 0 {
+		t.Fatalf("skipped runs must not reload")
 	}
 	st := readAutoState(t, p)
 	if st.FailCount != 0 || st.LastUpdated != "" || st.NextAttempt != now.Add(-time.Minute).Unix() {
@@ -283,7 +293,7 @@ func TestUpdateDueSkipsWhenUnreachable(t *testing.T) {
 	p := ruleTestPaths(t)
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	seedAutoState(t, p, now.Add(-time.Minute).Unix())
-	ops, _, _ := autoTestOps()
+	ops, _ := autoTestOps()
 	ops.reachable = func(paths.Paths) bool { return false }
 	out, err := updateDue(p, now, ops)
 	if err != nil || out.Skipped != "core_unreachable" {
@@ -310,13 +320,13 @@ func TestUpdateDueSkipsWhenGlobalLockBusy(t *testing.T) {
 		t.Fatalf("pre-acquire global lock: %v", err)
 	}
 	defer lock.Release()
-	ops, restarted, reloaded := autoTestOps()
+	ops, reloaded := autoTestOps()
 	out, err := updateDue(p, now, ops)
 	if err != nil || out.Skipped != "busy" {
 		t.Fatalf("out=%+v err=%v", out, err)
 	}
-	if *restarted != 0 || *reloaded != 0 {
-		t.Fatalf("busy skip must not reload/restart")
+	if *reloaded != 0 {
+		t.Fatalf("busy skip must not reload")
 	}
 	if got := readFile(t, p.RuleFile("cn_ip")); string(got) != string(old) {
 		t.Fatalf("busy skip must not write files")
@@ -335,7 +345,7 @@ func TestUpdateDueSkipsWhenAutoLockBusy(t *testing.T) {
 		t.Fatalf("pre-acquire auto lock: lock=%v err=%v", autoLock, err)
 	}
 	defer autoLock.Release()
-	ops, _, _ := autoTestOps()
+	ops, _ := autoTestOps()
 	out, err := updateDue(p, now, ops)
 	if err != nil || out.Skipped != "busy" {
 		t.Fatalf("out=%+v err=%v", out, err)
@@ -353,7 +363,7 @@ func TestUpdateDueStopDuringFetchSkipsWithoutStateChange(t *testing.T) {
 		"cn_domain": writeRuleFile(t, p, "new_domain", fakeMRS(0x82)),
 	})
 	seedAutoState(t, p, now.Add(-time.Minute).Unix())
-	ops, restarted, reloaded := autoTestOps()
+	ops, reloaded := autoTestOps()
 	calls := 0
 	ops.stopped = func(paths.Paths) bool {
 		calls++
@@ -363,8 +373,8 @@ func TestUpdateDueStopDuringFetchSkipsWithoutStateChange(t *testing.T) {
 	if err != nil || out.Skipped != "core_stopped" {
 		t.Fatalf("out=%+v err=%v", out, err)
 	}
-	if *restarted != 0 || *reloaded != 0 {
-		t.Fatalf("stop during fetch must not apply: restart=%d reload=%d", *restarted, *reloaded)
+	if *reloaded != 0 {
+		t.Fatalf("stop during fetch must not apply: reload=%d", *reloaded)
 	}
 	if got := readFile(t, p.RuleFile("cn_ip")); string(got) != string(old) {
 		t.Fatalf("stop during fetch must not overwrite rule file")
@@ -374,7 +384,7 @@ func TestUpdateDueStopDuringFetchSkipsWithoutStateChange(t *testing.T) {
 	}
 }
 
-func TestUpdateDueStopBeforeRestartRollsBackAndSkips(t *testing.T) {
+func TestUpdateDueStopBeforeHotReloadRollsBackAndSkips(t *testing.T) {
 	p := ruleTestPaths(t)
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	old := fakeMRS(0x91)
@@ -385,15 +395,14 @@ func TestUpdateDueStopBeforeRestartRollsBackAndSkips(t *testing.T) {
 		"cn_domain": writeRuleFile(t, p, "new_domain", fakeMRS(0xa2)),
 	})
 	seedAutoState(t, p, now.Add(-time.Minute).Unix())
-	ops, reloaded, _ := autoTestOps()
-	ops.restart = func(paths.Paths) error { return proc.ErrStoppedByUser }
-	_ = reloaded
+	ops, _ := autoTestOps()
+	ops.hotReload = func(paths.Paths, string) error { return proc.ErrStoppedByUser }
 	out, err := updateDue(p, now, ops)
 	if err != nil || out.Skipped != "core_stopped" {
 		t.Fatalf("out=%+v err=%v", out, err)
 	}
 	if got := readFile(t, p.RuleFile("cn_ip")); string(got) != string(old) {
-		t.Fatalf("cn_ip must be rolled back after guarded restart refusal")
+		t.Fatalf("cn_ip must stay unchanged after guarded reload refusal")
 	}
 	if st := readAutoState(t, p); st.FailCount != 0 || st.LastUpdated != "" || st.NextAttempt != now.Add(-time.Minute).Unix() {
 		t.Fatalf("stop guard must not change state/backoff: %+v", st)
@@ -411,7 +420,7 @@ func TestUpdateDueStopDuringHotReloadRollsBackAndSkips(t *testing.T) {
 		"cn_domain": writeRuleFile(t, p, "new_domain", fakeMRS(0xb2)),
 	})
 	seedAutoState(t, p, now.Add(-time.Minute).Unix())
-	ops, _, _ := autoTestOps()
+	ops, _ := autoTestOps()
 	ops.hotReload = func(paths.Paths, string) error { return errors.New("core down during reload") }
 	stopped := false
 	ops.stopped = func(paths.Paths) bool { return stopped }
@@ -479,7 +488,7 @@ func TestUpdateDueFailsWhenCoreStopsDuringHotReloadStatus(t *testing.T) {
 	p := ruleTestPaths(t)
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	seedAutoState(t, p, now.Add(-time.Minute).Unix())
-	ops, _, _ := autoTestOps()
+	ops, _ := autoTestOps()
 	ops.bypassRuleSets = func(paths.Paths) (map[string]bool, error) { return nil, errors.New("no bypass config") }
 	out, err := updateDue(p, now, ops)
 	if err != nil || out.OK || out.FailCount != 1 {

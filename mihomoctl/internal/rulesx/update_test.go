@@ -56,11 +56,10 @@ func readFile(t *testing.T, path string) []byte {
 	return b
 }
 
-func TestUpdateOneBypassRuleRestarts(t *testing.T) {
+func TestUpdateOneBypassRuleHotReloadsAsync(t *testing.T) {
 	oldBytes, newBytes := fakeMRS(0x11), fakeMRS(0x22)
 	p, src := stageRuleUpdate(t, "cn_ip", oldBytes, newBytes)
 
-	restarted := 0
 	reloaded := 0
 	res, err := updateOne(p, "cn_ip", src, "", runtimeOps{
 		running:        func(paths.Paths) (bool, int) { return true, 100 },
@@ -69,19 +68,15 @@ func TestUpdateOneBypassRuleRestarts(t *testing.T) {
 			reloaded++
 			return nil
 		},
-		restart: func(paths.Paths) error {
-			restarted++
-			return nil
-		},
 	})
 	if err != nil {
 		t.Fatalf("updateOne: %v", err)
 	}
-	if !res.OK || !res.Restarted || res.HotReloaded || res.RolledBack {
+	if !res.OK || res.Restarted || res.RolledBack || !res.HotReloaded || !res.ProviderUpdated || res.BPFSync != BPFSyncAsync {
 		t.Fatalf("unexpected result: %+v", res)
 	}
-	if restarted != 1 || reloaded != 0 {
-		t.Fatalf("restart=%d reload=%d, want restart=1 reload=0", restarted, reloaded)
+	if reloaded != 1 {
+		t.Fatalf("reload=%d, want 1 (provider only; no core restart)", reloaded)
 	}
 	if got := readFile(t, p.RuleFile("cn_ip")); string(got) != string(newBytes) {
 		t.Fatalf("target was not replaced")
@@ -95,7 +90,6 @@ func TestUpdateOneOrdinaryRuleHotReloads(t *testing.T) {
 	oldBytes, newBytes := fakeMRS(0x31), fakeMRS(0x32)
 	p, src := stageRuleUpdate(t, "cn_domain", oldBytes, newBytes)
 
-	restarted := 0
 	reloaded := 0
 	res, err := updateOne(p, "cn_domain", src, "", runtimeOps{
 		running:        func(paths.Paths) (bool, int) { return true, 100 },
@@ -104,53 +98,37 @@ func TestUpdateOneOrdinaryRuleHotReloads(t *testing.T) {
 			reloaded++
 			return nil
 		},
-		restart: func(paths.Paths) error {
-			restarted++
-			return nil
-		},
 	})
 	if err != nil {
 		t.Fatalf("updateOne: %v", err)
 	}
-	if !res.OK || res.Restarted || !res.HotReloaded || res.RolledBack {
+	if !res.OK || res.Restarted || !res.HotReloaded || !res.ProviderUpdated || res.BPFSync != "" || res.RolledBack {
 		t.Fatalf("unexpected result: %+v", res)
 	}
-	if restarted != 0 || reloaded != 1 {
-		t.Fatalf("restart=%d reload=%d, want restart=0 reload=1", restarted, reloaded)
+	if reloaded != 1 {
+		t.Fatalf("reload=%d, want 1", reloaded)
 	}
 }
 
-func TestUpdateOneBypassRestartFailureRestoresBackup(t *testing.T) {
+func TestUpdateOneBypassHotReloadFailureRestoresBackup(t *testing.T) {
 	oldBytes, newBytes := fakeMRS(0x21), fakeMRS(0x22)
 	p, src := stageRuleUpdate(t, "cn_ip", oldBytes, newBytes)
 
-	restartCalls := 0
 	res, err := updateOne(p, "cn_ip", src, "", runtimeOps{
 		running:        func(paths.Paths) (bool, int) { return true, 100 },
 		bypassRuleSets: func(paths.Paths) (map[string]bool, error) { return map[string]bool{"cn_ip": true}, nil },
 		hotReload: func(paths.Paths, string) error {
-			t.Fatal("hot reload must not be used for a bypass rule set")
-			return nil
-		},
-		restart: func(paths.Paths) error {
-			restartCalls++
-			if restartCalls == 1 {
-				return errors.New("simulated restart failure")
-			}
-			return nil
+			return errors.New("simulated provider update failure")
 		},
 	})
 	if err == nil {
 		t.Fatalf("expected update failure")
 	}
-	if res == nil || !res.RolledBack || res.Restarted || res.OK {
+	if res == nil || !res.RolledBack || res.Restarted || res.HotReloaded || res.ProviderUpdated || res.BPFSync != "" || res.OK {
 		t.Fatalf("unexpected result: %+v", res)
 	}
-	if restartCalls != 2 {
-		t.Fatalf("restart calls=%d, want 2 (initial + recovery)", restartCalls)
-	}
-	if !strings.Contains(err.Error(), "restart failed") {
-		t.Fatalf("error does not explain restart failure: %v", err)
+	if !strings.Contains(err.Error(), "simulated provider update failure") {
+		t.Fatalf("error does not explain provider update failure: %v", err)
 	}
 	if got := readFile(t, p.RuleFile("cn_ip")); string(got) != string(oldBytes) {
 		t.Fatalf("target was not restored from .bak")
@@ -168,15 +146,11 @@ func TestUpdateOneHotReloadFailureRestoresBackup(t *testing.T) {
 		running:        func(paths.Paths) (bool, int) { return true, 100 },
 		bypassRuleSets: func(paths.Paths) (map[string]bool, error) { return map[string]bool{}, nil },
 		hotReload:      func(paths.Paths, string) error { return errors.New("simulated reload failure") },
-		restart: func(paths.Paths) error {
-			t.Fatal("restart must not be used for a non-bypass rule set")
-			return nil
-		},
 	})
 	if err == nil {
 		t.Fatalf("expected update failure")
 	}
-	if res == nil || !res.RolledBack || res.OK || res.Restarted || res.HotReloaded {
+	if res == nil || !res.RolledBack || res.OK || res.Restarted || res.HotReloaded || res.ProviderUpdated {
 		t.Fatalf("unexpected result: %+v", res)
 	}
 	if got := readFile(t, p.RuleFile("cn_domain")); string(got) != string(oldBytes) {
@@ -195,15 +169,11 @@ func TestUpdateOneStoppedCoreDoesNotStart(t *testing.T) {
 			return nil, nil
 		},
 		hotReload: func(paths.Paths, string) error { t.Fatal("hot reload must not run while stopped"); return nil },
-		restart: func(paths.Paths) error {
-			t.Fatal("restart must not run while stopped")
-			return nil
-		},
 	})
 	if err != nil {
 		t.Fatalf("updateOne: %v", err)
 	}
-	if !res.OK || res.Restarted || res.HotReloaded || res.RolledBack {
+	if !res.OK || res.Restarted || res.HotReloaded || res.ProviderUpdated || res.BPFSync != "" || res.RolledBack {
 		t.Fatalf("unexpected result: %+v", res)
 	}
 	if got := readFile(t, p.RuleFile("cn_ip")); string(got) != string(newBytes) {

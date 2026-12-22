@@ -3,13 +3,11 @@ package rulesx
 import (
 	"os"
 	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/paths"
-	"mihomoctl/internal/proc"
 )
 
 type inboundBypassDoc struct {
@@ -27,8 +25,9 @@ type inboundBypassListener struct {
 }
 
 // parseBypassRuleSets extracts rule-set names referenced by listeners[].bypass-rule-set.
-// Scope-level bypass-rule-set fields (local/shared) are included because they are also
-// enforced by the kernel bypass map and therefore need the same restart semantics.
+// Scope-level bypass-rule-set fields (local/shared) are included because updates to
+// those rule sets also feed the kernel bypass policy. The CLI keeps this metadata to
+// label such updates bpf_sync=async; it no longer implies a core restart.
 func parseBypassRuleSets(data []byte) (map[string]bool, error) {
 	var doc inboundBypassDoc
 	if err := yaml.Unmarshal(data, &doc); err != nil {
@@ -54,9 +53,9 @@ func parseBypassRuleSets(data []byte) (map[string]bool, error) {
 }
 
 // loadBypassRuleSets reads the running runtime config first and the source inbound
-// fragment as a fallback. The union is intentional: a stale config must never cause a
-// rule set that is currently in the kernel bypass map to be hot-reloaded instead of
-// restarting the core.
+// fragment as a fallback. The union is intentional: when either side references a rule
+// set, report bpf_sync=async for its provider update rather than implying that the
+// kernel bypass map was synchronously replaced.
 func loadBypassRuleSets(p paths.Paths) (map[string]bool, error) {
 	files := []string{p.RuntimeConfig(), p.ConfigFragment("inbound.yaml")}
 	out := map[string]bool{}
@@ -82,12 +81,4 @@ func loadBypassRuleSets(p paths.Paths) (map[string]bool, error) {
 		return nil, errs.New(errs.CodeNotFound, "no bypass-rule-set config found (runtime/config.yaml or config/inbound.yaml)")
 	}
 	return out, nil
-}
-
-// restartCore restarts the running core through the guarded restart primitive:
-// it never revives a core the user stopped (proc.ErrStoppedByUser), and it
-// rechecks the stop marker and running state atomically under ServiceLock.
-func restartCore(p paths.Paths) error {
-	_, err := proc.RestartIfNotStopped(p, proc.StartOptions{Timeout: 20 * time.Second})
-	return err
 }

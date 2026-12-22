@@ -38,17 +38,26 @@ type SourcesFile struct {
 }
 
 type UpdateResult struct {
-	Name        string `json:"name"`
-	OK          bool   `json:"ok"`
-	Error       string `json:"error,omitempty"`
-	SHA256      string `json:"sha256,omitempty"`
-	Bytes       int    `json:"bytes,omitempty"`
-	Mode        string `json:"mode,omitempty"`
-	Unchanged   bool   `json:"unchanged,omitempty"`
-	HotReloaded bool   `json:"hot_reloaded,omitempty"`
-	Restarted   bool   `json:"restarted,omitempty"`
-	RolledBack  bool   `json:"rolled_back,omitempty"`
+	Name            string `json:"name"`
+	OK              bool   `json:"ok"`
+	Error           string `json:"error,omitempty"`
+	SHA256          string `json:"sha256,omitempty"`
+	Bytes           int    `json:"bytes,omitempty"`
+	Mode            string `json:"mode,omitempty"`
+	Unchanged       bool   `json:"unchanged,omitempty"`
+	HotReloaded     bool   `json:"hot_reloaded,omitempty"`
+	ProviderUpdated bool   `json:"provider_updated,omitempty"`
+	// BPFSync is "async" when a bypass-rule-set provider was hot reloaded:
+	// PUT /providers/rules/<name> only confirms the in-memory provider strategy;
+	// the core refreshes the eBPF bypass policy in an asynchronous callback.
+	BPFSync    string `json:"bpf_sync,omitempty"`
+	Restarted  bool   `json:"restarted,omitempty"`
+	RolledBack bool   `json:"rolled_back,omitempty"`
 }
+
+// BPFSyncAsync reports that the kernel-side bypass map refresh was queued by
+// the core's rule-update callback, not synchronously completed by the PUT.
+const BPFSyncAsync = "async"
 
 type runtimeOps struct {
 	running        func(paths.Paths) (bool, int)
@@ -56,7 +65,6 @@ type runtimeOps struct {
 	stopped        func(paths.Paths) bool
 	bypassRuleSets func(paths.Paths) (map[string]bool, error)
 	hotReload      func(paths.Paths, string) error
-	restart        func(paths.Paths) error
 }
 
 func (o runtimeOps) isStopped(p paths.Paths) bool {
@@ -79,7 +87,6 @@ var defaultRuntimeOps = runtimeOps{
 	stopped:        func(p paths.Paths) bool { return fsx.Exists(p.StoppedMarker()) },
 	bypassRuleSets: loadBypassRuleSets,
 	hotReload:      reloadRule,
-	restart:        restartCore,
 }
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$`)
@@ -200,9 +207,11 @@ func errorsAs(err error, target **errs.Error) bool {
 }
 
 // applyDownloaded compares the downloaded rule-set with the file on disk,
-// short-circuits on identical bytes (no write, backup, reload or restart), and
-// otherwise writes atomically and reloads/restarts. Callers must hold the
-// global CLI lock.
+// short-circuits on identical bytes (no write, backup or reload), and otherwise
+// writes atomically and hot reloads the provider. Callers must hold the global
+// CLI lock. bypassReferenced only labels the result: provider updates that feed
+// the eBPF bypass map are reported as bpf_sync=async because the core applies
+// the compiled bypass policy in a callback goroutine after the PUT returns.
 func applyDownloaded(p paths.Paths, name string, data []byte, running bool, bypassReferenced bool, ops runtimeOps) (*UpdateResult, error) {
 	sha := fsx.SHA256Bytes(data)
 	res := &UpdateResult{Name: name, Bytes: len(data), SHA256: sha}
@@ -234,64 +243,36 @@ func applyDownloaded(p paths.Paths, name string, data []byte, running bool, bypa
 	}
 
 	if running {
-		if bypassReferenced {
-			if rerr := ops.restart(p); rerr != nil {
-				restoreErr := restoreRuleFile(target, hadTarget, snap)
-				if errors.Is(rerr, proc.ErrStoppedByUser) || ops.isStopped(p) {
-					res.RolledBack = restoreErr == nil
-					msg := "core stopped by user; rule restart aborted"
-					if restoreErr != nil {
-						msg += "; restore old rule failed: " + redact.String(restoreErr.Error())
-					} else {
-						msg += "; old rule file restored"
-					}
-					res.Error = redact.String(msg)
-					return res, fmt.Errorf("%w: %s", proc.ErrStoppedByUser, msg)
-				}
-				// Try to bring the core back up with the old rule file even when
-				// restoring the file itself failed, so the device does not stay offline.
-				recoveryErr := ops.restart(p)
+		// Every rule provider, including cn_ip referenced by bypass-rule-set, is
+		// hot updated through the controller. The new core watches its rule
+		// update callback and refreshes the eBPF bypass policy itself; restarting
+		// the core here would be unnecessary and would interrupt connections.
+		if rerr := ops.hotReload(p, name); rerr != nil {
+			restoreErr := restoreRuleFile(target, hadTarget, snap)
+			if errors.Is(rerr, proc.ErrStoppedByUser) || ops.isStopped(p) {
 				res.RolledBack = restoreErr == nil
-				parts := []string{fmt.Sprintf("rule restart failed: %v", redact.String(rerr.Error()))}
+				msg := "core stopped by user; rule reload aborted"
 				if restoreErr != nil {
-					parts = append(parts, fmt.Sprintf("restore old rule failed: %v", redact.String(restoreErr.Error())))
+					msg += "; restore old rule failed: " + redact.String(restoreErr.Error())
 				} else {
-					parts = append(parts, "old rule file restored")
+					msg += "; old rule file restored"
 				}
-				if recoveryErr != nil {
-					parts = append(parts, fmt.Sprintf("recovery restart failed: %v", redact.String(recoveryErr.Error())))
-				} else {
-					parts = append(parts, "core restarted with old rule")
-				}
-				msg := strings.Join(parts, "; ")
+				res.Error = redact.String(msg)
+				return res, fmt.Errorf("%w: %s", proc.ErrStoppedByUser, msg)
+			}
+			if restoreErr != nil {
+				msg := fmt.Sprintf("rule reload failed: %v; restore old rule failed: %v", redact.String(rerr.Error()), redact.String(restoreErr.Error()))
 				res.Error = redact.String(msg)
 				return res, errs.New(errorCode(rerr), "%s", msg)
 			}
-			res.Restarted = true
-		} else {
-			if rerr := ops.hotReload(p, name); rerr != nil {
-				restoreErr := restoreRuleFile(target, hadTarget, snap)
-				if errors.Is(rerr, proc.ErrStoppedByUser) || ops.isStopped(p) {
-					res.RolledBack = restoreErr == nil
-					msg := "core stopped by user; rule reload aborted"
-					if restoreErr != nil {
-						msg += "; restore old rule failed: " + redact.String(restoreErr.Error())
-					} else {
-						msg += "; old rule file restored"
-					}
-					res.Error = redact.String(msg)
-					return res, fmt.Errorf("%w: %s", proc.ErrStoppedByUser, msg)
-				}
-				if restoreErr != nil {
-					msg := fmt.Sprintf("rule reload failed: %v; restore old rule failed: %v", redact.String(rerr.Error()), redact.String(restoreErr.Error()))
-					res.Error = redact.String(msg)
-					return res, errs.New(errorCode(rerr), "%s", msg)
-				}
-				res.RolledBack = true
-				res.Error = redact.String(rerr.Error())
-				return res, rerr
-			}
-			res.HotReloaded = true
+			res.RolledBack = true
+			res.Error = redact.String(rerr.Error())
+			return res, rerr
+		}
+		res.HotReloaded = true
+		res.ProviderUpdated = true
+		if bypassReferenced {
+			res.BPFSync = BPFSyncAsync
 		}
 	}
 	res.OK = true

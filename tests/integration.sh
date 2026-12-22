@@ -358,17 +358,18 @@ CFG_DNS_SHA="$(sha256sum "$DATA/config/dns.yaml" | cut -d' ' -f1)"
 printf 'sentinel: keep\n' > "$DATA/config/custom.yaml"
 CFG_CUSTOM_SHA="$(sha256sum "$DATA/config/custom.yaml" | cut -d' ' -f1)"
 
-run ruleok2 rules update cn_ip --url "http://127.0.0.1:$PORT/rules/valid-copy.mrs"; assert_ok "rules update cn_ip while running restarts core"
-assert_py "running cn_ip update reports restart" '
+run ruleok2 rules update cn_ip --url "http://127.0.0.1:$PORT/rules/valid-copy.mrs"; assert_ok "rules update cn_ip while running succeeds"
+assert_py "running cn_ip update reports provider hot reload with async bpf sync" '
 import sys,json
 r=json.load(open(sys.argv[1]))["result"]
-assert r["ok"] and r.get("restarted") is True and not r.get("hot_reloaded"), r
+assert r["ok"] and r.get("hot_reloaded") is True and r.get("provider_updated") is True, r
+assert r.get("bpf_sync") == "async" and not r.get("restarted"), r
 '
 RUN_PID2="$(cat "$MIHOMO_DEV_ROOT/runtime/mihomo.pid")"
-[ "$RUN_PID1" != "$RUN_PID2" ] && ok "core pid changed after cn_ip bypass rule update" || bad "core pid unchanged after cn_ip bypass rule update"
+[ "$RUN_PID1" = "$RUN_PID2" ] && ok "core pid unchanged after cn_ip bypass provider hot reload" || bad "core restarted after cn_ip bypass provider hot reload"
 
-run st_ip status; assert_ok "status after cn_ip restart"
-assert_py "core reachable after cn_ip restart" '
+run st_ip status; assert_ok "status after cn_ip hot reload"
+assert_py "core reachable after cn_ip hot reload" '
 import sys,json
 e=json.load(open(sys.argv[1]))["effective"]
 assert e["running"] and e["reachable"], e
@@ -378,7 +379,8 @@ run ruleok3 rules update cn_domain --url "http://127.0.0.1:$PORT/rules/cn_domain
 assert_py "running cn_domain update hot-reloads without restart" '
 import sys,json
 r=json.load(open(sys.argv[1]))["result"]
-assert r["ok"] and r.get("hot_reloaded") is True and not r.get("restarted"), r
+assert r["ok"] and r.get("hot_reloaded") is True and r.get("provider_updated") is True, r
+assert not r.get("bpf_sync") and not r.get("restarted"), r
 '
 RUN_PID3="$(cat "$MIHOMO_DEV_ROOT/runtime/mihomo.pid")"
 [ "$RUN_PID2" = "$RUN_PID3" ] && ok "core pid unchanged after cn_domain hot reload" || bad "core restarted on cn_domain hot reload"

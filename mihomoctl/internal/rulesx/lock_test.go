@@ -33,7 +33,6 @@ func TestUpdateOneConflictOnTargetChange(t *testing.T) {
 		running:        func(paths.Paths) (bool, int) { return false, 0 },
 		bypassRuleSets: func(paths.Paths) (map[string]bool, error) { return map[string]bool{}, nil },
 		hotReload:      func(paths.Paths, string) error { return nil },
-		restart:        func(paths.Paths) error { return nil },
 	}
 	res, err := updateOne(p, "cn_domain", srv.URL, "", ops)
 	if err == nil {
