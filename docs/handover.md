@@ -1696,3 +1696,51 @@ mihomoctl start
 - 唯一附件：asset id `921270560`，名称 `MioBPF-v2.0.0.zip`，状态 `uploaded`，大小 **29,849,064 B**，API `digest=sha256:7c27e00efac4f0157746cc9dd097d4db636d4ea5ef510b4ec2a7909b006bfb5f`；从 `browser_download_url` 重新下载后本地 SHA-256 与大小均一致（`downloaded-MioBPF-v2.0.0.zip` 在 `build/release/`）。`MioBPF-Controller-v2.0.0.apk`（`febfaa08…cafc4`）按 v1.x 发布约定不单独做 Release 附件，保留本地 `dist/` 归档；README 的 Release 唯一附件声明与 `releases/latest` 链接已按 v2.0.0 更新。
 - 内部 `chore/core-v1.19.35-baka.1`（仍 `db33757`）与 `feature/v121-precise-routing`（仍 `b7e1269`）未合入、未改动、未推送到远端分支；`build/`、`dist/`、`.release-signing/` 等全部仍在 `.gitignore`，`git ls-tree -r --name-only HEAD` 无这些路径。公开版本线以 `v1.2.1` 为基线（见 release notes）；不将内部 v1.3.0 功能或归档带入 v2.0.0。
 - 说明：本 §40 是发布完成后的交接记录提交（只更新 handover），tag/release 仍固定在代码/文档发布提交 `05c5d8e`；`main` 可以比 tag 多这一笔 docs 记录。README 已在 `05c5d8e` 指向 v2.0.0 的 zip、大小与 SHA-256。`build/release/` 留存 `v2.0.0-release-create.json`、`v2.0.0-asset-upload.json`、`v2.0.0-release-readback.json` 与回读下载件（均忽略，不含 token）。
+
+---
+
+## 41. v2.1.0：核心管理只读化（2026-12-22，本批由用户确认的纯减法）
+
+> 从 `main`（`48b850c`，即 v2.0.0 发布后的发布记录）切出本地分支 `v2.1.0`。`v2.0.0` tag/Release 与 `main` 未动。**未 push、未打 tag、未发 Release**。
+
+### 41.1 实施内容
+
+- **corex 减法**：`mihomoctl/internal/corex/core.go` 由 564 行缩到只读实现；仅保留 `PinnedVersion` / `PinnedCommit` / `PinnedSHA256`、`Status`、`StatusOf`。新增 `Status.PinnedCommit`（JSON `pinned_commit`），移除 `Record/Meta/LoadMeta/SaveMeta/VerifyELFArm64/UpdateOptions/UpdateResult/downloadToFile/Update/Rollback/verifyELFArm64File/copyFileAtomic`，移除 `PinnedSourceURL`。`Status` 去掉 `BackupPresent/BackupSHA256/Meta/MetaError`，只保留 `Path/SHA256/Version/PinnedVersion/PinnedCommit/PinnedSHA256/MatchesPin/Running`。
+- **CLI**：`corecmd.go` 只有 `core status`；`root.go` help 同步；`core update` / `core rollback` 返回 `usage`。`tests/integration.sh` §9 改为拒绝断言（解析 `error.code=="usage"`）与 `pinned_commit` 断言，保留 `sh -n` 检查。
+- **daemon**：`server.go` `execAllowed` 的 `case "core"` 只剩 `len(argv)==2 && argv[1]=="status"`；`server_test.go` 允许表去掉 update/rollback，拒绝表新增 `core update`、`core update https://…`、`core update x --sha256 abc`、`core rollback`、`core rollback x`；错误策略测试也显式覆盖 `core rollback`。
+- **App**：`SettingsDetails.kt` 的 `CoreScreen` 重写为只读信息页（标题「核心信息」；设置行 `settings_core` 也改「核心信息」）：运行状态、PID、API 可达（直接用 `state.status.running/pid/reachable`）、核心版本（只显示版号）、内置版本、内置 commit、内置校验（一致/不一致）、完整 ELF SHA-256 + 复制按钮；底部说明。删除两个 `OverlayDialog`、URL/本地核心输入、更新/回滚按钮与状态；新增 `LocalClipboardManager` 复制和 `已复制 SHA-256/commit` Toast（使用 `LocalResources.current`，lint 0 errors）。
+- App 数据层：`AppViewModel` 删除 `updateCore/rollbackCore`；`ModuleRepository` 删除 `coreUpdate/coreRollback`、`coreStatus` 增读 `pinned_commit` 并移除 `backupPresent`；`CoreStatus` 增 `pinnedCommit`、去 `backupPresent/shortSha`。`common_confirm` 及旧核心按钮文案删除，新增 `core_pid/core_reachable*/core_pinned_commit/core_pin_check/core_copy/core_copied/core_readonly_note` 等。
+- **死代码**：`txn/snapshot.go` 去掉 `diskEntry`/`DiskSnapshot`/`CaptureDisk`/`linkFile`（保留 `Snapshot/Capture/Restore`）；`snapshot_test.go` 只留 `TestCaptureReadErrorDoesNotDeleteOnRestore`；删 `core_stream_test.go`、`update_lock_test.go`；`proc.ParseCoreMeta`、`paths.CoreBak/CoreMeta`、`diagnose` 的 `data/core-meta.json` 文件条目一并移除。`core_test.go` 改为 SHA/AArch64 ELF 头断言 + `StatusOf` 的 pinned 身份/commit 断言。
+- 版本：`module/module.prop` → `v2.1.0` / `20261280`；README 当前版本、升级/回滚、下载校验、文档索引；`docs/development.md`、`docs/controller.md` 的当前说明；新建 `docs/release-notes-v2.1.0.md`。
+- **残留搜索**：`mihomoctl controller module` 无上述旧写路径符号；`tests/integration.sh` 仅在拒绝断言里出现；当前文档只在“已移除/不再支持”的说明里出现。历史 `handover`、`release-notes-v2.0.0.md`、`real-device-test-2026-12-18.md` 中的历史描述保留不改。
+
+### 41.2 门禁与最终产物
+
+- `go vet ./...` exit 0；`go test -count=1 ./...` 全通过；`gofmt -l` 空；`sh -n tests/integration.sh` exit 0。日志：`build/v2.1.0/logs/{go-vet.log,go-test.log,gradle.log,lint-results-release.txt,build-sh.log}`。
+- Gradle `--offline --console=plain -p controller testDebugUnitTest lintRelease assembleRelease`：`BUILD SUCCESSFUL in 19s`；lint **0 errors / 58 warnings / 3 hints**。尝试 Toast 文案时一度用 `context.getString` 触发 2 个 `LocalContextGetResourceValueCall` lint errors，改为 `LocalResources.current` 后回到 0 errors（最终包以该次成功构建为准）。
+- 最终产物（`dist/` + 同份 `build/v2.1.0/out/`）：
+  - `dist/MioBPF-v2.1.0.zip` **29,828,115 B**，SHA-256 `8ac35f923ff2d9f1c3912bed8a5e42ecaceeb51469bf273597aeff04018ca7ef`；
+  - `dist/MioBPF-Controller-v2.1.0.apk` **3,232,387 B**，SHA-256 `9a6013a0df12ff69e0899873ceacc2656aa1c7d67f5f0e669ea273bb1df82b13`（badging 2.1.0 / 20261280，正式签名 `dce609…26e9`）；
+  - `bin/mihomoctl` 8,388,770 B，SHA-256 `ee4efbc257cc0aa464ce9f7a0d284d7402626665e4a71e46559d0b197ff999cd`；
+  - `bin/mihomo` 70,166,808 B，SHA-256 `a05434f30a0d20f0f7e4f709d5a9756b612d51dbca9b54eb5909b20af2882868`（未变）；
+  - `module.prop` version=v2.1.0 / versionCode=20261280。
+- README 的 v2.1.0 大小/哈希已与产物一致；release notes 内 zip/CLI/APK/core 哈希已核对。
+
+### 41.3 真机验收（vivo V2217A / Android 16 / KernelSU 3.3.2 LKM，从 v2.0.0 升级）
+
+- 升级前是已发布 v2.0.0：module 2.0.0/20261270、CLI `359f…`、APK `febfaa…`。为测旧文件行为，停核后临时创建两个哨兵：`/data/adb/modules/mihomo-ebpf/bin/mihomo.bak`（`LEGACY-BACKUP-SENTINEL-V210`，SHA `89c30d13…`）与 `/data/adb/mihomo-ebpf/data/core-meta.json`（合法 JSON，SHA `eaa4f58e…`）。
+- 第一次 `ksud module install dist/MioBPF-v2.1.0.zip` 成功、**自动安装控制器 2.1.0**；`svc power reboot` 后约 32s ADB 回来、`sys.boot_completed=1`；模块 2.1.0/20261280、CLI/APK 哈希对应当时构建（最终构建后续又替换过一次）。
+- 最终构建（上述哈希）用 `adb install -r dist/MioBPF-Controller-v2.1.0.apk`（同版本号，手动）后 `ksud module install` 最终 zip 并 `svc power reboot`（约 47s 到 boot_completed=1）；`pm path` 拉回的已安装 APK SHA=`9a6013…`，module 2.1.0/20261280，CLI `ee4efb…`，核心 `a05434…`。第一次自动升级路径已验证 `customize.sh` 能在 20261270→20261280 自动升级控制器。
+- **App UI 截图**（`build/v2.1.0/device/`）：`ui-final-settings.png`（设置行「核心信息」+「查看版本、SHA-256 与运行状态（只读）」）、`ui-final-core-stopped.png`（已停止/PID—/不可达/commit/SHA-256/内置校验一致/只读说明，无更新回滚按钮）、`ui-final-core-running.png`（运行中/PID 14540/API 可达，直接随 status 轮询变化）、`ui-final-copy-toast.png`（已复制 SHA-256）、`ui-final-copy-commit-toast.png`（已复制 commit）。
+- `mihomoctl core update x` 与 `core rollback` 在设备上返回 `{"ok":false,"error":{"code":"usage","message":"usage: mihomoctl core status"}}`，`adb shell` exit **1**（`removed-cli-update-exit.txt`/`removed-cli-rollback-exit.txt`；host CLI 同样 exit 1）。`mihomoctl version` = **2.1.0**。
+- 最终 `core status`：`sha256=a054…`、`version=Mihomo Meta v1.19.35-baka.1 android arm64 with go1.26.12 …`、`pinned_version=v1.19.35-baka.1`、`pinned_commit=4174…`、`pinned_sha256=a054…`、`matches_pin=true`、`running=false`；**没有** `backup_present/backup_sha256/meta/meta_error`。
+- 启动 `mihomoctl start --timeout 30` 成功 PID **14540**、`running=true/reachable=true`；`diagnose --out /data/local/tmp/v210-final-diag.json` 成功（Bundle **107,471 B**，`files=30` 不含 `core-meta.json`；`core.pinned_commit=4174…`，`ebpf.status=ok`、`http_status=200`、`inbounds=1`；ebpf resources 仍在）。随后停止核心。
+- **旧文件实测（重要）**：`data/core-meta.json` 哨兵经多次覆盖升级仍存在、SHA `eaa4f58e…` 未变。`bin/mihomo.bak` 在 `ksud module install` 替换模块目录后消失（两次升级均如此），不是新代码删除（仓库内已无任何读写/删除它的代码）；升级后重新创建 `mihomo.bak`（SHA `42a828fc…`），执行 `core status` / `diagnose` / `start` 后它仍在且 hash 未变，说明新代码不读不写不主动删。文档与 release notes 已按该实测写明：`data/core-meta.json` 升级保留；模块目录中的 `bin/mihomo.bak` 可能被安装器替换目录时移除，需留存请升级前备份。
+- 测试完已删除两个哨兵及 `/data/local/tmp/v210*` 临时文件；`final-state.txt`：core stopped、`matches_pin=true`、`dns ipv6` enabled=true、autostart=off、module enabled、boot_completed=1、无旧文件；设备最终安装 v2.1.0 / 20261280（app `lastUpdateTime=2026-12-22 20:03:50`、`firstInstallTime` 保留）；`build/v2.1.0/device/installed-controller-final.apk` hash=`9a6013…`。
+- 观察：最终 reboot 后立刻 `am start` 曾返回 `Activity class … does not exist` 一次，`pm list`/`cmd package resolve-activity` 随即显示包/Activity 正常，数秒后 `am start` 成功；属 boot 后包管理解析时序，不是 App 崩溃。自动化操作重启后建议等 resolve-activity 稳定再点 UI。
+- **未做**：完整 `tests/integration.sh` harness 仍未在 Windows 主机执行（本轮做 `sh -n`，只读/拒绝路径由 Go 单测、host CLI 与真机直接验证）；未在 OnePlus PKG110 复测；不再需要「旧文件读取」的行为属有意删除，无回退 UI。
+
+### 41.4 状态
+
+- 本地分支 `v2.1.0` 从 `48b850c` 切出，所有改动待提交（提交后即 branch HEAD）；`main` 仍 `48b850c`、远端/`v2.0.0` tag 与已发布 v2.0.0 Release 未动。**未 push、未打 v2.1.0 tag、未发 Release**。
+- 下一步（待用户确认）：审阅后 push 分支/合入 main/打 `v2.1.0` tag/创建 GitHub Release（上传 `dist/MioBPF-v2.1.0.zip`，回读 SHA-256 应为 `8ac35f92…ca7ef`）。

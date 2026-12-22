@@ -5,12 +5,25 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v2.0.0**（内置控制器 v2.0.0，与模块同版本号；正式发布签名）
+- 当前版本：**模块 v2.1.0**（内置控制器 v2.1.0，与模块同版本号；正式发布签名）
 - 许可证：**GPL-3.0-only**（GNU General Public License v3.0，仅限第 3 版；见 [LICENSE](LICENSE)）
 - 适用：**Android 11+ / API 30+** · arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
-## v2.0.0 更新说明
+## v2.1.0 更新说明
+
+> **升级前必读**：v2.1.0 与 v1.1.1 及之后的版本使用同一正式发布签名。从 v2.0.0 或 v1.2.1 可直接刷入 v2.1.0 ZIP，配置、订阅、规则与 App 本地数据保留，内置控制器自动升级到 2.1.0。v1.0.x 的 debug 签名 App 仍需先卸载旧 App 再刷入。
+>
+> **破坏性与回滚**：v2.1.0 永久移除运行时核心更新与回滚（App 无入口，CLI/daemon 也拒绝 `core update` / `core rollback`）；核心固定随模块整包发版，换核请直接发布新模块 zip。若需退回旧版，刷回旧 zip 后需手动卸载当前 App 再重装对应旧版 APK（新版 versionCode 更高，旧模块会跳过安装已有 App）。
+
+- **核心信息只读**：设置 → 核心信息仅展示当前版本、内置版本、内置 commit（`pinned_commit`）、完整 ELF SHA-256（支持复制）、运行状态、PID、API 可达与 `matches_pin`；PID/可达直接复用 `status` 轮询。诊断包仍保留 `core` 与 `GET /ebpf` 段。
+- **写路径彻底收口**：删除 App「从 URL 更新核心」「回滚到备份核心」按钮与对话框、`updateCore` / `rollbackCore`；CLI 只保留 `core status`；daemon 白名单只允许精确的 `core status`，`core update` / `core rollback` 返回 usage / `not_allowed`。
+- **清理死代码**：移除 `corex.Update/Rollback`、`PinnedSourceURL`、下载/解压/ELF 替换、`mihomo.bak` 备份切换、`txn.CaptureDisk/DiskSnapshot`、`VerifyELFArm64`、`ParseCoreMeta` 与 `diagnose` 的 `data/core-meta.json` 条目。
+- **旧文件处理**：设备上已有的 `bin/mihomo.bak`、`data/core-meta.json` 在 v2.1.0 代码中不再读取或写入，也**不会由代码主动删除**。`data/core-meta.json` 位于持久数据目录，覆盖升级保留；`bin/mihomo.bak` 位于模块目录，模块安装器替换模块目录时可能移除（KernelSU 实测会移除），如需留存请升级前自行备份。核心、订阅自动更新、`cn_ip` 异步热重载、Smart 双栈联动与 eBPF 数据面均未改动。
+
+完整变更、验证与下载校验见 [docs/release-notes-v2.1.0.md](docs/release-notes-v2.1.0.md)。
+
+## v2.0.0 更新说明（历史）
 
 > **升级前必读**：v2.0.0 与 v1.1.1 及之后的版本使用同一正式发布签名，从 v1.2.1 可直接刷入 v2.0.0 ZIP（配置、订阅、规则与 App 本地数据保留，内置控制器自动升级到 2.0.0）。v1.0.x（含 v1.0.27）的 debug 签名 App 仍不能直接覆盖：请先卸载旧版 MioBPF App，再刷入 v2.0.0 模块并重启。
 >
@@ -124,7 +137,7 @@
 | **仪表盘** | 启停核心、实时速率与流量、CPU/内存、内网 IP、出站模式、当前节点 |
 | **节点** | 顶部订阅切换栏；浏览该订阅的 `Smart · <sub_name>` 与节点；点选切换、单节点/整组测速 |
 | **订阅** | 卡片式管理：标题 + 异常徽章、细进度条、用量/到期两行摘要；右侧圆形 `↻` 更新（原地转圈）与 `⋯` 操作面板（编辑 / 复制订阅链接 / 删除）；点卡片进编辑；不再有启用/停用开关或“使用中”徽章 |
-| **设置** | **代理范围**、分应用代理、规则集、开机自启、全局双栈（海外 AAAA）、运行环境、核心管理、日志、主题、诊断 |
+| **设置** | **代理范围**、分应用代理、规则集、开机自启、全局双栈（海外 AAAA）、运行环境、核心信息（只读）、日志、主题、诊断 |
 
 状态栏磁贴：点击启停代理，图标随状态变为开启/关闭；长按打开 App。
 
@@ -135,7 +148,7 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v2.0.0.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v2.1.0.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
@@ -158,9 +171,9 @@
 
 ### 覆盖升级与卸载
 
-- **从 v1.0.x 升级到 v2.0.0**：控制器 App 已改为正式签名，无法直接覆盖旧 debug 签名 App。请先卸载旧版 MioBPF App（只清 App 本地数据），再刷入 v2.0.0 模块；`/data/adb/mihomo-ebpf/` 的配置、订阅、规则继续保留。详见上方「升级前必读」。
-- **从 v1.2.1 升级到 v2.0.0**：同一正式签名，直接刷入 v2.0.0 ZIP 并重启；配置、订阅、规则与 App 本地数据保留，内置控制器自动升级。
-- **回滚到 v1.2.1**：v2.0.0 不再支持运行时回滚到旧核心。刷回 `MioBPF-v1.2.1.zip` 后需手动卸载 v2 App 并重装 v1.2.1 APK（旧模块会跳过已有更高 versionCode 的 App）。
+- **从 v2.0.0 升级到 v2.1.0**：同一正式签名，直接刷入 v2.1.0 ZIP 并重启；配置、订阅、规则与 App 本地数据保留，内置控制器自动升级。
+- **从 v1.0.x 升级到 v2.1.0**：控制器 App 已改为正式签名，无法直接覆盖旧 debug 签名 App。请先卸载旧版 MioBPF App（只清 App 本地数据），再刷入 v2.1.0 模块；`/data/adb/mihomo-ebpf/` 的配置、订阅、规则继续保留。详见上方「升级前必读」。
+- **回滚到旧版**：v2.1.0 不提供运行时核心更新/回滚。刷回旧 zip 后需手动卸载当前 App 并重装对应旧版 APK；旧模块会跳过安装已有更高 versionCode 的 App。
 - **覆盖升级**：直接刷入新版 ZIP 不会清空 `/data/adb/mihomo-ebpf/`，已有配置、订阅、日志和自定义规则继续保留。
 - **真正卸载**：会停止核心并清理 BPF / TC / 运行时状态，然后删除 `/data/adb/mihomo-ebpf/` 全部持久数据（含配置、订阅、规则和日志）。删除前请自行备份需要保留的内容；重装后是全新数据目录，不会带回旧订阅。
 - 卸载模块不会自动卸载已安装的控制器 App；如需移除 App，请在系统应用管理中单独卸载。
@@ -263,12 +276,12 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v2.0.0.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,849,064 B |
+| [MioBPF-v2.1.0.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,828,115 B |
 
 校验（当前版本）：
 
-- `MioBPF-v2.0.0.zip`
-  `7c27e00efac4f0157746cc9dd097d4db636d4ea5ef510b4ec2a7909b006bfb5f`
+- `MioBPF-v2.1.0.zip`
+  `8ac35f923ff2d9f1c3912bed8a5e42ecaceeb51469bf273597aeff04018ca7ef`
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 
@@ -309,6 +322,7 @@ bash build.sh                       # 产出模块 zip（版本号取自 module/
 | [docs/controller.md](docs/controller.md) | 控制器 App 使用说明 |
 | [docs/development.md](docs/development.md) | 架构、CLI、构建与测试、工程细节 |
 | [docs/release-signing.md](docs/release-signing.md) | 正式 Release 签名、keystore 备份/恢复与发布注意事项 |
+| [docs/release-notes-v2.1.0.md](docs/release-notes-v2.1.0.md) | v2.1.0 Release Notes（核心信息只读化与写路径收口） |
 | [docs/release-notes-v2.0.0.md](docs/release-notes-v2.0.0.md) | v2.0.0 Release Notes（核心升级、自动更新与精简边界） |
 | [docs/release-notes-v1.2.1.md](docs/release-notes-v1.2.1.md) | v1.2.1 Release Notes（路由规则界面打磨与下载校验） |
 | [docs/release-notes-v1.2.0.md](docs/release-notes-v1.2.0.md) | v1.2.0 Release Notes（自定义路由规则） |

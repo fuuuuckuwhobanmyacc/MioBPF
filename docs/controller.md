@@ -1,5 +1,7 @@
 # MioBPF 控制器（Android App）
 
+> **v2.1.0 更新（模块/控制器 v2.1.0 / 20261280）**：设置 →「核心信息」改为纯只读页：当前版本、内置版本、内置 commit、完整 ELF SHA-256（支持复制）、运行状态、PID、API 可达与 `matches_pin`；PID/可达复用现有 `status` 轮询。删除「从 URL 更新核心」「回滚到备份核心」按钮/对话框及 `updateCore`/`rollbackCore` 路径。CLI/daemon 同样只保留 `core status`。旧 `bin/mihomo.bak` / `data/core-meta.json` 不再读写，也不由代码主动删除；data 下旧文件升级保留，模块目录中的 `bin/mihomo.bak` 可能随安装器替换模块目录消失，需留存请先备份。
+>
 > **v1.0.23 更新（模块/控制器 v1.0.23，2026-12-19）**：免 Root UDS 守护进程（`mihomoctl daemon run`，抽象 `@miobpf_ctl`，`SO_PEERCRED` 校验 App UID，帧协议 v1 + `meta.version` 握手 + 命令白名单）；控制器新增 `DaemonClient`，状态/启停/测速/订阅/规则/日志/诊断/`api.request` 与 `metrics.proc`（仪表盘 CPU/内存）优先走 daemon，日常零 `su`、不给 App 授 Root 也可用；daemon 不可达/协议不匹配回退 RootShell，恢复后自动切回。`service.sh` 在 autostart 判断前启动常驻 daemon（单实例锁 + 崩溃退避），autostart=off 时 daemon 仍常驻供 App 启停核心；`dns-guard.sh` IPv4/IPv6 按网卡独立 MARK 并校验规则/状态；`RootShell` 超时与核心更新回滚等稳定性修复。
 >
 > **v1.0.22 更新（模块/控制器 v1.0.22，2026-12-19）**：修复全新安装（默认关闭自启）手动启动核心时，热点/USB 下联网卡晚出现后无法自动代理的问题。模块侧 `service.sh --rules-watch` 每 15 秒无条件静默调用 `mihomoctl shared sync`（不解析 YAML，由 `iface.ModeOf(cfg)` 判断 eBPF listener 模式，local 快速 no-op）；`shared sync` 同时比对 detected 与 inbound declared 及 runtime `shared.interface`，任一缺失即 `Build→Commit→ReloadConfig` 热重载（不重启核心）。控制器界面无改动，版本随模块同号 1.0.22 / 20261234。
@@ -49,7 +51,7 @@ adb install -r dist/MioBPF-Controller-v1.0.23.apk
 | 仪表盘 | 服务状态开关（启动/停止，显示运行时长、实时速率与折线）、CPU/内存占用（核心进程 pid / RSS）、内网 IP 与累计流量、出站模式（原版 Miuix `OverlayDropdownPreference` 下拉菜单：规则/全局/直连，持久化到 `config/base.yaml` 并在运行中热重载）、当前节点（`ArrowPreference`，点击跳到节点页）。无订阅卡（订阅信息只在订阅页）、顶栏无刷新按钮（2 秒轮询自动更新） |
 | 节点 | `PROXY` / `SMART` 组标签切换；双列节点卡（协议、延迟按阈值绿/橙/红着色、选中青色描边且始终只有一个选中框）；**点击延迟数字或“测速”标签执行 `delay proxy <节点>` 单节点测速**（不切换选中），右上文字按钮「测速」执行 `delay group` 整组测速；`PROXY` 标签含 `SMART` / `DIRECT` 特殊卡与订阅节点，点击即快速 `nodes preselect PROXY <node>` + 运行中 API 立即切换（约 0.2s 生效）；`SMART` 标签展示自动选路结果与实际节点延迟 |
 | 订阅 | 卡片显示 使用中/已停用、`Profile-Title`、已用/总量、到期日、更新时间与节点数、最近错误；右上仅 `+` 添加，多于 1 个订阅时列表顶部出现「更新全部」；卡片操作：更新 / 启停 / 删除；**名称留空自动使用机场名称**（`Profile-Title`（含 `base64:`）→ `Content-Disposition` 文件名 → URL 主机名 → “订阅”，重名自动追加 ` (2)`） |
-| 设置 | 代理：代理范围（同款 `OverlayDropdownPreference` 下拉：仅本机网络 / 仅热点与共享网络 / 本机网络与共享网络，对应 CLI `shared mode local/shared/both`）、分应用代理（黑/白名单模式说明、策略条目、应用选择器 → `apps set/remove`；子页无顶栏刷新）、规则集（顶部「每 24 小时自动更新」开关与上次更新/下次检查/最近错误；查看/更新 `cn_ip` / `cn_domain`，未变化提示已是最新，失败保留旧文件；多于 1 个时列表上方「更新全部」）、运行环境探测（内核/cgroup2/BPF/TC/SELinux/私人 DNS/默认路由/架构；底部「重新探测」）；核心：核心管理（版本、SHA-256、固定版本校验、备份、从 URL 更新、回滚到 `bin/mihomo.bak`；无顶栏刷新）；通用：状态栏磁贴（Android 13+ 直接唤起系统添加面板）、主题（跟随系统/浅色/深色）、日志（核心/服务两等分 Tab 固定在顶部；最新在上，刷新/切 Tab 后回顶；顶栏 ↻）、生成诊断包（脱敏后分享）；关于：控制器/模块/核心版本与项目地址 |
+| 设置 | 代理：代理范围（同款 `OverlayDropdownPreference` 下拉：仅本机网络 / 仅热点与共享网络 / 本机网络与共享网络，对应 CLI `shared mode local/shared/both`）、分应用代理（黑/白名单模式说明、策略条目、应用选择器 → `apps set/remove`；子页无顶栏刷新）、规则集（顶部「每 24 小时自动更新」开关与上次更新/下次检查/最近错误；查看/更新 `cn_ip` / `cn_domain`，未变化提示已是最新，失败保留旧文件；多于 1 个时列表上方「更新全部」）、运行环境探测（内核/cgroup2/BPF/TC/SELinux/私人 DNS/默认路由/架构；底部「重新探测」）；核心信息（纯只读：运行状态、PID、API 可达、当前版本、内置版本、内置 commit、完整 SHA-256 复制、`matches_pin`；无更新/回滚入口）；通用：状态栏磁贴（Android 13+ 直接唤起系统添加面板）、主题（跟随系统/浅色/深色）、日志（核心/服务两等分 Tab 固定在顶部；最新在上，刷新/切 Tab 后回顶；顶栏 ↻）、生成诊断包（脱敏后分享）；关于：控制器/模块/核心版本与项目地址 |
 
 ## 状态栏磁贴
 

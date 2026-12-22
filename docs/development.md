@@ -1,5 +1,7 @@
 # MioBPF 开发与工程说明
 
+> **v2.1.0 更新（2026-12-22，模块/控制器 v2.1.0 / 20261280）**：核心管理改为纯只读。`corex` 只保留固定版本常量与 `StatusOf`，`core status` 新增 `pinned_commit` 并移除备份/meta 字段；移除 `PinnedSourceURL`、`Update/Rollback`、下载解压/ELF 替换、`mihomo.bak` 备份切换及对应测试。CLI 只保留 `core status`，daemon 白名单只允许精确的 `core status`（`core update` / `core rollback` 拒绝）。App 核心信息页只读展示运行状态、PID、API 可达、当前/内置版本、内置 commit 与完整 SHA-256 复制、`matches_pin`；PID/可达复用 `status` 轮询。同步删除 `txn.CaptureDisk/DiskSnapshot`、`VerifyELFArm64`、`ParseCoreMeta` 与 `diagnose` 的 `data/core-meta.json` 条目。旧设备遗留的 `bin/mihomo.bak`、`data/core-meta.json` 不再读写，也不由代码主动删除；data 目录文件覆盖升级保留，模块目录的 `bin/mihomo.bak` 可能随安装器替换模块目录被移除（KernelSU 实测），需留存请先备份。
+>
 > **v1.0.23 更新（2026-12-19，模块/控制器 v1.0.23）**：阶段 1A–2c + `metrics.proc` 收尾：免 Root UDS 常驻守护进程（`@miobpf_ctl` + `SO_PEERCRED` + 帧协议/命令白名单/`api.request`/`logs.tail`/`file.read`/`metrics.proc`）、`DaemonClient` 与 `ModuleRepository`/`MihomoApi`/`procMetrics` 迁移及 `RootShell` fallback、`service.sh` 常驻 daemon（`autostart=off` 仍常驻）与 `uninstall.sh` 清理、`delay` 白名单、`dns-guard.sh` IPv4/IPv6 独立 MARK 与规则校验；`core update/rollback` 等仍持 `LockFile`（未拆）。详见 [phase2-daemon-design.md](phase2-daemon-design.md)。
 >
 > **v1.0.22 更新（2026-12-19，模块/控制器 v1.0.22）**：修复全新安装默认关闭自启时，手动启动核心后热点/USB 下联网卡晚出现不自动挂载的问题。`module/service.sh` 的 `--rules-watch` 循环每 15 秒在规则检查后无条件执行 `"$CTL" shared sync >/dev/null 2>&1 || true`（不 grep YAML，不依赖开机主循环；是否共享模式由 `iface.ModeOf(cfg)` 判断 eBPF listener，local 为快速 no-op）；`mihomoctl shared sync` 新增 `sharedSyncDelta`：同时比对 detected、inbound fragment declared 与 runtime `shared.interface`，`added` 或 `missing_runtime` 非空即 `Build→Commit→ReloadConfig` 热重载（不重启核心），输出新增 `missing_runtime`；其余不变。详见 [handover.md](handover.md) 第 25 节。
@@ -140,7 +142,7 @@ listeners:
    - `subscriptions/meta.json`（0600）与 `subscriptions/providers/<name>.yaml`  
    - `rules/*.mrs`、可选 `rules/sources.json`  
    - `cache/nodes-index.json`、`cache/revisions.json`（字段级 revision 乐观锁）  
-   - `data/logs/`、`data/smart/`、`data/geo/`、`data/core-meta.json`  
+   - `data/logs/`、`data/smart/`、`data/geo/`（v2.1.0 起代码不再生成/读写 `data/core-meta.json`、`bin/mihomo.bak`，也不主动删除；data 下旧文件升级保留，模块目录中的 `bin/mihomo.bak` 可能随安装器替换模块目录消失）
    - `runtime/config.yaml`（合并校验后生成，禁止手改）与 `runtime/config.yaml.bak`
 3. **瞬态状态目录** `/dev/mihomo-ebpf/`（重启清空）：`mihomo.pid`、`service.lock`、`effective-state.json`、`tx.journal`、`stopped`、`circuit-open`、`dns-guard.applied`。
 
@@ -149,7 +151,7 @@ listeners:
 - 原生 YAML 为唯一事实源，不引入中间 JSON 配置模型；`mihomoctl` 用 `yaml.v3` Node API 做字段级 Patch，保留注释、键顺序与高级字段。
 - 每次 Patch 前校验 `cache/revisions.json` 中的内容哈希；冲突时拒绝覆盖并提示先 `mihomoctl merge`。
 - 所有外部调用显式传绝对路径：`mihomo -d /data/adb/mihomo-ebpf -f /data/adb/mihomo-ebpf/runtime/config.yaml`。
-- 停服静默：`merge`、`nodes preselect`、`sub` 配置变更、`rules update`、`core update` 在核心停止时绝不自动拉起（`core update` 按规格会重启做健康检查）。
+- 停服静默：`merge`、`nodes preselect`、`sub` 配置变更、`rules update` 在核心停止时绝不自动拉起。
 - 升级迁移：覆盖升级保留已有 `config/*.yaml`；`mihomoctl init` 对旧配置缺失的 Play 规则/DNS 例外、`mixed-port`、`unified-delay` 做幂等补写（已有键不覆盖，显式 `false` 保留）。
 - 空闲/离线启动：内置 `cn_ip.mrs` / `cn_domain.mrs`，默认关闭 `prefer-asn` 与 `uselightgbm`。
 - 诚实状态：`probe` 探测不到的一律 `unknown`；`shared` 无下游网卡报 `pending`；`diagnose` 对损坏 JSON/YAML 省略原文并注明原因。`diagnose` 的 `ebpf` 段（v2.0.0）在核心运行时才 best-effort 调 `GET /ebpf`（2s 超时，成功 `status:"ok"`、`http_status:200`、`data` 经 `redact.Any`；未运行 `core_not_running`、429 `busy`、连接失败 `unreachable`、非 2xx `http_error`、非法响应 `invalid_response`，失败不影响诊断包）；`status`/Dashboard 继续只用 `GET /ebpf/summary`。
@@ -206,7 +208,7 @@ listeners:
 - 运行中：`sub update` 调 `PUT /providers/proxies/<name>`；`rules update` 对所有规则集（包括被 `bypass-rule-set` 引用的 `cn_ip`）调 `PUT /providers/rules/<name>` 热更新 provider；`cn_ip` 的 eBPF bypass map 由新核的 rule-update 回调异步刷新（结果 `provider_updated:true` / `bpf_sync:"async"`，不再重启核心）；配置变更调 `PUT /configs`。
 - 规则更新先备份 `rules/<name>.mrs.bak` 再原子替换；失败还原并（重启路径）拉起旧核心。不修改 `config/rules.yaml` / `dns.yaml` / `custom.yaml`。
 - 自定义 Header 由 Go HTTP 客户端进程内发送，不出现在命令行参数或临时文件；`meta.json` 0600；`sub list` / 诊断输出 URL 为 `scheme://***`、Header 为 `***`。
-- 核心更新：下载 → 识别 gzip → 校验 arm64 ELF →（可选）SHA-256 → 新二进制 `mihomo -t` → 备份 `bin/mihomo.bak` → 原子替换 → 重启健康检查；失败自动恢复。
+- 核心只读（v2.1.0）：核心固定随模块整包发布，不提供运行时更新/回滚。`core status` 返回当前版本、SHA-256、内置 `pinned_version` / `pinned_commit` / `pinned_sha256`、`matches_pin` 与 `running`；PID 与 API 可达由 `status` 轮询提供。旧设备遗留的 `bin/mihomo.bak` / `data/core-meta.json` 不再读写，也不由代码主动删除（data 下文件升级保留；模块目录的 `bin/mihomo.bak` 可能随安装器替换消失，需留存请先备份）。
 
 ### 4.1 分应用策略语义（`config/app-policy.conf`）
 
@@ -358,7 +360,7 @@ $CTL oplus-gms clear
 | 红线 | 实现 |
 |---|---|
 | 绝对路径 | `proc.go` 始终以 `-d <DataDir> -f <DataDir>/runtime/config.yaml` 启动 |
-| 停服静默 | 除 `core update/rollback` 外，停服时配置/订阅/规则/预选不拉起核心 |
+| 停服静默 | 停服时配置/订阅/规则/预选不拉起核心；v2.1.0 起已无运行时核心更新/回滚入口 |
 | 脱敏 | `internal/redact` 处理 URL、Bearer、secret/password/token 等；诊断包省略损坏原文 |
 | 分应用多用户 | `app-policy.conf` 按 `<user-id>:<package> <mode>`，支持 user 10 等 |
 | 诚实状态 | `probe` 未探测到为 `unknown`；`shared` 无下游 `pending` |
