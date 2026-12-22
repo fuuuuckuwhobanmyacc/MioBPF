@@ -1751,6 +1751,8 @@ mihomoctl start
 
 ## 42. v2.1.0 设置页终稿：核心只读状态行内联（仅 App UI）
 
+> 发布状态：本节/§41 中“未 push/tag/Release”为准备阶段状态；2026-12-22 已完成正式发布，见 §43。
+>
 > 用户 2026-12-22 第二轮给定设计截图/清单：删除独立 CoreScreen 二级页，在设置「核心」分组内联只读「核心版本」行；只动 App UI，不碰 Go/CLI。本批是 §41 的设置页终稿，最终哈希以本节为准（§41 的 `8ac35f92…` / `9a6013…` 中间候选已被覆盖）。
 
 ### 42.1 改动（全部 controller）
@@ -1789,3 +1791,14 @@ mihomoctl start
 - 异常副标题（黄色 API 不可达/红色校验不一致）由 `CoreRowWarningsTest` 6 个用例覆盖；未在真机做破坏核心/断网的异常截图（避免为 UI 验证破坏设备状态）。
 - 收尾：`mihomoctl stop` 成功（pid 13756 → stopped）；`build/v2.1.0/device/final-state-settings.txt`：core stopped、`matches_pin=true`、`dns ipv6 enabled=true`、autostart off、module v2.1.0/20261280、boot_completed=1、无旧哨兵/临时文件；设备最终安装最终 APK。
 - 仍未 push、未打 v2.1.0 tag、未发 Release；`main` 仍 `48b850c`，`v2.0.0` branch/tag/Release 未动。设置页终稿改动已提交到本地 `v2.1.0` 分支（提交见 `git log`）。
+
+---
+
+## 43. v2.1.0 正式发布记录（2026-12-22，已完成 push / tag / GitHub Release）
+
+- `main` 从 `48b850c` fast-forward 到 `fff149670d0b275dec229b61cc5e349c0b65f702`；远端 `refs/heads/main`、`refs/heads/v2.1.0` 均为 `fff1496…`。
+- annotated tag `v2.1.0`：tag 对象 `9a03e401ecdb38597b6c8a129fc3baf2cb26037d`，peel 到提交 `fff149670d0b275dec229b61cc5e349c0b65f702`；已 push（`refs/tags/v2.1.0` 与 peeled ref 回读一致）。`v2.0.0` tag 仍 `77d3ece…` 未动。
+- GitHub Release：id `492830356`，URL <https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v2.1.0>，`tag_name=v2.1.0`，`draft=false`、`prerelease=false`、`make_latest=true`，target `fff1496…`；`releases/latest` 回读为 **v2.1.0**。正文取 `docs/release-notes-v2.1.0.md`（已含设置页终稿）。
+- 唯一附件：asset id `921588853`，名称 `MioBPF-v2.1.0.zip`，`state=uploaded`，大小 **29,824,675 B**，API `digest=sha256:60bca42b16000e07bbd52e438949142444a7d35c7a19739fc1a2e743d9bc7ca2`；与本地 `dist/MioBPF-v2.1.0.zip` SHA-256/大小完全一致。`MioBPF-Controller-v2.1.0.apk`（`4e1c2846…90168`，3,209,603 B）按既有约定留本地归档，不单独做 Release 附件。
+- 额外整包二次下载：GitHub 资产 CDN 对本次连接限速至约十几 KB/s，恢复下载中途 `curl (56) Connection reset`，未完成完整回读；残片已删除，不据其宣称校验通过。按用户“回读 digest 一致”口径，以 API 的 release asset digest 与本地 SHA 相等为发布校验。
+- 发布证据：`build/release/v2.1.0/{v2.1.0-release-create.json,v2.1.0-asset-upload.json,v2.1.0-release-readback.json,v2.1.0-latest-readback.json}`；token 使用临时 git HTTP Basic header（未写 `.git/config`/仓库）。本 §43 为发布后 handover 记录（main 可领先 tag 一笔 docs commit），tag/Release 固定在代码发布提交 `fff1496`。
