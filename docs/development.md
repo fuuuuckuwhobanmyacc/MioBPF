@@ -40,7 +40,7 @@
 
 - `dist/MioBPF-v1.0.23.zip`：`72790e845d4d0b4725b8467b756065195ce1c55f0f8e2814ad4080a66bde7564`（29,901,859 字节）
 - `dist/MioBPF-Controller-v1.0.23.apk`：`facf307cfe24e61c7a9ab10088828a9dac86afaaf7709ffb7e4467a34edcb894`（1,604,991 字节）
-- `module/bin/mihomo`（固定核心）：`d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`
+- `module/bin/mihomo`（固定核心 v1.19.35-baka.1）：`a05434f30a0d20f0f7e4f709d5a9756b612d51dbca9b54eb5909b20af2882868`
 - `build/mihomoctl-arm64`：`4af3a5de9a752cd560b483e2264f61e3dd41ed9be10776e4ffbf7faa7873b684`
 - 离线规则：`cn_ip.mrs` `aa4ca144d92cb78fe57d5dec51a18968e09513cbd56e525cb994808ab272eab7`；`cn_domain.mrs` `0b8c7c4d9773471991dd65737fdb16f3bf1baf2512c8b764d4c235318f01b7c6`
 
@@ -54,10 +54,10 @@
 
 | 项 | 值 |
 |---|---|
-| 仓库 / 分支 | `liuran001/mihomo` @ `Alpha`（定版提交 `319c9cd033d54082e13a4e715ba4448e9f336470`） |
-| 资产 | `mihomo-android-arm64-v8-alpha-smart-319c9cd-ebpf.gz`（23,760,293 字节，解压后 70,166,808 字节） |
-| 校验 | gz SHA-256 `4f24540986e98caed23b4df1e31125345bc3066d00a4f7a1ebb748d433c90113`；解压后 ELF SHA-256 `d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19`；ELF 头 `e_machine=0xB7 (AArch64)`，64-bit LE |
-| 版本标识 | `alpha-smart-319c9cd-ebpf` |
+| 仓库 / 分支 | `liuran001/mihomo` @ `v1.19.35-baka.1`（定版提交 `4174f46363aa5b91d3d2162d7ab935891f76ea90`） |
+| 资产 | `mihomo-android-arm64-v8-v1.19.35-baka.1.gz`（23,759,240 字节，解压后 70,166,808 字节） |
+| 校验 | gz SHA-256 `32ba6e82922c1a29451822fc01ec57747d3fbf765fbb63cee13d768be42122e8`；解压后 ELF SHA-256 `a05434f30a0d20f0f7e4f709d5a9756b612d51dbca9b54eb5909b20af2882868`；ELF 头 `e_machine=0xB7 (AArch64)`，64-bit LE |
+| 版本标识 | `v1.19.35-baka.1` |
 | 备注 | 官方 MetaCubeX 主线及官方 Smart / sing-box 正式包不支持 `type: ebpf`，禁止混用 |
 
 ### 2.2 `type: ebpf` listener 精确 YAML 字段
@@ -113,7 +113,7 @@ listeners:
 
 **UID / package 过滤**：该版本原生支持 `local.include-package` / `exclude-package` / `include-android-user`，但仅 Android 且核心启动时解析一次。模块以 `config/app-policy.conf`（`<user-id>:<package> <mode>`）为唯一事实源，由 `mihomoctl merge` 按 `pm list packages -U --user <id>`（回退 `/data/system/packages.list` 与系统包内置映射）解析为 `local.include-uid` / `exclude-uid`；UID = `userId * 100000 + appId`。
 
-**Smart 组字段**（`adapter/outboundgroup/parser.go` + `smart.go` + `selector.go`）：`type: smart` 支持 `url`、`interval`、`lazy`、`prefer-udp`、`penalize-unstable`、`empty-fallback`、`uselightgbm`、`collectdata`、`prefer-asn`、`sample-rate`、`policy-priority` 等；`default-selected` 仅属于 `type: select` 组。`lgbm-url` / `lgbm-auto-update` / `lgbm-update-interval` 位于配置顶层，`smart-collector-size` 位于 `profile` 下。
+**Smart 组字段**（`adapter/outboundgroup/parser.go` + `smart.go` + `selector.go`）：`type: smart` 支持 `url`、`interval`、`lazy`、`prefer-udp`、`penalize-unstable`、`empty-fallback`、`uselightgbm`、`collectdata`、`prefer-asn`、`sample-rate`、`policy-priority`、`sticky` 等；`default-selected` 仅属于 `type: select` 组。`lgbm-url` / `lgbm-auto-update` / `lgbm-update-interval` 位于配置顶层，`smart-collector-size` 位于 `profile` 下。**v1.19.35-baka.1 的 `sticky` 缺省为 false**（旧核默认行为相当于现在的 `sticky: true`）；v2.0.0 本轮换核不写 `sticky: true`，`sticky: false` 显式化与 `prefer-ipv6` 联动留到后续批次。
 
 **最小配置校验**：手写完整最小配置通过同提交二进制 `mihomo -t`。主机非 Android，无法执行 arm64 二进制与真实 eBPF attach；真机验收见 `docs/real-device-test-2026-12-18.md` 与 `docs/handover.md`。
 

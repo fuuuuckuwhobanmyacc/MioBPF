@@ -1,4 +1,4 @@
-# eBPF 入站 —— 原生 mihomo listener（阶段 0 已按 alpha-smart-319c9cd-ebpf 源码核对字段）
+# eBPF 入站 —— 原生 mihomo listener（已按 v1.19.35-baka.1 源码核对字段）
 # 仅启用单一 eBPF 入站：不叠加 TUN auto-redirect / strict-route。
 listeners:
   - name: ebpf-inbound

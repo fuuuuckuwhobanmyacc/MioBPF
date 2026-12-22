@@ -334,7 +334,7 @@ run corestat core status; assert_ok "core status succeeds"
 assert_py "core status reports pinned metadata" '
 import sys,json
 s=json.load(open(sys.argv[1]))["status"]
-assert s["pinned_version"]=="alpha-smart-319c9cd-ebpf" and s["pinned_sha256"].startswith("d4057220")
+assert s["pinned_version"]=="v1.19.35-baka.1" and s["pinned_sha256"].startswith("a05434f3")
 assert s["running"] is False
 '
 

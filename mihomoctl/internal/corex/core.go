@@ -26,10 +26,10 @@ import (
 )
 
 const (
-	PinnedVersion   = "alpha-smart-319c9cd-ebpf"
-	PinnedCommit    = "319c9cd033d54082e13a4e715ba4448e9f336470"
-	PinnedSHA256    = "d4057220d9770b936201a4c28ea2101d57372570f56f7df92d1057b3d21acc19"
-	PinnedSourceURL = "https://github.com/liuran001/mihomo/releases/download/Prerelease-Alpha/mihomo-android-arm64-v8-alpha-smart-319c9cd-ebpf.gz"
+	PinnedVersion   = "v1.19.35-baka.1"
+	PinnedCommit    = "4174f46363aa5b91d3d2162d7ab935891f76ea90"
+	PinnedSHA256    = "a05434f30a0d20f0f7e4f709d5a9756b612d51dbca9b54eb5909b20af2882868"
+	PinnedSourceURL = "https://github.com/liuran001/mihomo/releases/download/v1.19.35-baka.1/mihomo-android-arm64-v8-v1.19.35-baka.1.gz"
 )
 
 type Record struct {
