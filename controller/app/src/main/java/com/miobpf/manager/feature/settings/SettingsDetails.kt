@@ -2,7 +2,6 @@ package com.miobpf.manager.feature.settings
 
 import android.content.Intent
 import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.MoreVert
@@ -58,11 +57,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -802,108 +798,6 @@ fun ProbeScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
 }
 
 // ---------------- Core ----------------
-
-@Composable
-fun CoreScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val clipboard = LocalClipboardManager.current
-    val coreVersion = remember(state.core.version) {
-        state.core.version.trim().replace(Regex("^Mihomo\\s+(?:Meta\\s+)?"), "").substringBefore(' ').ifBlank { "—" }
-    }
-    val sha256 = state.core.sha256.trim()
-    val commit = state.core.pinnedCommit.trim()
-
-    DetailScaffold(
-        title = stringResource(R.string.core_title),
-        onBack = onBack,
-    ) { innerPadding ->
-        LaunchedEffect(Unit) { viewModel.loadCore() }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().scrollEndHaptic().overScrollVertical().padding(horizontal = 12.dp),
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 16.dp,
-            ),
-            overscrollEffect = null,
-        ) {
-            item {
-                AppCard {
-                    InfoRow(
-                        title = stringResource(R.string.core_state),
-                        content = if (state.status.running) stringResource(R.string.core_running) else stringResource(R.string.core_stopped),
-                    )
-                    InfoRow(
-                        title = stringResource(R.string.core_pid),
-                        content = state.status.pid.takeIf { it > 0 }?.toString() ?: "—",
-                    )
-                    InfoRow(
-                        title = stringResource(R.string.core_reachable),
-                        content = if (state.status.reachable) stringResource(R.string.core_reachable_yes) else stringResource(R.string.core_reachable_no),
-                    )
-                    InfoRow(
-                        title = stringResource(R.string.core_version),
-                        content = coreVersion,
-                    )
-                    InfoRow(
-                        title = stringResource(R.string.core_pinned),
-                        content = state.core.pinnedVersion.ifBlank { "—" },
-                    )
-                    InfoRow(
-                        title = stringResource(R.string.core_pinned_commit),
-                        content = commit.ifBlank { "—" },
-                        onClick = if (commit.isNotBlank()) {
-                            {
-                                clipboard.setText(AnnotatedString(commit))
-                                Toast.makeText(context, resources.getString(R.string.core_copied, "commit"), Toast.LENGTH_SHORT).show()
-                            }
-                        } else null,
-                    )
-                    InfoRow(
-                        title = stringResource(R.string.core_pin_check),
-                        content = if (state.core.matchesPin) stringResource(R.string.core_pin_match) else stringResource(R.string.core_pin_mismatch),
-                    )
-                }
-            }
-            item {
-                AppCard(modifier = Modifier.padding(top = 12.dp)) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = stringResource(R.string.core_sha),
-                                modifier = Modifier.weight(1f),
-                                style = MiuixTheme.textStyles.body1,
-                                color = colorScheme.onSurface,
-                            )
-                            TextButton(
-                                text = stringResource(R.string.core_copy),
-                                enabled = sha256.isNotBlank(),
-                                onClick = {
-                                    clipboard.setText(AnnotatedString(sha256))
-                                    Toast.makeText(context, resources.getString(R.string.core_copied, "SHA-256"), Toast.LENGTH_SHORT).show()
-                                },
-                            )
-                        }
-                        Text(
-                            text = sha256.ifBlank { "—" },
-                            modifier = Modifier.fillMaxWidth(),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = colorScheme.onSurfaceVariantSummary,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                    }
-                }
-            }
-            item {
-                HintCard(
-                    text = stringResource(R.string.core_readonly_note),
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-            }
-        }
-    }
-}
-
 // ---------------- Logs ----------------
 
 @Composable

@@ -38,7 +38,6 @@ import com.miobpf.manager.feature.dashboard.DashboardScreen
 import com.miobpf.manager.feature.nodes.NodesScreen
 import com.miobpf.manager.feature.root.RootPermissionDialog
 import com.miobpf.manager.feature.settings.AppsScreen
-import com.miobpf.manager.feature.settings.CoreScreen
 import com.miobpf.manager.feature.settings.LogsScreen
 import com.miobpf.manager.feature.settings.ProbeScreen
 import com.miobpf.manager.feature.settings.RulesScreen
@@ -63,7 +62,6 @@ sealed interface Route {
     data object Rules : Route
     data object RouteRules : Route
     data object Probe : Route
-    data object Core : Route
     data object Logs : Route
     data class SubscriptionEdit(val name: String) : Route
 }
@@ -162,7 +160,6 @@ class MainActivity : ComponentActivity() {
                                 onOpenRules = { push(Route.Rules) },
                                 onOpenRouteRules = { push(Route.RouteRules) },
                                 onOpenProbe = { push(Route.Probe) },
-                                onOpenCore = { push(Route.Core) },
                                 onOpenLogs = { push(Route.Logs) },
                                 onOpenSubscriptionEditor = { name -> push(Route.SubscriptionEdit(name.orEmpty())) },
                                 onBottomBarHeight = { bottomBarHeight = it },
@@ -171,7 +168,6 @@ class MainActivity : ComponentActivity() {
                             Route.Rules -> RulesScreen(state = state, viewModel = viewModel, onBack = pop)
                             Route.RouteRules -> RouteRulesScreen(state = state, viewModel = viewModel, onBack = pop)
                             Route.Probe -> ProbeScreen(state = state, viewModel = viewModel, onBack = pop)
-                            Route.Core -> CoreScreen(state = state, viewModel = viewModel, onBack = pop)
                             Route.Logs -> LogsScreen(state = state, viewModel = viewModel, onBack = pop)
                             is Route.SubscriptionEdit -> {
                                 val editName = (stack.last() as Route.SubscriptionEdit).name
@@ -213,7 +209,6 @@ private fun MainPager(
     onOpenRules: () -> Unit,
     onOpenRouteRules: () -> Unit,
     onOpenProbe: () -> Unit,
-    onOpenCore: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenSubscriptionEditor: (String?) -> Unit,
     onBottomBarHeight: (androidx.compose.ui.unit.Dp) -> Unit = {},
@@ -297,7 +292,6 @@ private fun MainPager(
                     onOpenRules = onOpenRules,
                     onOpenRouteRules = onOpenRouteRules,
                     onOpenProbe = onOpenProbe,
-                    onOpenCore = onOpenCore,
                     onOpenLogs = onOpenLogs,
                 )
             }

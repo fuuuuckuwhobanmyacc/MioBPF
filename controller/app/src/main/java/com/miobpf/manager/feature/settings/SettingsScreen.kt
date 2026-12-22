@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,20 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 private val SHARED_MODE_VALUES = listOf("local", "shared", "both")
 private val THEME_VALUES = listOf(THEME_SYSTEM, THEME_LIGHT, THEME_DARK)
+private val CoreWarningAmber = Color(0xFFE39A20)
+private val CoreErrorRed = Color(0xFFF05252)
+
+internal enum class CoreRowWarning { PinMismatch, ApiUnreachable }
+
+internal fun coreRowWarnings(
+    running: Boolean,
+    reachable: Boolean,
+    coreLoaded: Boolean,
+    matchesPin: Boolean,
+): List<CoreRowWarning> = buildList {
+    if (coreLoaded && !matchesPin) add(CoreRowWarning.PinMismatch)
+    if (running && !reachable) add(CoreRowWarning.ApiUnreachable)
+}
 
 @Composable
 fun SettingsScreen(
@@ -70,7 +85,6 @@ fun SettingsScreen(
     onOpenRules: () -> Unit,
     onOpenRouteRules: () -> Unit,
     onOpenProbe: () -> Unit,
-    onOpenCore: () -> Unit,
     onOpenLogs: () -> Unit,
 ) {
     val barColor = if (blurBackdrop != null) colorScheme.surface.copy(alpha = 0.92f) else colorScheme.surface
@@ -80,6 +94,10 @@ fun SettingsScreen(
     val secCore = stringResource(R.string.settings_section_core)
     val secGeneral = stringResource(R.string.settings_section_general)
     val secAbout = stringResource(R.string.settings_section_about)
+
+    LaunchedEffect(state.rootGranted, state.moduleReady) {
+        if (state.rootGranted && state.moduleReady) viewModel.loadCore()
+    }
 
     Scaffold(
         topBar = {
@@ -149,13 +167,6 @@ fun SettingsScreen(
                             onClick = { onOpenRouteRules() },
                         )
                     },
-                    CardItem("probe") {
-                        ArrowPreference(
-                            title = stringResource(R.string.settings_probe),
-                            summary = stringResource(R.string.settings_probe_summary),
-                            onClick = { onOpenProbe() },
-                        )
-                    },
                 ),
             )
 
@@ -163,17 +174,7 @@ fun SettingsScreen(
                 keyPrefix = "settings_core",
                 title = secCore,
                 items = listOf(
-                    CardItem("core") {
-                        ArrowPreference(
-                            title = stringResource(R.string.settings_core),
-                            summary = if (state.status.controllerVersion.isNotBlank()) {
-                                state.status.controllerVersion
-                            } else {
-                                stringResource(R.string.settings_core_summary)
-                            },
-                            onClick = { onOpenCore() },
-                        )
-                    },
+                    CardItem("core_version") { CoreSummaryRow(state) },
                     CardItem("autostart") {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -246,6 +247,13 @@ fun SettingsScreen(
                             },
                         )
                     },
+                    CardItem("probe") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_probe),
+                            summary = stringResource(R.string.settings_probe_summary),
+                            onClick = { onOpenProbe() },
+                        )
+                    },
                     CardItem("logs") {
                         ArrowPreference(
                             title = stringResource(R.string.settings_logs),
@@ -292,15 +300,11 @@ fun SettingsScreen(
                         Column {
                             InfoRow(
                                 title = stringResource(R.string.app_version),
-                                content = BuildConfig.VERSION_NAME,
+                                content = versionLabel(BuildConfig.VERSION_NAME),
                             )
                             InfoRow(
                                 title = stringResource(R.string.module_version),
-                                content = state.moduleVersion.ifBlank { "—" },
-                            )
-                            InfoRow(
-                                title = stringResource(R.string.core_version),
-                                content = state.status.controllerVersion.ifBlank { "—" },
+                                content = versionLabel(state.moduleVersion),
                             )
                         }
                     },
@@ -322,6 +326,64 @@ fun SettingsScreen(
                 ),
             )
         }
+    }
+}
+
+@Composable
+private fun CoreSummaryRow(state: UiState) {
+    val version = state.core.version.trim()
+        .removePrefix("Mihomo Meta ")
+        .removePrefix("Mihomo ")
+        .substringBefore(' ')
+        .ifBlank { state.status.controllerVersion.trim() }
+        .ifBlank { state.core.pinnedVersion.trim() }
+        .ifBlank { "—" }
+    val running = state.status.running
+    val stateLabel = stringResource(if (running) R.string.core_running else R.string.core_stopped)
+    val coreLoaded = state.core.pinnedVersion.isNotBlank()
+    val warnings = coreRowWarnings(running, state.status.reachable, coreLoaded, state.core.matchesPin)
+    val pinMismatch = CoreRowWarning.PinMismatch in warnings
+    val apiUnreachable = CoreRowWarning.ApiUnreachable in warnings
+    val warning = when {
+        pinMismatch && apiUnreachable -> stringResource(R.string.core_pin_mismatch) + " · " + stringResource(R.string.core_api_unreachable)
+        pinMismatch -> stringResource(R.string.core_pin_mismatch)
+        apiUnreachable -> stringResource(R.string.core_api_unreachable)
+        else -> null
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.core_version),
+                style = MiuixTheme.textStyles.body1,
+            )
+            if (warning != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = warning,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = if (pinMismatch) CoreErrorRed else CoreWarningAmber,
+                )
+            }
+        }
+        Text(
+            text = "$version · $stateLabel",
+            modifier = Modifier.padding(start = 8.dp),
+            style = MiuixTheme.textStyles.body2,
+            color = colorScheme.onSurfaceVariantActions,
+            maxLines = 1,
+        )
+    }
+}
+
+private fun versionLabel(raw: String): String {
+    val value = raw.trim()
+    return when {
+        value.isBlank() -> "—"
+        value.startsWith("v", ignoreCase = true) -> value
+        else -> "v$value"
     }
 }
 
