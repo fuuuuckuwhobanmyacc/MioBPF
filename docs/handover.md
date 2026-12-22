@@ -1646,3 +1646,42 @@ mihomoctl start
 - **OFF**：`mihomoctl dns ipv6 off` → `changed=true, dual_stack=false, hot_reloaded=true, validated=true, runtime_sha256=ae2c4bc9…6620dd`；PID 仍 **8525**、reachable=true；runtime `sticky: false`=3、`prefer-ipv6: false`=3、`prefer-ipv6: true`=0；`dns ipv6` 返回 `enabled:false, ipv6:true`。
 - **ON**：`mihomoctl dns ipv6 on` → `changed=true, dual_stack=true, hot_reloaded=true, validated=true, runtime_sha256=d5a56fa5…704ac`（回到切换前）；PID 仍 8525、reachable=true；runtime `sticky: false`=3、`prefer-ipv6: true`=3、`prefer-ipv6: false`=0；`dns ipv6` 返回 `enabled:true, ipv6:true`。最终 `config/dns.yaml` SHA 回到第 1 批前记录 `69a20ea9…5b9`（无残留），runtime 回到 `d5a56fa5…704ac`，随后 `mihomoctl stop` 返回 `stopped:true`（pid 8525）。
 - 证据：`build/v2-batch3/device/{merge-result-on.json,merge-and-inspect.txt,start-before-toggle.txt,ipv6-off.json,ipv6-off-state.txt,ipv6-on.json,ipv6-on-state.txt,final-state.txt}`。**未做**：未长时间观测 Smart 按 `prefer-ipv6` 的选路效果（仅验证配置生成、开关热重载、PID 不变、核心 reachable）；未重新跑整机回归/第 4 批。
+
+---
+
+## 39. v2.0.0 第 4 批：diagnose 接 GET /ebpf + lintRelease 收口 + 最终候选包（2026-12-22）
+
+> 承接 `bd5a734`（第 3 批）；这是 v2.0.0 的最后一批。按用户决定，`RouteRulesScreen.kt` 的 5 个 `lintRelease` errors 在本批顺手修绿。**未 push、未 tag、未 GitHub Release**。
+
+### 39.1 改动
+
+- `mihomoctl/internal/apix/client.go`：新增 `EbpfDiagnostics(ctx)` → `GET /ebpf`（返回 `status int, map[string]any, error`；非 2xx 的 HTTP status 保留给调用方区分 429，2xx 非 JSON/空对象返回 `CodeCorrupt`）。`EbpfSummary()` → `/ebpf/summary` 保持不动，`proc.APIStatus`/`status`/Dashboard 仍用它。
+- `mihomoctl/internal/diagnosex/diagnose.go`：Bundle 新增 `ebpf` 段（`EBPF *EBPFDiag`，字段 `status, http_status, error, data`）。仅当 `proc.IsRunning(p)` 为真时用 `2s` 超时调 `GET /ebpf`，成功 `status=ok`、`http_status=200`、`data` 经 `redact.Any`；降级值：未运行 `core_not_running`、429 `busy`、连接失败 `unreachable`、非 2xx `http_error`、2xx 非法响应 `invalid_response`；失败带 redacted error 但不影响诊断包生成。
+- `mihomoctl/internal/diagnosex/diagnose_test.go`：新增 4 个测试：核心未运行时的 `ebpf` 段（`core_not_running` 且 Bundle JSON 有 `ebpf`）、成功路径（断言请求确实是 `GET /ebpf`、Bearer secret、data 含 inbounds/resources、token 被脱敏为 `***`）、HTTP 429→`busy` 且无 data、不可达→`unreachable`。
+- `controller/app/src/main/java/com/miobpf/manager/feature/settings/RouteRulesScreen.kt`：`LocalContext.current` → `LocalResources.current`，5 处 `context.getString(...)` → `resources.getString(...)`（与 v1.3.0 分支已有改法一致，无逻辑/文案变化）；`LocalContext` import 改为 `LocalResources`。此前 `lintRelease` 的 5 errors 即此文件 367/375/386/401/511 行。
+- `docs/development.md` 诊断/诚实状态段落补充 `ebpf` 段语义与降级；本段记录最终包。
+
+### 39.2 门禁与最终产物
+
+- `go vet ./...` exit 0；`go test -count=1 ./...` 全通过（`build/v2-batch4/logs/go-vet.log`、`go-test.log`）。
+- Gradle `--offline --console=plain -p controller testDebugUnitTest lintRelease assembleRelease` **BUILD SUCCESSFUL in 27s**；lint 报告 **0 errors / 58 warnings / 3 hints**（`build/v2-batch4/logs/gradle-batch4.log`、`lint-results-release.txt`；`RouteRulesScreen.kt` 的 5 条 `LocalContextGetResourceValueCall` 已消失）。
+- 控制器 APK 3,230,431 B，SHA-256 `febfaa0891a610a8a607fe9c06f320af657724e71d866a79c61fe3e6ec2cafc4`（versionName 2.0.0 / versionCode 20261270，`apksigner` V2 正式证书 `dce609…26e9`）。
+- 最终候选产物已放入 `dist/`（并复制到 `build/v2-batch4/out/`）：
+  `dist/MioBPF-v2.0.0.zip` **29,849,064 B**，SHA-256 `7c27e00efac4f0157746cc9dd097d4db636d4ea5ef510b4ec2a7909b006bfb5f`；
+  `dist/MioBPF-Controller-v2.0.0.apk` 3,230,431 B，SHA-256 `febfaa08…fc4`；
+  `build/v2-batch4/out/mihomoctl-arm64` 8,454,306 B，SHA-256 `359f1010c1e67a2e1e933abcbc19d4cd35e9801d1db5034c5430ce5e4697827d`；host CLI 11,801,600 B，SHA-256 `0d83a4c03a79802d541c557e2bf102937baa41de4fa17db51efda2538b1d2f66`。
+- zip 内容核对：`module.prop` version=v2.0.0/code=20261270；`bin/mihomo` `a05434f3…`；`bin/mihomoctl` `359f1010…`；`controller/MioBPF-Controller.apk` `febfaa08…`；`controller/version.txt` 2.0.0/20261270。
+
+### 39.3 最终真机验收（vivo V2217A / Android 16 / KernelSU 3.3.2 LKM）
+
+- 新控制器同版本（20261270）此前预览版也是同号，`customize.sh` 按版本比较会跳过；先 `adb install -r dist/MioBPF-Controller-v2.0.0.apk`（成功），从 `pm path` 拉回已安装 APK 得 SHA-256 `febfaa08…fc4`，`lastUpdateTime=19:29:50`、`firstInstallTime=20:45:33` 保持。
+- 推 `dist/MioBPF-v2.0.0.zip` 到 `/data/local/tmp/MioBPF-v2.0.0-final.zip`（设备端 SHA 与本地一致），`ksud module install` 成功（`controller App 已是 v2.0.0（code 20261270），跳过安装`；其余包覆盖）；`svc power reboot` 后 **32s ADB 回来、`sys.boot_completed=1`**。重启后模块 `v2.0.0/20261270`，`bin/mihomo`=`a05434f3…`、`bin/mihomoctl`=`359f1010…`、内置 controller=`febfaa08…`；本次 `mihomoctl init` 成功（`install.log` 最新 v2.0.0 @ 19:30:00 条目 `"ok": true`，无 schema2 报错；数据仍是第 1 批手改后的 schema1）。核心 `running=false`（autostart off）。
+- **诊断停核降级**：核心未启动时 `mihomoctl diagnose --out /data/local/tmp/v2b4-diag-stopped.json` exit 0，Bundle 85,822 B，`ebpf.status="core_not_running"`（无 data），其余 probe/core/process/files/logs 照常产出；拉回 `build/v2-batch4/device/diagnose-stopped.json`。
+- **诊断核心运行/详细 /ebpf**：`mihomoctl start --timeout 30` 成功（pid **10009**、running/reachable true）。启动后立即诊断一次返回 86,283 B、`ebpf.status=ok/http_status=200` 但 `inbounds=0`（注册短窗口）；**等待 2 秒后重跑**：`mihomoctl diagnose --out /data/local/tmp/v2b4-diag-running2.json` exit 0，Bundle **105,415 B**，`ebpf.status=ok`、`http_status=200`、`ebpf.data.inbounds[0]` `mode=hybrid`、`resources` 存在、`programs=8`、`maps` 对象存在；`process.running=true,pid=10009`。`diagnose` 单次约 <1s。诊断包检查：runtime 的 48 位 secret 原值不在 bundle 文本中（`secret_leaked=False`）。证据：`device/diagnose-stopped.json`、`diagnose-running.json`、`diagnose-running2.json`、`diagnose-*.out.json`、`start-core.json`。
+- **Dashboard/status 保持 summary 路径**：`apix.EbpfSummary` 与 `proc.APIStatus` 未改（`status`/Dashboard 仍 GET `/ebpf/summary`），本批只新增 `EbpfDiagnostics` 给 diagnose；`mihomoctl status` 在核心运行时正常 reachable。
+- 最后 `mihomoctl stop`（pid 10009 → stopped:true），清理 `/data/local/tmp` 的诊断临时文件；`final-state.txt`：core stopped、`matches_pin=true`、`dns ipv6 enabled:true`、runtime `sticky:false`=3、`prefer-ipv6:true`=3、module enabled、boot_completed=1、`ro.sys.safemode` 空。设备最终仍装 v2.0.0 / 20261270 最终包（App 与模块同号），`altdb` 保持卸载。
+
+### 39.4 收口状态
+
+- v2.0.0 四批代码/文档均已落 `v2.0.0` 分支；最终候选包已在 `dist/`，**未 push、未打 tag、未发 Release**。README 仍保留 v1.2.1 的正式发布文案（发布时需再单独更新）；下一版若发布以 `dist/MioBPF-v2.0.0.zip` 为准。
+- 未做/保留：真实并发触发 429 的真机请求（单测已覆盖 429、unreachable、core_not_running、详细 payload）；Smart 选路效果的长时间观测；`tests/integration.sh` 全量 harness 未在 Windows 主机执行（本轮改了用法并 `sh -n` 通过，真机手动验了对应路径）；`nodeimport` 不在 v2.0.0（定 v2.1.0）。
