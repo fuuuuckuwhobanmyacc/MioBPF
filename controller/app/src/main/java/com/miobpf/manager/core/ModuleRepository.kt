@@ -591,25 +591,11 @@ class ModuleRepository {
             sha256 = s.optString("sha256", ""),
             version = s.optString("version", ""),
             pinnedVersion = s.optString("pinned_version", ""),
+            pinnedCommit = s.optString("pinned_commit", ""),
             pinnedSha256 = s.optString("pinned_sha256", ""),
             matchesPin = s.optBoolean("matches_pin", false),
-            backupPresent = s.optBoolean("backup_present", false),
             running = s.optBoolean("running", false),
         )
-    }
-
-    suspend fun coreRollback() {
-        val r = cli("core", "rollback", timeoutSec = 90)
-        if (!r.ok) cliErr(r)
-    }
-
-    suspend fun coreUpdate(url: String, sha256: String = "") {
-        val args = mutableListOf("core", "update", url.trim())
-        if (sha256.isNotBlank()) {
-            args.add("--sha256"); args.add(sha256.trim())
-        }
-        val r = cli(*args.toTypedArray(), timeoutSec = 180)
-        if (!r.ok) cliErr(r)
     }
 
     // ---- misc ----

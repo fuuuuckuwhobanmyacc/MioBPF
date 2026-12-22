@@ -232,13 +232,11 @@ data class CoreStatus(
     val sha256: String = "",
     val version: String = "",
     val pinnedVersion: String = "",
+    val pinnedCommit: String = "",
     val pinnedSha256: String = "",
     val matchesPin: Boolean = false,
-    val backupPresent: Boolean = false,
     val running: Boolean = false,
-) {
-    val shortSha: String get() = if (sha256.length >= 12) sha256.take(12) else sha256
-}
+)
 
 data class ProbeItem(
     val key: String,

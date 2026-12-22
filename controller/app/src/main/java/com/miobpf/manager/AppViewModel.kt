@@ -1304,44 +1304,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun rollbackCore(onDone: () -> Unit = {}) {
-        if (_state.value.busy) return
-        if (!readyOrHint()) return
-        viewModelScope.launch {
-            update { it.copy(busy = true) }
-            try {
-                repo.coreRollback()
-                update { it.copy(busy = false) }
-                notify("核心已回滚并重启")
-                loadCore()
-                runCatching { doRefresh(true) }
-                onDone()
-            } catch (e: Exception) {
-                update { it.copy(busy = false) }
-                notify(e.message ?: "回滚失败")
-            }
-        }
-    }
-
-    fun updateCore(url: String, sha256: String, onDone: () -> Unit = {}) {
-        if (_state.value.busy) return
-        if (!readyOrHint()) return
-        viewModelScope.launch {
-            update { it.copy(busy = true) }
-            try {
-                repo.coreUpdate(url, sha256)
-                update { it.copy(busy = false) }
-                notify("核心已更新并重启")
-                loadCore()
-                runCatching { doRefresh(true) }
-                onDone()
-            } catch (e: Exception) {
-                update { it.copy(busy = false) }
-                notify(e.message ?: "核心更新失败")
-            }
-        }
-    }
-
     fun loadLogs(target: String, onLoaded: (Boolean) -> Unit = {}) {
         if (!ready()) return
         viewModelScope.launch {
