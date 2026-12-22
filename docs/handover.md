@@ -1685,3 +1685,14 @@ mihomoctl start
 
 - v2.0.0 四批代码/文档均已落 `v2.0.0` 分支；最终候选包已在 `dist/`，**未 push、未打 tag、未发 Release**。README 仍保留 v1.2.1 的正式发布文案（发布时需再单独更新）；下一版若发布以 `dist/MioBPF-v2.0.0.zip` 为准。
 - 未做/保留：真实并发触发 429 的真机请求（单测已覆盖 429、unreachable、core_not_running、详细 payload）；Smart 选路效果的长时间观测；`tests/integration.sh` 全量 harness 未在 Windows 主机执行（本轮改了用法并 `sh -n` 通过，真机手动验了对应路径）；`nodeimport` 不在 v2.0.0（定 v2.1.0）。
+
+---
+
+## 40. v2.0.0 正式发布记录（2026-12-22，已完成 push / tag / GitHub Release）
+
+- `docs/release-notes-v2.0.0.md` 与 README v2.0.0 文案提交 `05c5d8e2d38b4aff218e97f4baac0db948b834fe`（`docs: prepare v2.0.0 release notes and README`）；`main` 从 `40a7114` fast-forward 到 `05c5d8e`，本地与远端 `v2.0.0` 分支同为 `05c5d8e`。
+- annotated tag `v2.0.0`：tag 对象 `77d3ece240bb0db32456697f2c9de5554c35209d`，peel 到提交 `05c5d8e2d38b4aff218e97f4baac0db948b834fe`；`origin` 已 push `main`、`v2.0.0` 分支与该 tag。push 使用临时 git HTTP Basic header（token 未写进 `.git/config` 或仓库；事后检查 `git grep ghp_` 无命中）。
+- GitHub Release：id `492717400`，URL <https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v2.0.0>，`tag_name=v2.0.0`，`draft=false`、`prerelease=false`、`make_latest=true`，target `05c5d8e`；`releases/latest` 回读为 v2.0.0。Release 正文取 `docs/release-notes-v2.0.0.md`。
+- 唯一附件：asset id `921270560`，名称 `MioBPF-v2.0.0.zip`，状态 `uploaded`，大小 **29,849,064 B**，API `digest=sha256:7c27e00efac4f0157746cc9dd097d4db636d4ea5ef510b4ec2a7909b006bfb5f`；从 `browser_download_url` 重新下载后本地 SHA-256 与大小均一致（`downloaded-MioBPF-v2.0.0.zip` 在 `build/release/`）。`MioBPF-Controller-v2.0.0.apk`（`febfaa08…cafc4`）按 v1.x 发布约定不单独做 Release 附件，保留本地 `dist/` 归档；README 的 Release 唯一附件声明与 `releases/latest` 链接已按 v2.0.0 更新。
+- 内部 `chore/core-v1.19.35-baka.1`（仍 `db33757`）与 `feature/v121-precise-routing`（仍 `b7e1269`）未合入、未改动、未推送到远端分支；`build/`、`dist/`、`.release-signing/` 等全部仍在 `.gitignore`，`git ls-tree -r --name-only HEAD` 无这些路径。公开版本线以 `v1.2.1` 为基线（见 release notes）；不将内部 v1.3.0 功能或归档带入 v2.0.0。
+- 说明：本 §40 是发布完成后的交接记录提交（只更新 handover），tag/release 仍固定在代码/文档发布提交 `05c5d8e`；`main` 可以比 tag 多这一笔 docs 记录。README 已在 `05c5d8e` 指向 v2.0.0 的 zip、大小与 SHA-256。`build/release/` 留存 `v2.0.0-release-create.json`、`v2.0.0-asset-upload.json`、`v2.0.0-release-readback.json` 与回读下载件（均忽略，不含 token）。
