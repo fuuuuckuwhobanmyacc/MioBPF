@@ -3,8 +3,9 @@
 # 订阅相关组由 mihomoctl 在合并时根据 subscriptions/meta.json 自动生成到
 # runtime/config.yaml，本文件只保留顶层 PROXY 的模板与 default-selected：
 #   PROXY: type select, DIRECT + 每个订阅的 "Smart · <sub_name>" + 全部订阅 use
-#   Smart · <sub_name>: type smart, use [<sub_name>], lazy: true,
-#                       native filter/exclude-filter, empty-fallback: REJECT
+#   Smart · <sub_name>: type smart, use [<sub_name>], lazy: true, sticky: false,
+#                       prefer-ipv6 = 双栈开关开启; native filter/exclude-filter,
+#                       empty-fallback: REJECT
 # 每个 provider 还带 override.additional-prefix: "[<sub_name>] " 防重名。
 #
 # 日常切订阅/切节点只改运行态 PUT /proxies/PROXY，并防抖回写本文件的

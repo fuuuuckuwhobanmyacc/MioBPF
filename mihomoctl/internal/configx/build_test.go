@@ -110,7 +110,7 @@ func TestApplySubscriptionOverlayAllMountedNativeLayout(t *testing.T) {
 	}
 	for _, name := range []string{"sub_a", "sub_b"} {
 		g := groups[SmartGroupName(name)]
-		if g == nil || g["type"] != "smart" || g["lazy"] != true || g["empty-fallback"] != "REJECT" {
+		if g == nil || g["type"] != "smart" || g["lazy"] != true || g["sticky"] != false || g["empty-fallback"] != "REJECT" {
 			t.Fatalf("smart group %q invalid: %v", name, g)
 		}
 		if use := g["use"].([]any); len(use) != 1 || use[0] != name {
@@ -141,6 +141,47 @@ func TestApplySubscriptionOverlayAllMountedNativeLayout(t *testing.T) {
 	sel2, _, err := ApplySubscriptionOverlay(merged, p, state)
 	if err != nil || sel2 != sel {
 		t.Fatalf("second overlay sel=%q err=%v", sel2, err)
+	}
+}
+
+func TestApplySubscriptionOverlayPreferIPv6FollowsDualStack(t *testing.T) {
+	p := paths.Paths{DataDir: t.TempDir()}
+	writeTestProvider(t, p, "sub_ds", "proxies:\n  - name: 节点A\n    type: ss\n")
+	cases := []struct {
+		name       string
+		nameserver string
+		want       bool
+	}{
+		{"dual_stack_on", "https://dns.google/dns-query#PROXY", true},
+		{"dual_stack_off", "https://dns.google/dns-query#PROXY&disable-qtype-28=true", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			merged := map[string]any{
+				"dns": map[string]any{
+					"ipv6":       true,
+					"nameserver": []any{tc.nameserver},
+				},
+				"proxy-groups": []any{
+					map[string]any{"name": "PROXY", "type": "select", "proxies": []any{"DIRECT"}},
+				},
+			}
+			if _, _, err := ApplySubscriptionOverlay(merged, p, &submeta.State{
+				Subscriptions: map[string]submeta.Subscription{"sub_ds": {}},
+			}); err != nil {
+				t.Fatalf("ApplySubscriptionOverlay: %v", err)
+			}
+			g := groupByName(merged)[SmartGroupName("sub_ds")]
+			if g == nil {
+				t.Fatal("Smart group missing")
+			}
+			if got, ok := g["prefer-ipv6"].(bool); !ok || got != tc.want {
+				t.Fatalf("prefer-ipv6 = %v (type %T), want %v", g["prefer-ipv6"], g["prefer-ipv6"], tc.want)
+			}
+			if got, ok := g["sticky"].(bool); !ok || got != false {
+				t.Fatalf("sticky = %v (type %T), want explicit false", g["sticky"], g["sticky"])
+			}
+		})
 	}
 }
 

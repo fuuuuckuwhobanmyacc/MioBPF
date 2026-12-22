@@ -228,6 +228,11 @@ func ApplySubscriptionOverlay(merged map[string]any, p paths.Paths, state *subme
 		"default-selected": defaultSelected,
 	})
 	newGroups = append(newGroups, otherGroups...)
+	// Smart's IPv6 preference must follow the global dual-stack switch (the
+	// "全局双栈（海外 AAAA）" option). That switch is OFF when a #PROXY nameserver
+	// carries the AAAA-suppression filter (same detector as custom-rule DNS
+	// injection and dns ipv6). Turning the switch rebuilds Smart from scratch.
+	preferIPv6 := !proxyAAAAOff(mapOf(merged["dns"]))
 	for _, name := range names {
 		sub := subs[name]
 		group := map[string]any{
@@ -237,7 +242,9 @@ func ApplySubscriptionOverlay(merged map[string]any, p paths.Paths, state *subme
 			"interval":          300,
 			"lazy":              true,
 			"prefer-udp":        true,
+			"prefer-ipv6":       preferIPv6,
 			"penalize-unstable": true,
+			"sticky":            false,
 			"empty-fallback":    "REJECT",
 			"uselightgbm":       false,
 			"collectdata":       false,
