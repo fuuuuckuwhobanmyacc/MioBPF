@@ -33,7 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -322,7 +322,7 @@ private fun RuleEditorDialog(
     onDelete: (() -> Unit)?,
     onSave: (List<CustomRule>, String) -> Unit,
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val isEdit = initial != null
     var actionIndex by remember(initial?.id) {
         mutableStateOf(RULE_ACTIONS.indexOf(initial?.action ?: "PROXY").coerceAtLeast(0))
@@ -364,7 +364,7 @@ private fun RuleEditorDialog(
         val rawLines = if (isEdit) listOf(text) else text.split('\n')
         val values = rawLines.map { normalizeRuleValue(type, it) }.filter { it.isNotEmpty() }
         if (values.isEmpty()) {
-            error = context.getString(R.string.route_rules_err_empty)
+            error = resources.getString(R.string.route_rules_err_empty)
             return null
         }
         val seen = HashSet<String>()
@@ -372,7 +372,7 @@ private fun RuleEditorDialog(
         for (v in values) {
             val errRes = validateRuleValue(type, v)
             if (errRes != null) {
-                error = context.getString(errRes)
+                error = resources.getString(errRes)
                 return null
             }
             val finalType = if (type == "IP-CIDR" && v.contains(":")) "IP-CIDR6" else type
@@ -383,7 +383,7 @@ private fun RuleEditorDialog(
             } else {
                 val dup = existing.any { it.type == finalType && it.value == v }
                 if (dup) {
-                    error = context.getString(R.string.route_rules_err_duplicate)
+                    error = resources.getString(R.string.route_rules_err_duplicate)
                     return null
                 }
                 candidates.add(
@@ -398,7 +398,7 @@ private fun RuleEditorDialog(
             }
         }
         if (candidates.isEmpty()) {
-            error = context.getString(R.string.route_rules_err_empty)
+            error = resources.getString(R.string.route_rules_err_empty)
             return null
         }
         return if (isEdit) {
@@ -508,7 +508,7 @@ private fun RuleEditorDialog(
                     enabled = !saving && text.isNotBlank(),
                     onClick = {
                         val next = buildRules() ?: return@TextButton
-                        onSave(next, context.getString(R.string.route_rules_saved))
+                        onSave(next, resources.getString(R.string.route_rules_saved))
                     },
                 )
             }
