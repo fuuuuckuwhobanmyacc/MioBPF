@@ -279,6 +279,16 @@ Oplus netd 在 ColorOS / OxygenOS / realmeUI 内核里通过 pinned map 按 UID 
 - 应用：相同 SHA → `unchanged:true`，不写文件/不建 `.bak`/不重载/不重启；不同则 `.bak` + 原子写；非 bypass 规则 `PUT /providers/rules/<name>` 热重载；bypass 引用规则（`cn_ip`）经 `proc.RestartIfNotStopped`（单次持有 `ServiceLock` 复查无 stopped 标记且仍在运行后 stop+start）。
 - 竞态保护：下载/apply 期间用户点停止 → 预检或守卫重启/热重载失败时回滚旧文件并返回 `skipped:"core_stopped"`，不改 state、不计失败/退避；下次 `start` 后 watch 首轮立即重试。
 - 退避：失败 `fail_count++`，`next_attempt = now + {1,2,4,6,6...}h`；成功/unchanged 重置 `fail_count=0`、`last_updated=now`、`next_attempt = now + 24h`；实际运行结果写 `mihomoctl.log`（`[rules-auto-update] ok=... updated=... unchanged=... failed=... next=...`）。CLI：`rules update --if-due`（仅允许 `all`/省略，不可与 `--url/--sha256`/具名规则同用）、`rules auto-update [on|off]`、`rules list` 返回 `auto_update`。
+### 4.8 订阅自动更新（v2.0.0，只随核心运行的 watch 调度）
+
+- 调度依据：`subscriptions/meta.json` 每个订阅的 `auto_update` + `update_interval_hours`（1..720，默认 24h）；没有全局 conf 开关，`auto_update=false` 的订阅不参与。到期 = `last_updated + interval`；`last_updated` 缺失/不可解析视为立即到期（内部值 1，0 专用于「没有 auto 订阅」）。
+- 文件：`data/sub-auto-update.json`（0600 原子写；`schema:1`；每订阅 `fail_count / last_attempt / last_success / next_attempt / last_error_category / last_error`；`last_error` 经 `redact.String` 脱敏并截断）、`data/sub-auto-update.next`（epoch 文本，供 `service.sh` 低成本判断；取全部 auto 订阅中最早的到期/退避时刻）、`cache/sub-auto-update.lock`（自动路径单实例锁）。`next=0` 表示没有 auto 订阅；`next` 缺失时 watch 调一次 `sub update --if-due` 以自愈并写回。
+- watch：`module/service.sh --rules-watch` 在规则集分支之后新增订阅分支（本分支没有 rule-packs 分支）：读 `data/sub-auto-update.next`，缺失或 `now >= next` 才静默执行 `"$CTL" sub update --if-due`；其余 tick 只 sleep 15。核心停止（`$RT/mihomo.pid` 不再存活）watch 即退出，因此用户停服期间不联网；下次 `start` 拉起 watch 后若 `now >= next` 会在一个周期内补更。
+- `sub update --if-due`（`subx.UpdateDue`）：只处理到期订阅；先 `proc.IsRunning` + 无 `stopped` 标记，否则 `skipped:"core_stopped"`；拿 `cache/sub-auto-update.lock`（忙→`busy`），重新读 meta/state 复查 due；逐个走**与手动完全相同的 `UpdateOne`**：网络/解析阶段不持 CLI 全局锁，commit 阶段在 `withLock`（`cache/mihomoctl.lock`）内写 provider/meta；因此手动 `sub update` 与自动 `--if-due` 共用同一把写锁，不会同时写同一份 YAML/meta。任一订阅停止核心后跳过剩余项（`skipped:"core_stopped"`）。
+- 成功/失败：任意成功（含手动）在 commit 成功、hot reload 成功后 `clearSubAutoBackoffLocked`：清 `fail_count/next_attempt/last_error`、写 `last_success` 并重算 `next`；手动修好了卡在退避里的订阅不会再等 6h。自动失败 `recordSubAutoFailureLocked`：`fail_count++`、`next_attempt = now + {1,2,4,6,6...}h`、写 `last_error_category`（timeout/dns/tls/connect/http_status/invalid_content/other）与 redacted `last_error` 并重算 `next`。`sub add/edit/remove` 成功及改名迁移/删除都会刷新 state/next；refresh 失败只写 best-effort 日志，下个 watch tick 以 missing next 自愈。
+- 日志：自动路径新增 `[sub-auto-update] name="…" ok=true mode=direct duration_ms=…` 或 `ok=false mode=proxy duration_ms=… error_category=timeout`（只含订阅名、模式、耗时、错误类别）；既有 `[subscription]` 行保持 `redact.String` 脱敏，不带完整 URL/token。注意 `mode` 记 `usedMode`：`auto` 更新可先 direct 失败后走 proxy 兜底，此时 mode 记 `proxy`。
+- 测试：`internal/subx/auto_test.go`（到期/UTC/无 last_updated、not_due 不联网写 next、成功更新 meta+清 state、失败 1h 退避→到期成功清零、手动成功清退避并重算 next、core stopped 不联网、错误类别）；`go vet ./...`、`go test -count=1 ./...` 均通过；真机隔离验证见 handover §35。
+
 ---
 
 ## 5. CLI 全量命令
@@ -306,6 +316,7 @@ $CTL sub list
 $CTL sub current [--node <节点>]
 $CTL sub use|enable "订阅名"
 $CTL sub update <name>|all
+$CTL sub update --if-due              # auto_update 到期且核心运行时自动更新（watch 调用；不可与目标/--mode 同用）
 $CTL sub remove "订阅名"
 
 # 规则

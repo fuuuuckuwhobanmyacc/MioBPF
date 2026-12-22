@@ -1504,3 +1504,46 @@ mihomoctl start
 - 包内 `bin/mihomoctl`：`50204f2c4a0df256f76c5972413a79a0ce11445816eb32b8f62cb2d720aea0fc`（版本注入 1.2.1，代码未改，故与 v1.2.0 的 `d7f76c2c…` 不同）；`controller/MioBPF-Controller.apk`：`4b57502c2e73bc2f1cbecf922dfb3a9914565c5f9ad5c8679ad13b2588ee4dd0`；`bin/mihomo`：`d4057220…` 未变。
 - 提交 `c79f22c`（v1.2.1: polish route rules UI）已推 `origin/main`，附注 tag `v1.2.1`（对象 `813d300…`）已推。
 - GitHub Release 已发布：https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v1.2.1（id `491210853`，draft=false，正文取自 `docs/release-notes-v1.2.1.md`），唯一附件 `MioBPF-v1.2.1.zip`（asset `915866182`，29,170,207 B，digest `sha256:e8ac669d…` 与本地一致）；`releases/latest` 回读为 v1.2.1，回读存档 `build/v1.2.1-release-api.json`。
+
+---
+
+## 35. v2.0.0 分支：订阅自动更新调度（2026-12-22，基于 v1.2.1）
+
+> 按负责人确认的「仅核心运行时由 `service.sh --rules-watch` 调度」实施；代码分支 `v2.0.0` 从 `40a7114`（v1.2.1）切出，只落这一项修复，尚未执行 v2.0.0 的换核/热重载/瘦身其余 Phase，`module.prop` 仍为 v1.2.1 / 20261251；未 push。
+
+### 35.1 根因（v1.3.0 上排查的结论，同样适用于 v1.2.1 基线）
+
+`subscriptions/meta.json` 的 `auto_update` / `update_interval_hours` 只被 App/CLI 保存，后端没有任何调度：`--rules-watch` 只做 rules/rules packs（v1.3.0 才有后者）/shared/system-dns；Go 没有 `sub update --if-due`/订阅 next 状态/定时器；Kotlin 只在编辑页读写字段。v1.3.0 的完整排查报告在 `chore/core-v1.19.35-baka.1` 分支的 `docs/sub-auto-update-investigation-2026-12-22.md`；v2.0.0 基线没有 rule-packs，所以只补订阅 + rules 的既有 watch，不引入 rule-packs。
+
+### 35.2 实现（提交 `3508c06 feat(sub): schedule subscription auto-update via core-running watch`）
+
+- `mihomoctl/internal/paths/paths.go`：新增 `SubAutoUpdateState()`=`data/sub-auto-update.json`、`SubAutoUpdateNext()`=`data/sub-auto-update.next`、`SubAutoLock()`=`cache/sub-auto-update.lock`。
+- `mihomoctl/internal/subx/auto.go`（新）：
+  - `SubAutoEntry{FailCount,LastAttempt,LastSuccess,NextAttempt,LastErrorCategory,LastError}` + `SubAutoState{Schema:1,Subscriptions}`；`Load/Save`（缺失=空、JSON 损坏报 corrupt、schema 校验）。
+  - 到期 `subAutoDueAt` = `time.Parse(RFC3339, LastUpdated) + UpdateIntervalHours`（缺失/非法视为 1）；失败 `NextAttempt` 晚于它则取代；`subAutoNext` = 全部 auto 订阅最早时刻（没有 auto → 0）；`RefreshSubAutoNextLocked` 原子写 next。
+  - `UpdateDue`/`updateSubDue`：due 为空 → `skipped:"not_due"`（顺手补写 next）；`proc.IsRunning` 为假或无 `$RT/stopped` 保护 → `skipped:"core_stopped"`；`fsx.TryAcquireLock(SubAutoLock)`（忙 `busy`）→ 重读 meta/state 复查 → 每个到期订阅走 **`UpdateOne`**（与手动完全同一路径：fetch 不持全局锁，commit 在 `withLock` 的 `cache/mihomoctl.lock` 内；因此手动与自动写同一把锁）。
+  - 成功 hook 在 `commitUpdate`：hot reload 成功后 `clearSubAutoBackoffLocked` 清 `fail_count/next_attempt/last_error/last_error_category`、写 `last_success`、重算 next（手动成功也能清退避）；自动失败 `recordSubAutoFailureLocked` 累计 `fail_count++`、`next_attempt=now+{1,2,4,6}h`、`last_error_category` 按 timeout/dns/tls/connect/http_status/invalid_content/other 归类、`last_error` 经 redact 截断。
+  - `sub add/edit/remove` 成功收尾 `refreshSubAutoNextQuiet`；改名 `moveSubAutoEntryLocked` 迁移 state，删除时移除；错误只记日志（missing next 由下次 watch 触发自愈）。
+  - 自动日志 `[sub-auto-update] name=%q ok=true mode=direct duration_ms=…` / `ok=false mode=proxy duration_ms=… error_category=…`：只打订阅名、模式、耗时、错误类别；不打印完整 URL/token。既有 `[subscription] … error=` 仍由 `redact.String` 脱敏（URL→`https://***`）。
+- `mihomoctl/internal/cmd/subcmd.go` + `root.go`：`sub update` 的 nest 解析加 `if-due` bool flag；`--if-due` 不可与目标名/`--mode` 同用；调用 `subx.UpdateDue(p)`，返回含 `ok/skipped/results/succeeded/failed/next_attempt(_epoch)` 的 JSON；help 和 usage 更新。
+- `module/service.sh --rules-watch`：在 rules 块后、`shared sync` 前增加 `sub_next` 门控（`data/sub-auto-update.next`，缺失或 `now >= next` 才 `$CTL sub update --if-due`，`|| true` 静默）；未改其它启动/自启/停止逻辑，也没有引入 rule-packs。
+- `mihomoctl/internal/subx/auto_test.go`（新，约 330 行）：`TestSubAutoDueAtAndNextUsesPerSubscriptionInterval`、`TestUpdateDueNotDueDoesNotFetchAndWritesNext`、`TestUpdateDueSuccessUpdatesMetaAndClearsState`、`TestUpdateDueFailureBacksOffThenSuccessResets`、`TestManualUpdateSuccessClearsBackoffAndRecomputesNext`、`TestUpdateDueSkipsWhenCoreStopped`、`TestSubAutoErrorCategory`（测试用 `MIHOMO_USER_IDS`/`MIHOMO_SAFETY_DIR`/`MIHOMO_PM_DIR` 夹具避免 pm/cmd，并复制 module defaults 的五段 config + fake core 文件）。
+
+### 35.3 单测（全量）
+
+- `go vet ./...` exit 0；`go test -count=1 ./...` 全部 `ok`（含新增 `internal/subx` 7 个测试；其余包原有测试通过）。工作目录 `mihomoctl`；Go `D:\AgentTools\_toolchain\go\bin\go.exe`（1.26.11），`GOMODCACHE/GOCACHE/GOPATH` 指向 `_toolchain`，`GOPROXY=off`。
+- 构建（仅测试用，未发布）：arm64 `build/core-upgrade/v2-subauto/mihomoctl-arm64` 8,454,306 B / SHA-256 `b1594fc71afc54c24c686188c80283f06518c3e305b07137d90d9d220059f086`；host `mihomoctl-host.exe` 11,803,648 B；`help` 已显示 `sub update --if-due`。
+
+### 35.4 真机 next=1 自动触发验证（隔离数据；证据 `build/core-upgrade/v2-subauto/device/`）
+
+- 设备 vivo V2217A / Android 16 / KernelSU（USB `10AC7C1BAW000NP`；期间也完成无线调试配对，但连接列表未出现该 mDNS 端点，实际用 USB）。**生产数据不动**：先把 `/data/adb/mihomo-ebpf`、`/dev/mihomo-ebpf` 复制到 `/data/local/tmp/v2subtest/{data,runtime}`，CLI/service.sh 用 v2 构建放在设备 `/data/local/tmp/v2subtest/module/`（`MIHOMO_MODULE_DIR/DATA_DIR/RUNTIME_DIR/CORE_BIN` 环境变量指向测试副本；`CORE_BIN` 指向设备上已装的 v1.19.35-baka.1 core，仅用于 `BuildFast` 存在性/CoreVersion）。隔离副本中：删除 v2 不认识的 `config/custom-rules.json`（schema2），把 `吹雪云` 的 `last_updated` 回拨为 `2026-12-21T20:35:54Z`（已到期），`data/sub-auto-update.next=1`，`runtime/mihomo.pid=1`（`kill -0 1` 作为「核心在跑」的活 PID），runtime `stopped` 标记删除。
+- 生产 core 为提供 `PUT /providers/proxies/<name>` 的真实控制器临时 `mihomoctl start`（pid 27872、reachable），测试结束后已 `stop` 恢复原 `running=false / stopped_by_user=true`。隔离 watch 由 `setsid sh …/service.sh --rules-watch` 启动（`service.log`: `2026-12-22 18:34:31 rules-watch started pid=28115`），`mihomoctl.log` 清空后观察。
+- **第 1 次触发（失败退避实机路径）**：18:34:31–39（10:34:39Z）watch 自动调用 `--if-due`，日志
+  `2026-12-22T10:34:39Z [sub-auto-update] name="吹雪云" ok=false mode=proxy duration_ms=8049 error_category=timeout`
+  （底层 `[subscription] … result=error … https://***` 仍脱敏）；`sub-auto-update.json` 写 `fail_count:1,last_attempt:10:34:31Z,next_attempt:1797939271`；`sub-auto-update.next` 变为 **1797939271**（≈ +1h），meta `last_updated` 仍是 2026-12-21T20:35:54Z；期间 core DNS/代理节点请求超时，属当时网络并已验证退避生效（**不是代码失败**）。
+- 清除隔离测试的 state 并再写 `next=1`（等 watch 下一轮 ≤15s；没有修改生产数据）：**18:35:11（10:35:11Z）自动成功**：
+  `[sub-auto-update] name="吹雪云" ok=true mode=direct duration_ms=1884`
+  `[subscription] update name="吹雪云" mode=direct result=ok nodes=25 hot_reloaded=true validated=false`
+  测试 meta `last_updated` 变为 `2026-12-22T10:35:11Z`；state `吹雪云` 只剩 `last_success:"2026-12-22T10:35:11Z"`（`fail_count/next_attempt/last_error` 已清）；`sub-auto-update.next=1797949060` = min(免流云机场 14:17:40Z, 水牛云 14:17:48Z, 吹雪云 22:35:11Z) 中最早的 **2026-12-22T14:17:40Z**（免流云机场），证明成功清零后退避已解除并 next 取全量最早。
+- 测试清理：kill 测试 watch pid 28115（lock 清理）；stop 生产 core（`stopped:true`）；删除设备 `/data/local/tmp/v2subtest` 与 v2 临时文件；生产 `subscriptions/meta.json`/`config/base.yaml`/`runtime/config.yaml` 的 SHA-256 在测试前后逐一相同（`80bbd449…`/`fff32dd8…`/`ed03e369…`，见 `device/prod-hashes-before.txt`/`after.txt`）。
+- 证据文件：`device/test-data_data_logs_mihomoctl.log`（含上述 4 行）、`test-data_data_logs_service.log`、`test-data_data_sub-auto-update.json`、`test-data_data_sub-auto-update.next`、`test-data_subscriptions_meta.json`、`test-meta-before/modified.json`、`device/run-watch.sh`。**未做**：没有等真实 12h 自然到期（用 next=1 + 回拨 last_updated 加速），没有在 v2 完整换核/瘦身之后重新跑整机回归；这些属于后续 v2.0.0 Phase。
