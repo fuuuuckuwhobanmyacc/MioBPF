@@ -5,12 +5,27 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v1.2.1**（内置控制器 v1.2.1，与模块同版本号；正式发布签名）
+- 当前版本：**模块 v2.0.0**（内置控制器 v2.0.0，与模块同版本号；正式发布签名）
 - 许可证：**GPL-3.0-only**（GNU General Public License v3.0，仅限第 3 版；见 [LICENSE](LICENSE)）
 - 适用：**Android 11+ / API 30+** · arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
-## v1.2.1 更新说明
+## v2.0.0 更新说明
+
+> **升级前必读**：v2.0.0 与 v1.1.1 及之后的版本使用同一正式发布签名，从 v1.2.1 可直接刷入 v2.0.0 ZIP（配置、订阅、规则与 App 本地数据保留，内置控制器自动升级到 2.0.0）。v1.0.x（含 v1.0.27）的 debug 签名 App 仍不能直接覆盖：请先卸载旧版 MioBPF App，再刷入 v2.0.0 模块并重启。
+>
+> **破坏性与回滚**：v2.0.0 不再支持运行时回滚到 v1.2.1 旧核心（旧核心未随包提供，升级后 `backup_present=false`）。若需退回 v1.2.1，刷回 `MioBPF-v1.2.1.zip` 后**需手动卸载 v2 App 并重装 v1.2.1 APK**；v2 App 的 versionCode（20261270）高于 v1.2.1（20261251），旧模块会跳过安装已有 App。
+
+- **核心升级**：固定核心升至 `liuran001/mihomo v1.19.35-baka.1`（commit `4174f463…`，ELF SHA-256 `a05434f3…2882868`）。
+- **订阅自动更新调度**：由 `service.sh --rules-watch` 在核心运行时按订阅的 `auto_update` / `update_interval_hours` 驱动 `sub update --if-due`；失败按 1h→2h→4h→6h 退避，手动成功清零退避并重算下次到期点。
+- **`cn_ip` 异步热重载**：内容变化改走 provider 热更新（`provider_updated:true`、`bpf_sync:"async"`，不再重启核心）；`cn_domain` 等规则集同样热更新，未变化不写盘不重载。
+- **Smart 组**：生成时显式写 `sticky:false`；`prefer-ipv6` 联动全局双栈（海外 AAAA）开关——开启=`true`，关闭=`false`，开关热重载后自动重建。
+- **诊断包**：`mihomoctl diagnose` 的 bundle 新增 `ebpf` 段（best-effort `GET /ebpf`，带 `resources`/programs/maps 详情与降级状态）；Dashboard 与 `status` 继续使用轻量 `GET /ebpf/summary`。
+- **保持精简**：本版基于 v1.2.1，不含规则包 / 自定义策略组编辑器，不含 Tailscale / TUN；保留 `exclude-uid` 中的 UID `0` 与 `GET /dns/query` 真实 DNS 查询。
+
+完整变更、验证与下载校验见 [docs/release-notes-v2.0.0.md](docs/release-notes-v2.0.0.md)。
+
+## v1.2.1 更新说明（历史）
 
 > **升级前必读**：v1.2.1 与 v1.1.1 及之后的版本使用同一正式发布签名，覆盖刷入即可，无需卸载 App；配置、订阅、规则与 App 本地数据保留。v1.0.x（含 v1.0.27）的 debug 签名 App 仍无法直接覆盖安装：请**先卸载旧版 MioBPF App**（卸载会清除 App 本地数据；`/data/adb/mihomo-ebpf` 的模块配置、订阅、规则不受影响，仍建议先备份），再刷入 v1.2.1 模块并重启；内置安装器会自动装好正式签名的 v1.2.1 控制器。
 
@@ -120,7 +135,7 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v1.2.1.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v2.0.0.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
@@ -143,8 +158,9 @@
 
 ### 覆盖升级与卸载
 
-- **从 v1.0.x 升级到 v1.2.1**：控制器 App 已改为正式签名，无法直接覆盖旧 debug 签名 App。请先卸载旧版 MioBPF App（只清 App 本地数据），再刷入 v1.2.1 模块；`/data/adb/mihomo-ebpf/` 的配置、订阅、规则继续保留。详见上方「升级前必读」。
-- **从 v1.1.1 及之后版本（含 v1.2.0）升级到 v1.2.1**：同一正式签名，直接刷入 v1.2.1 ZIP 并重启；配置、订阅、规则与 App 本地数据保留。
+- **从 v1.0.x 升级到 v2.0.0**：控制器 App 已改为正式签名，无法直接覆盖旧 debug 签名 App。请先卸载旧版 MioBPF App（只清 App 本地数据），再刷入 v2.0.0 模块；`/data/adb/mihomo-ebpf/` 的配置、订阅、规则继续保留。详见上方「升级前必读」。
+- **从 v1.2.1 升级到 v2.0.0**：同一正式签名，直接刷入 v2.0.0 ZIP 并重启；配置、订阅、规则与 App 本地数据保留，内置控制器自动升级。
+- **回滚到 v1.2.1**：v2.0.0 不再支持运行时回滚到旧核心。刷回 `MioBPF-v1.2.1.zip` 后需手动卸载 v2 App 并重装 v1.2.1 APK（旧模块会跳过已有更高 versionCode 的 App）。
 - **覆盖升级**：直接刷入新版 ZIP 不会清空 `/data/adb/mihomo-ebpf/`，已有配置、订阅、日志和自定义规则继续保留。
 - **真正卸载**：会停止核心并清理 BPF / TC / 运行时状态，然后删除 `/data/adb/mihomo-ebpf/` 全部持久数据（含配置、订阅、规则和日志）。删除前请自行备份需要保留的内容；重装后是全新数据目录，不会带回旧订阅。
 - 卸载模块不会自动卸载已安装的控制器 App；如需移除 App，请在系统应用管理中单独卸载。
@@ -247,12 +263,12 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v1.2.1.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,170,207 B |
+| [MioBPF-v2.0.0.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,849,064 B |
 
 校验（当前版本）：
 
-- `MioBPF-v1.2.1.zip`
-  `e8ac669d8d0033cdf7d97e3ed4541d938ac55e54aa4639f98c1f7f84fff411a6`
+- `MioBPF-v2.0.0.zip`
+  `7c27e00efac4f0157746cc9dd097d4db636d4ea5ef510b4ec2a7909b006bfb5f`
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 
@@ -271,7 +287,7 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 | 核心 | 固定 liuran001/mihomo eBPF 构建，请勿混用官方主线 |
 | WebUI | 已移除（v1.0.8+），请用控制器 App |
 | 磁贴 | 部分 ROM 的 `cmd statusbar click-tile` 不触发点击，需实体点按 |
-| 自动更新 | v1.0.16 支持 `auto_update` / `update_interval_hours` 的保存、校验与展示；尚未内置按间隔的后台自动调度器 |
+| 自动更新 | v2.0.0 起订阅自动更新由 `service.sh --rules-watch` 仅在核心运行时、按 `auto_update` / `update_interval_hours` 调度；离线规则集仍按各自的 24 小时自动更新开关调度，核心停止时不触发 |
 
 ---
 
@@ -293,6 +309,7 @@ bash build.sh                       # 产出模块 zip（版本号取自 module/
 | [docs/controller.md](docs/controller.md) | 控制器 App 使用说明 |
 | [docs/development.md](docs/development.md) | 架构、CLI、构建与测试、工程细节 |
 | [docs/release-signing.md](docs/release-signing.md) | 正式 Release 签名、keystore 备份/恢复与发布注意事项 |
+| [docs/release-notes-v2.0.0.md](docs/release-notes-v2.0.0.md) | v2.0.0 Release Notes（核心升级、自动更新与精简边界） |
 | [docs/release-notes-v1.2.1.md](docs/release-notes-v1.2.1.md) | v1.2.1 Release Notes（路由规则界面打磨与下载校验） |
 | [docs/release-notes-v1.2.0.md](docs/release-notes-v1.2.0.md) | v1.2.0 Release Notes（自定义路由规则） |
 | [docs/release-notes-v1.1.3.md](docs/release-notes-v1.1.3.md) | v1.1.3 Release Notes（改动、验证摘要与下载校验） |
