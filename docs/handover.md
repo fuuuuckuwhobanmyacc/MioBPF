@@ -1547,3 +1547,40 @@ mihomoctl start
   测试 meta `last_updated` 变为 `2026-12-22T10:35:11Z`；state `吹雪云` 只剩 `last_success:"2026-12-22T10:35:11Z"`（`fail_count/next_attempt/last_error` 已清）；`sub-auto-update.next=1797949060` = min(免流云机场 14:17:40Z, 水牛云 14:17:48Z, 吹雪云 22:35:11Z) 中最早的 **2026-12-22T14:17:40Z**（免流云机场），证明成功清零后退避已解除并 next 取全量最早。
 - 测试清理：kill 测试 watch pid 28115（lock 清理）；stop 生产 core（`stopped:true`）；删除设备 `/data/local/tmp/v2subtest` 与 v2 临时文件；生产 `subscriptions/meta.json`/`config/base.yaml`/`runtime/config.yaml` 的 SHA-256 在测试前后逐一相同（`80bbd449…`/`fff32dd8…`/`ed03e369…`，见 `device/prod-hashes-before.txt`/`after.txt`）。
 - 证据文件：`device/test-data_data_logs_mihomoctl.log`（含上述 4 行）、`test-data_data_logs_service.log`、`test-data_data_sub-auto-update.json`、`test-data_data_sub-auto-update.next`、`test-data_subscriptions_meta.json`、`test-meta-before/modified.json`、`device/run-watch.sh`。**未做**：没有等真实 12h 自然到期（用 next=1 + 回拨 last_updated 加速），没有在 v2 完整换核/瘦身之后重新跑整机回归；这些属于后续 v2.0.0 Phase。
+
+---
+
+## 36. v2.0.0 第 1 批：换核 v1.19.35-baka.1 与版本 20261270（2026-12-22）
+
+> 从 `a498a53` 的 v2.0.0 分支继续；只做此前确认的 4 批中的第 1 批：换核、同步 pin 元数据、版本升级；未带入 v1.3.0/feature 分支的 rule-packs/customgroups/规则包/custom-rules schema2，也没有改 Smart `sticky` 生成。**未 push、未发布**。证据在 gitignored `build/v2-batch1/`（含真实依赖/配置，禁止提交）。
+
+### 36.1 改动
+
+- `module/bin/mihomo`：替换为 v1.19.35-baka.1 ELF（70,166,808 B，SHA-256 `a05434f30a0d20f0f7e4f709d5a9756b612d51dbca9b54eb5909b20af2882868`；同 `build/core-upgrade/assets/mihomo-android-arm64-v8-v1.19.35-baka.1`）。
+- `mihomoctl/internal/corex/core.go`：`PinnedVersion=v1.19.35-baka.1`、`PinnedCommit=4174f46363aa5b91d3d2162d7ab935891f76ea90`、`PinnedSHA256=a05434f3…2882868`、`PinnedSourceURL=.../v1.19.35-baka.1/mihomo-android-arm64-v8-v1.19.35-baka.1.gz`；`tests/integration.sh` 的 pinned 断言同步为新版本/新 SHA。
+- `module/module.prop`：`version=v2.0.0`、`versionCode=20261270`（严格大于设备已装 v1.3.0 的 `20261260`）；`module/defaults/inbound.yaml` 核版本注释同步。控制器版本由 `module.prop` 驱动，随版本重编为 2.0.0/20261270，没有 App 业务代码改动。
+- `docs/development.md`：固定核心哈希/§2.1 核心表更新为 v1.19.35-baka.1；注明新核 `sticky` 缺省为 false（v1.3.0 的 `sticky:true` 兼容写入**没有**带进 v2.0.0；显式 `sticky:false` + `prefer-ipv6` 联动仍属第 3 批）。
+- 本批没有新增 Go 代码；`v2` 之前的订阅自动更新改动（`3508c06`、`a498a53`）不变。
+
+### 36.2 构建与门禁
+
+- `go vet ./...` exit 0；`go test -count=1 ./...` 全通过（日志 `build/v2-batch1/logs/go-vet.log`、`go-test.log`）。
+- Gradle：`testDebugUnitTest assembleRelease` BUILD SUCCESSFUL；APK `aapt2` 实测 `versionName=2.0.0`、`versionCode=20261270`，`apksigner` V2 正式证书 `dce609…26e9`。
+- **`lintRelease` 仍失败**：5 errors / 58 warnings / 3 hints，全部为 `RouteRulesScreen.kt:367/375/386/401/511` 的 `LocalContextGetResourceValueCall`（v2.0.0 基线代码没有 v1.3.0 分支里改用 `LocalResources.current` 的顺带修改；本批未改该文件，未擅自改业务代码）。因此本批不能宣称“全门禁绿”，发布前需决定是否把该 5 处机械修复纳入或独立处理。日志 `logs/gradle-v2.0.0-batch1.log`。
+- 产物（暂存 `build/v2-batch1/out/`，没有留在 `dist/`，避免被当正式发布包）：
+  `MioBPF-v2.0.0.zip` 29,849,232 B `26cea59e5a9d2dd5b25f78fd7c4e4fbbb7eb37df4a8765e2906110d926a6a4d5`；
+  `MioBPF-Controller-v2.0.0.apk` 3,230,431 B `c74103691341a163f055b217281b20e8b14b03a1e7ca78fd57690f839c405d74`；
+  `mihomoctl-arm64` 8,454,306 B `1666e300672eab04f0b49d714c5ae4cf44c057f2751a4a1c51d9a26c61eb0ef9`；host CLI `bc2adfd6…1fcb`。
+- 构建环境：Go 1.26.11（`D:\AgentTools\_toolchain\go\bin\go.exe`）；JDK17 `D:\AgentTools\jdk-17.0.2`；Gradle 9.9.1；`GRADLE_USER_HOME=D:\AgentTools\gradle-home`（首次用 `_toolchain\gradle-home` 无 AGP 缓存失败，已改对）；MinGit 的 `sh.exe` 执行 `build.sh`，PATH 需带 `build\shims`（chmod/sha256sum 兜底，zip 模式由 Python 固定）。
+
+### 36.3 真机安装、卡启动与恢复（vivo V2217A / Android 16 / KernelSU 3.3.2 LKM）
+
+- **安装前**：设备 v1.3.0 / 20261260，App 1.3.0 / 20261260；`/data/adb/mihomo-ebpf` 的 config/data 哈希、模块副本和设备端完整 tar 备份在 `build/v2-batch1/device/before/`（`device-adb-before.tar` 89,217,536 B，SHA-256 `1e635aba…83c1`）。生产核心原本停止。
+- `ksud module install` 推送的 v2 zip SHA 与本地一致，安装输出 `Module installed successfully!`；customize 自动把 App 升到 **2.0.0 / 20261270**（`firstInstallTime` 仍 2026-12-20 20:45:33，`lastUpdateTime=2026-12-22 18:44:47`）。但 **`mihomoctl init` 返回 1**：`custom-rules.json schema 2 is not supported (want 1)` —— v1.3.0 时代留下的 `config/custom-rules.json` 是 `{"schema":2,"rules":[]}`，v2.0.0 基线只认 schema1。此时文件内容/哈希未变。
+- **首次重启未起系统**：安装后执行 root `sync; reboot`，超过 4 分钟 ADB 未回；用户手动进 fastboot。`fastboot devices` 可见 `10AC7C1BAW000NP`；`fastboot boot <stock>` 被拒绝 `remote: 'unknown command'`。改用 `D:\backup\boot-16.5.18.0.W10.img`（唯一同版本原厂 boot，SHA-256 `35b0f3b6…3496bf`）刷 boot 分区（只写 boot，不动 /data）→ 83s 后 ADB/系统恢复，App 仍 2.0.0，数据完整。**`boot` 分区曾短暂被刷成原厂，随后已刷回带 KernelSU 的 `D:\workspace\2026-12-17-03-26-10\device-survey\boot-current.img`（SHA-256 `b64fd15c…0bc36`）**。
+- **安全模式抢救**：普通 `adb shell setprop persist.sys.safemode 1` 被 SELinux 拒绝；于是离线复制 `boot-current.img` 的 ramdisk，改 `system/etc/ramdisk/build.prop` 加 `ro.sys.safemode=1`，按 `android_bootimg` patcher 同样规则把 0x6c0 的 AVB header 迁到新位置（0x3550000）并更新 footer 的 original_image_size/vbmeta_offset，重新压 LZ4-legacy（本次用纯 literal block，脚本 `recovery/make_safe_boot.py`）。第一次忘了迁 AVB header 被 bootloader 打回 fastboot；修正后 `boot-ksu-safemode.img` SHA-256 `9901a32f…ea2841d9` 启动成功，24s ADB 上线。KernelSU logcat：`safemode: true`、`safe mode, skip post-fs-data scripts and disable all modules!`。
+- **安全模式内操作**：`ksud module uninstall altdb`（用户说的 `altab`，实际模块 id `altdb`，ADB over TCP/vsock v0.4.0）→ `remove` 标记；重新启用其余 10 个原模块（`aot_compiler auditpatch hma_oss_zygisk packageinstaller tricky_store wifiturbo xiaocaiye yt-morphe zygisk_lsposed zygisksu`），仅 `mihomo-ebpf` 保留 `disable`；再刷回 `boot-current.img`。恢复后普通启动 24s、系统/桌面正常、root 正常。
+- **受控复测**：随后仅 `ksud module enable mihomo-ebpf` 并以系统 `adb reboot` 重启 → **22s ADB 上线、16s 后 `sys.boot_completed=1`、无 safe 属性、无 `disable`**；`service.log` 新增 `19:13:35 autostart disabled ... leaving core stopped`。之后 `mihomoctl stop` 完再 `adb reboot` → 30s ADB、boot_completed=1。**最初那次卡启动在复测中未复现**；倾向是安装更新后的首次过渡/此前 `su reboot` 非正常重启的偶发状态，但**没有确证根因**，不能把“安全模式能救”当成问题已修。复测成功说明当前已安装的 v2 模块可正常连续重启。
+- **数据兼容处理（仅设备数据，不改代码）**：备份后在设备上把空规则从 `{"schema":2,"rules":[]}` 无损改成 `{"schema":1,"rules":[]}`；原文件保留为 `config/custom-rules.json.v13-schema2`（`a7e735d9…`）。随后 `mihomoctl merge` 成功 `validated=true`、`warnings=[]`、runtime SHA `6f6e5b05…bb95a`；`start --timeout 30` 成功：pid **13496**、`running=true`、`reachable=true`、`controller_version=v1.19.35-baka.1`、`/ebpf` inbounds mode=hybrid；`mihomoctl status` 显示 `runtime_sha256=6f6e5b05…bb95a`、`dns_ipv6.enabled=true`、`shared.state=active`、`reachable=true`。之后已 `stop`，当前 core 停止、autostart=off。说明：v2.0.0 覆盖装有 v1.3.0 数据时，旧 schema2 文件会挡 `init/merge`；本次是人工无损降级空文件，**未在代码里加迁移**（是否纳入后续需负责人定）。
+- **当前设备状态**：模块 **v2.0.0 / 20261270 已启用**、App 2.0.0/20261270；其余 10 个模块已恢复启用，**`altdb` 已卸载**；`mihomo-ebpf` 的 `disable` 不存在（复测后），core 当前停止（`stop`→第二次 reboot 后 autostart off），`ro.sys.safemode`/`persist.sys.safemode` 均为空。`final-state.txt`、`final-core-status.json`、`after-retest-*` 在 `build/v2-batch1/device/`。
+- **未做**：第 2–4 批（cn_ip 异步热重载、sticky:false+prefer-ipv6、diagnose /ebpf）、v2.0.0 其他瘦身项、version/tag/GitHub Release/push、Node import（已定 v2.1.0）、v1.3.0 feature 数据迁移的代码实现；没有把事故中临时 safe boot 镜像/脚本放进产品路径。
