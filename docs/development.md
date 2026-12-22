@@ -4,7 +4,7 @@
 >
 > **v1.0.22 更新（2026-12-19，模块/控制器 v1.0.22）**：修复全新安装默认关闭自启时，手动启动核心后热点/USB 下联网卡晚出现不自动挂载的问题。`module/service.sh` 的 `--rules-watch` 循环每 15 秒在规则检查后无条件执行 `"$CTL" shared sync >/dev/null 2>&1 || true`（不 grep YAML，不依赖开机主循环；是否共享模式由 `iface.ModeOf(cfg)` 判断 eBPF listener，local 为快速 no-op）；`mihomoctl shared sync` 新增 `sharedSyncDelta`：同时比对 detected、inbound fragment declared 与 runtime `shared.interface`，`added` 或 `missing_runtime` 非空即 `Build→Commit→ReloadConfig` 热重载（不重启核心），输出新增 `missing_runtime`；其余不变。详见 [handover.md](handover.md) 第 25 节。
 >
-> **v1.0.21 更新（2026-12-19，控制器 v1.0.21）**：离线规则集每 24 小时自动更新：`config/rules-auto-update.conf`（默认 on）+ `data/rules-auto-update.json` + `data/rules-auto-update.next`（epoch）；`mihomoctl start/restart` 成功后单实例拉起 `service.sh --rules-watch`（核心停止自动退出）；仅当核心运行且可达、到期才调 `rules update --if-due`；自动任务拆锁（独立 auto 锁无锁下载，直连 15s 失败转本机 mixed-port 45s，再拿全局锁复查 due/SHA/核心状态），SHA-256 相同 `unchanged` 不写盘/不重载/不重启，`cn_ip` 变化才经 `proc.RestartIfNotStopped` 单锁守卫重启；核心被用户停止则回滚并跳过、不计失败；失败 1h→2h→4h→6h 退避。CLI 新增 `rules update --if-due`、`rules auto-update [on|off]`、`rules list` 附 `auto_update`；控制器规则集页新增开关与状态。同版本二级页/设置页 UI 重构：新增共享 `SecondaryTopBar`（单行 ←+标题+actions，`statusBarsPadding` 在 `height(64.dp)` 前保证 `innerPadding` 对齐）、`SelectionTabs`（节点订阅切换与日志等分 Tab 复用）、`CircleActionButton`（订阅与规则卡复用）；`BlurredBar` blend alpha 0.8→0.94、设置/二级页顶栏 `surface.copy(alpha=0.92f)`；`rules list` 对缺失源补 `missing:true`；控制器 `UiState.rulesUpdating/rulesUpdatingAll` 驱动顶栏与卡片转圈。详见第 4.7 节与 [handover.md](handover.md) 第 23 节；日志页定稿（最新在上、核心按行倒序、服务日志块级倒序且多行 JSON 整块保序、`formatLogsNewestFirst` / `formatServiceLogsNewestFirst`、`loadLogs` 成功回调回顶、Tab 固定在 `Column` 顶部、`DetailScaffold(barColor=…)` 日志页不透明顶栏）与最终产物/发布记录见 [handover.md](handover.md) 第 24 节。
+> **v1.0.21 更新（2026-12-19，控制器 v1.0.21）**：离线规则集每 24 小时自动更新：`config/rules-auto-update.conf`（默认 on）+ `data/rules-auto-update.json` + `data/rules-auto-update.next`（epoch）；`mihomoctl start/restart` 成功后单实例拉起 `service.sh --rules-watch`（核心停止自动退出）；仅当核心运行且可达、到期才调 `rules update --if-due`；自动任务拆锁（独立 auto 锁无锁下载，直连 15s 失败转本机 mixed-port 45s，再拿全局锁复查 due/SHA/核心状态），SHA-256 相同 `unchanged` 不写盘/不重载/不重启，`cn_ip` 变化才经 `proc.RestartIfNotStopped` 单锁守卫重启（**历史行为；v2.0.0 已改为 provider 热更新 + `bpf_sync:async`，见 §4.7**）；核心被用户停止则回滚并跳过、不计失败；失败 1h→2h→4h→6h 退避。CLI 新增 `rules update --if-due`、`rules auto-update [on|off]`、`rules list` 附 `auto_update`；控制器规则集页新增开关与状态。同版本二级页/设置页 UI 重构：新增共享 `SecondaryTopBar`（单行 ←+标题+actions，`statusBarsPadding` 在 `height(64.dp)` 前保证 `innerPadding` 对齐）、`SelectionTabs`（节点订阅切换与日志等分 Tab 复用）、`CircleActionButton`（订阅与规则卡复用）；`BlurredBar` blend alpha 0.8→0.94、设置/二级页顶栏 `surface.copy(alpha=0.92f)`；`rules list` 对缺失源补 `missing:true`；控制器 `UiState.rulesUpdating/rulesUpdatingAll` 驱动顶栏与卡片转圈。详见第 4.7 节与 [handover.md](handover.md) 第 23 节；日志页定稿（最新在上、核心按行倒序、服务日志块级倒序且多行 JSON 整块保序、`formatLogsNewestFirst` / `formatServiceLogsNewestFirst`、`loadLogs` 成功回调回顶、Tab 固定在 `Column` 顶部、`DetailScaffold(barColor=…)` 日志页不透明顶栏）与最终产物/发布记录见 [handover.md](handover.md) 第 24 节。
 >
 > **v1.0.20 更新（2026-12-19，模块与控制器同号 v1.0.20）**：全新刷入默认关闭开机自启（`defaults/autostart.conf=off`，`mihomoctl init` 首次写入且不覆盖已有 on/off；`service.sh` / CLI / App 均按「缺失或非 on = 关闭」）；`module/module.prop` 成为模块与控制器唯一版本源（控制器 `build.gradle.kts` 动态读取 versionName/versionCode，`build.sh` 去掉按日期改写 versionCode，并用 `aapt2` 校验内置 APK 实际版本）；GitHub Release 不再单独发布控制器 APK，只上传模块 zip；控制器订阅页空态极简（居中淡灰「暂无订阅」+「点击右上角 + 添加」），编辑页去掉底部大按钮恢复右上角 `✓`（URL 空置灰、提交中转圈），编辑保存只 `sub edit` 不再自动更新；应用图标改为 Adaptive Icon（纯色背景 `#EFF6F6` + 居中透明前景 M 图形 54dp，各密度 `mipmap-*/ic_launcher_foreground.png`，`mipmap-anydpi-v26/ic_launcher(.xml|_round)`，旧 `drawable/ic_launcher.xml` 移除）。详见 [handover.md](handover.md) 第 22 节。
 >
@@ -203,7 +203,7 @@ listeners:
 - 先下载/读取到临时文件并校验（YAML 可解析、`proxies` 非空、节点名唯一/有 type；`.mrs` 校验 zstd magic 与最小长度），失败保留旧文件、旧索引、旧 runtime。
 - 失败时在 `subscriptions/meta.json` 记录 `last_status: error` 与脱敏后的 `last_error`。
 - 变更订阅后重建 `nodes-index.json`；`select` 组 `default-selected` 失效时回退组内首项并告警。
-- 运行中：`sub update` 调 `PUT /providers/proxies/<name>`；`rules update` 对 `bypass-rule-set` 引用的 `cn_ip` 重启核心刷新 BPF map，普通规则集 `PUT /providers/rules/<name>`；配置变更调 `PUT /configs`。
+- 运行中：`sub update` 调 `PUT /providers/proxies/<name>`；`rules update` 对所有规则集（包括被 `bypass-rule-set` 引用的 `cn_ip`）调 `PUT /providers/rules/<name>` 热更新 provider；`cn_ip` 的 eBPF bypass map 由新核的 rule-update 回调异步刷新（结果 `provider_updated:true` / `bpf_sync:"async"`，不再重启核心）；配置变更调 `PUT /configs`。
 - 规则更新先备份 `rules/<name>.mrs.bak` 再原子替换；失败还原并（重启路径）拉起旧核心。不修改 `config/rules.yaml` / `dns.yaml` / `custom.yaml`。
 - 自定义 Header 由 Go HTTP 客户端进程内发送，不出现在命令行参数或临时文件；`meta.json` 0600；`sub list` / 诊断输出 URL 为 `scheme://***`、Header 为 `***`。
 - 核心更新：下载 → 识别 gzip → 校验 arm64 ELF →（可选）SHA-256 → 新二进制 `mihomo -t` → 备份 `bin/mihomo.bak` → 原子替换 → 重启健康检查；失败自动恢复。
@@ -253,7 +253,7 @@ block_dns53=false   # 可选：阻断上游接口 53（可能影响 bypass 应�
 - 关键域名：`*.xn--ngstr-lra8j.com`、`services.googleapis.cn`、`play-fe.googleapis.com` 等应命中 `PROXY`；`nameserver-policy` 必须在 `rule-set:cn_domain` 之前。
 - 若 `CANNOT_CONNECT (8)`：确认 `PROXY` 为非送中海外节点，并核实上述域名的 DNS 与规则命中。
 - `withFakeIP` 在启用 bypass 时会先解析真实 IP；必要时可临时清空 `bypass-rule-set` 对照，**不要留作默认**。
-- 更新 `cn_ip.mrs` 会重启核心（刷新 BPF map）；`cn_domain.mrs` 热重载。
+- 更新 `cn_ip.mrs` 走 provider 热更新（不再重启核心）；eBPF bypass 策略由新核的 rule-update 回调异步刷新（`bpf_sync:"async"`，PUT 204 只代表 provider 已更新，不代表内核 map 已同步）；`cn_domain.mrs` 同样热更新。
 
 **`bypass-rule-set: [cn_ip]` 的边界（重要）**：入站 eBPF 层对「解析结果属于 `cn_ip`」的连接**直接旁路放行，根本不进入 `rules.yaml` 的规则引擎**。这是省电、高性能的默认设计，但意味着：任何域名只要解析到中国 IP，即使你在 `rules.yaml` 顶部写了 `DOMAIN-SUFFIX,xxx,PROXY`，也会被入站旁路盖过、不会走代理（Play 例外正是靠「海外 DoH 解析出非中国 IP」+「显式规则」双重配合才绕开该旁路）。高阶用户若需要「域名规则绝对优先」（例如某些有国内 CDN 但希望强制走代理的服务），可临时清空 `inbound.yaml` 的 `bypass-rule-set`（只保留 `rules.yaml` 里的 `RULE-SET,cn_ip,DIRECT,no-resolve` 兜底），代价是性能略降、所有连接都进规则引擎；**不建议作为默认**，改前请确认分应用策略与通话豁免不受影响。
 
@@ -276,8 +276,9 @@ Oplus netd 在 ColorOS / OxygenOS / realmeUI 内核里通过 pinned map 按 UID 
 - 基线：首次安装/升级无 state 时 `init` 写入 `next_attempt = now + 24h`；`--if-due` 发现无 state 亦补基线并返回 `skipped:"baseline"`。
 - watch 生命周期：`mihomoctl start`/`restart` 成功后（释放锁后）以 `Setsid` 拉起 `service.sh --rules-watch`；watch 用 `mkdir $RT/rules-watch.lock` 单实例，循环检查 `$RT/mihomo.pid` 存活（核心停止即退出清理锁），读 `next` epoch 文件，到期才调 `rules update --if-due`。`stop` 后循环自然退出，下次 `start` 重新拉起；不改动现有“崩溃重启 vs 手动停止”的主循环判断。v1.0.22 起每个 tick 同时无条件静默执行 `"$CTL" shared sync >/dev/null 2>&1 || true`，使默认关闭自启（或主循环已退出）时热点/USB 网卡晚出现也能在 ≤15 秒内自动同步并热重载。
 - `--if-due` 流程：enabled/due/core running+reachable 预检 → `TryAcquireLock` 自动锁（忙→`skipped:"busy"`）→ 无全局锁下载校验（直连 15s，传输失败转本机 mixed-port 代理 45s；HTTP 状态/校验错误不重试）→ 非阻塞拿全局锁（忙→`skipped:"busy"`）→ 锁内复查 enabled/due/核心运行+无 stopped 标记/reachable → 逐条比对 SHA-256 应用。
-- 应用：相同 SHA → `unchanged:true`，不写文件/不建 `.bak`/不重载/不重启；不同则 `.bak` + 原子写；非 bypass 规则 `PUT /providers/rules/<name>` 热重载；bypass 引用规则（`cn_ip`）经 `proc.RestartIfNotStopped`（单次持有 `ServiceLock` 复查无 stopped 标记且仍在运行后 stop+start）。
-- 竞态保护：下载/apply 期间用户点停止 → 预检或守卫重启/热重载失败时回滚旧文件并返回 `skipped:"core_stopped"`，不改 state、不计失败/退避；下次 `start` 后 watch 首轮立即重试。
+- 应用：相同 SHA → `unchanged:true`，不写文件/不建 `.bak`/不重载/不重启；不同则 `.bak` + 原子写并 `PUT /providers/rules/<name>` 热更新 provider（`cn_domain` 与 `cn_ip` 同路径，不再 stop+start 核心）。
+- `cn_ip` 异步语义（v2.0.0，新核 v1.19.35-baka.1）：`PUT` 返回 204 时 `ruleSetProvider.Update()` 已更新内存 strategy 并 `RuleUpdateCallback().Emit(rp)`；`Emit` 对每个回调 `go element.Value(item)`，eBPF inbound 的 `updateBypassRuleSet → refreshBypassCIDRsLocked` 在 goroutine 中执行（失败由新核重试调度器负责）。因此成功结果记 `hot_reloaded:true, provider_updated:true`，被 `bypass-rule-set` 引用的 `cn_ip` 另记 `bpf_sync:"async"`，不写 `synced`；`restarted` 不再置真。`bypassRuleSets` 解析保留（runtime + inbound.yaml 并集），只用于标注 `bpf_sync`，不再触发重启。
+- 竞态保护：下载/apply 期间用户点停止 → 预检或热重载失败时回滚旧文件并返回 `skipped:"core_stopped"`，不改 state、不计失败/退避；下次 `start` 后 watch 首轮立即重试。
 - 退避：失败 `fail_count++`，`next_attempt = now + {1,2,4,6,6...}h`；成功/unchanged 重置 `fail_count=0`、`last_updated=now`、`next_attempt = now + 24h`；实际运行结果写 `mihomoctl.log`（`[rules-auto-update] ok=... updated=... unchanged=... failed=... next=...`）。CLI：`rules update --if-due`（仅允许 `all`/省略，不可与 `--url/--sha256`/具名规则同用）、`rules auto-update [on|off]`、`rules list` 返回 `auto_update`。
 ### 4.8 订阅自动更新（v2.0.0，只随核心运行的 watch 调度）
 
@@ -421,7 +422,7 @@ v1.0.12 起 `tests/integration.sh` 已按订阅/节点解耦语义改写，v1.0.
 
 ### 8.4 v1.0.4 Play 修复
 
-- 保留 `cgroup + hijack + bypass-rule-set: [cn_ip]`；Play 显式规则 + 海外 DNS；`rules update` 分级重载/重启；`init` 幂等迁移。
+- 保留 `cgroup + hijack + bypass-rule-set: [cn_ip]`；Play 显式规则 + 海外 DNS；`rules update` 走 provider 热更新（`cn_ip` 的 BPF 同步为异步）；`init` 幂等迁移。
 - 真机：Play 完整下载安装、VoLTE 通话与短信通过。
 
 ### 8.5 v1.0.9–v1.0.11

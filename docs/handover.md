@@ -1584,3 +1584,39 @@ mihomoctl start
 - **数据兼容处理（仅设备数据，不改代码）**：备份后在设备上把空规则从 `{"schema":2,"rules":[]}` 无损改成 `{"schema":1,"rules":[]}`；原文件保留为 `config/custom-rules.json.v13-schema2`（`a7e735d9…`）。随后 `mihomoctl merge` 成功 `validated=true`、`warnings=[]`、runtime SHA `6f6e5b05…bb95a`；`start --timeout 30` 成功：pid **13496**、`running=true`、`reachable=true`、`controller_version=v1.19.35-baka.1`、`/ebpf` inbounds mode=hybrid；`mihomoctl status` 显示 `runtime_sha256=6f6e5b05…bb95a`、`dns_ipv6.enabled=true`、`shared.state=active`、`reachable=true`。之后已 `stop`，当前 core 停止、autostart=off。说明：v2.0.0 覆盖装有 v1.3.0 数据时，旧 schema2 文件会挡 `init/merge`；本次是人工无损降级空文件，**未在代码里加迁移**（是否纳入后续需负责人定）。
 - **当前设备状态**：模块 **v2.0.0 / 20261270 已启用**、App 2.0.0/20261270；其余 10 个模块已恢复启用，**`altdb` 已卸载**；`mihomo-ebpf` 的 `disable` 不存在（复测后），core 当前停止（`stop`→第二次 reboot 后 autostart off），`ro.sys.safemode`/`persist.sys.safemode` 均为空。`final-state.txt`、`final-core-status.json`、`after-retest-*` 在 `build/v2-batch1/device/`。
 - **未做**：第 2–4 批（cn_ip 异步热重载、sticky:false+prefer-ipv6、diagnose /ebpf）、v2.0.0 其他瘦身项、version/tag/GitHub Release/push、Node import（已定 v2.1.0）、v1.3.0 feature 数据迁移的代码实现；没有把事故中临时 safe boot 镜像/脚本放进产品路径。
+
+---
+
+## 37. v2.0.0 第 2 批：cn_ip 异步热重载（2026-12-22）
+
+> 承接 `09f1ba4`（第 1 批）；只做已确认的“cn_ip 异步热重载 + 测试断言”，未 push。证据：`build/v2-batch2/{logs,out,device}`（真实订阅/配置，忽略目录）。
+
+### 37.1 改动
+
+- `mihomoctl/internal/rulesx/rules.go`：
+  - `UpdateResult` 新增 `ProviderUpdated bool`（`json:"provider_updated,omitempty"`）和 `BPFSync string`（`json:"bpf_sync,omitempty"`）；`Restarted` 字段保留兼容但不再置真。新增 `BPFSyncAsync = "async"`。
+  - `runtimeOps` 移除 `restart`；`defaultRuntimeOps` 不再绑定 `restartCore`。`applyDownloaded` 在核心运行、内容变化时统一调用 `ops.hotReload`（`PUT /providers/rules/<name>`）——**cn_ip 与 cn_domain 走同一路径，不再 `proc.RestartIfNotStopped`**。
+  - 热更新成功：`hot_reloaded=true`、`provider_updated=true`；`bypassReferenced` 为真时再记 `bpf_sync="async"`，不写 `synced`。失败仍回滚旧文件；停止守卫/取消的错误路径保留并统一到热重载文案（`ErrStoppedByUser` → `core_stopped`，不进退避）。
+- `mihomoctl/internal/rulesx/bypass.go`：保留 `parseBypassRuleSets` / `loadBypassRuleSets`（runtime + `config/inbound.yaml` 并集、local/shared scope 均解析）；现在仅用于给结果标注 `bpf_sync=async`，不再用于决定重启。删除不再使用的 `restartCore` 与 `time`/`proc` import。
+- 语义依据（新核源码）：`ruleSetProvider.Update()` 返回 204 前已更新内存 strategy 并调用 `tunnel.RuleUpdateCallback().Emit(rp)`；`Callback.Emit` 对每个注册回调执行 `go element.Value(item)`，eBPF inbound 的 `updateBypassRuleSet → refreshBypassCIDRsLocked` 在异步 goroutine 中写编译后的 bypass policy（失败由核心的 interface-update retry scheduler 处理）。所以 CLI 只能确认 provider 已更新，不能声称 BPF map 已同步。
+- 测试：`internal/rulesx/auto_test.go`（helper 改为返回 ops+reload 计数；due 成功 `reloaded=2`；`cn_ip` 断言 HotReloaded+ProviderUpdated+BPFSyncAsync+非 Restarted，`cn_domain` 断言 HotReloaded+ProviderUpdated 且无 `bpf_sync`；stop-before-reload 等测试改名/改写）、`update_test.go`（`TestUpdateOneBypassRuleHotReloadsAsync`、普通规则 hot reload、bypass/普通 reload 失败回滚）、`lock_test.go` 去掉 restart 字段；`tests/integration.sh` 第 361–384 行断言改为 PID 不变、`provider_updated` 与 `bpf_sync=="async"`、无 `restarted`，`cn_domain` 仍 PID 不变。`sh -n tests/integration.sh` 通过。
+- 文档：`docs/development.md` §4.7/§3.x 描述、`README.md` 规则集功能行、`docs/controller.md` 历史更新注记改为异步语义（历史 `cn_ip` 重启注记标注 v2.0.0 已替代）。
+
+### 37.2 单测/构建
+
+- `go vet ./...` exit 0；`go test -count=1 ./...` 全通过（`go vet` 空日志、`go-test.log` 在 `build/v2-batch2/logs/`）。本批只改 Go/tests/docs，没有 App 代码，未重跑 Gradle。
+- `build.sh`（`CONTROLLER_APK=build/v2-batch1/out/MioBPF-Controller-v2.0.0.apk`）BUILD exit 0；产物留在 `build/v2-batch2/out/`（未放 `dist/`）：
+  - `mihomoctl-arm64` 8,454,306 B，SHA-256 `e888e79ba15182b0de0d0d310c6f026d205059772e715763ec3300b334418b45`；
+  - `mihomoctl-host.exe` 11,798,016 B，SHA-256 `dc976e55e8e1cca41cd8736a8c7e79fc35b4f3b15d0a5c052448afe49ad903dd`；
+  - `MioBPF-v2.0.0.zip` 29,847,898 B，SHA-256 `6340e4329a5262be5e6f508771f167f4a548bf538698e6f42fa87c3ae658c7e1`（只在本批 staging；最终包待第 4 批后重建）；
+  - 控制器 APK 未变（`c7410369…`），core 未变（`a05434f3…`）。
+
+### 37.3 真机（vivo V2217A / Android 16 / KernelSU 3.3.2 LKM；USB `10AC7C1BAW000NP`）
+
+- 用 `adb push /data/local/tmp/mihomoctl-v2batch2` → `/data/adb/modules/mihomo-ebpf/bin/mihomoctl.new` → `chmod 755` → `mv` 替换；旧 CLI 备份 `/data/local/tmp/mihomoctl-v2batch1.bak`（SHA `1666e300…`）。随后用 **`adb shell svc power reboot`** 正常重启：32s 后 ADB 回来，`sys.boot_completed=1`；模块 CLI SHA 为 `e888e79b…418b45`，`core status` 仍 `matches_pin=true`、`v1.19.35-baka.1`、`running=false`（autostart off），`service.log` 新增 `19:22:44 autostart disabled ... leaving core stopped`。
+- `mihomoctl start --timeout 30` 成功：pid **8308**、`running=true`、`reachable=true`；更新前 `rules/cn_ip.mrs` SHA `aa4ca144…eab7`，测试用合法备用 ipcidr mrs 为 `build/p2-mrs/gp_tg_ip.mrs`（145 B，SHA `d121af95…c527b3`，push 到 `/data/local/tmp/cn_ip_test_alt.mrs`）。
+- 真实执行 `/data/adb/modules/mihomo-ebpf/bin/mihomoctl rules update cn_ip --url file:///data/local/tmp/cn_ip_test_alt.mrs`，返回（`device/cn-ip-update-result.json`）：
+  `"ok": true, "hot_reloaded": true, "provider_updated": true, "bpf_sync": "async"`，`sha256=d121af95…c527b3`、`bytes=145`，无 `restarted`；目标文件 SHA 变为 `d121af…`，`cn_ip.mrs.bak` 为原 `aa4ca144…eab7`。
+- 更新后 `mihomoctl status`：`pid=8308`、`reachable=true`、`running=true`、`runtime_sha256=6f6e5b05…bb95a` 不变；**PID 未变，无核心重启**（`device/after-update.txt`）。`mihomo.log` 无新的 EBPF refresh 错误行（核心异步 callback 无成功/失败同步回执，CLI 不等待它）。
+- 测试后从 `.bak` 还原 `rules/cn_ip.mrs` → SHA `aa4ca144…eab7`（`.bak` 同为原 SHA），`mihomoctl stop` 返回 `stopped:true`（pid 8308），删除临时备用 mrs fixture；最终 `core status` running=false、`matches_pin=true`、模块 enabled、`sys.boot_completed=1`、`ro.sys.safemode` 为空。最终快照 `build/v2-batch2/device/final-state.txt`。
+- 说明：`tests/integration.sh` 本轮只做 `sh -n` 语法检查；没有在 Windows 主机跑完整 integration harness，等价行为以真实设备手动验证 + Go 单测覆盖；未重测设备上 `cn_domain` 的实际请求（同函数热路径已有 Go 单测与旧版集成断言）。

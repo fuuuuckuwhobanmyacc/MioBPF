@@ -96,7 +96,7 @@
 | **状态栏磁贴** | 下拉一键启停代理；状态缓存防闪烁，长按打开 App |
 | **通话 / 应用兼容** | 三层安全边界：低 AID 区间、动态 DIALER/SMS/IMS/CarrierService 查询、固定保护 overlay，全部强制排除且 fail-closed；Google Play 下载已修复可完整安装 APK |
 | **ColorOS / Oplus 兼容** | 自动探测 Oplus netd 的 pinned UID 限制表；命中时清除 GMS / Play 商店 / GSF / ConfigUpdater 的限制 key，开机前 5 分钟 5 秒节奏自愈；其他机型零开销跳过（`config/oplus-gms.conf` 写 `off` 可关闭） |
-| **规则集自动更新** | 离线 `cn_ip` / `cn_domain` 每 24 小时自动检查一次（仅核心运行时；`cn_domain` 热重载，`cn_ip` 内容变化才重启核心，未变化零重启）；「设置 → 规则集」可开关并查看最近/下次时间 |
+| **规则集自动更新** | 离线 `cn_ip` / `cn_domain` 每 24 小时自动检查一次（仅核心运行时；两者内容变化均走 provider 热更新，不重启核心；`cn_ip` 的 eBPF bypass map 异步刷新，结果 `bpf_sync:"async"`；未变化零重载）；「设置 → 规则集」可开关并查看最近/下次时间 |
 | **开机自启** | 默认关闭（全新刷入后重启不会自动拉起核心）；但免 Root UDS daemon 仍常驻，可在 App 随时手动启动核心；也可在设置页开启自启 |
 | **安全与脱敏** | 订阅/诊断输出自动脱敏；配置校验失败自动回滚 |
 
