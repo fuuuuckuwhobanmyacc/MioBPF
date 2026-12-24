@@ -3,10 +3,13 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"mihomoctl/internal/errs"
+	"mihomoctl/internal/subx"
 )
 
 func TestDispatchVersionIsAStructuredValue(t *testing.T) {
@@ -129,5 +132,53 @@ func TestErrorInfoAndPartialValueClassification(t *testing.T) {
 	}
 	if _, ok := PartialValue(errs.New(errs.CodeInternal, "x")); ok {
 		t.Fatal("PartialValue recognized a non-partial error")
+	}
+}
+
+// The CLI/RPC boundary must keep the designed error code when a typed
+// *errs.Error reaches ErrorInfo wrapped in a FetchError or a %w chain,
+// instead of being downgraded to internal_error by a direct type assertion
+// (task015: subscription-side path_not_allowed).
+func TestErrorInfoUnwrapsWrappedErrors(t *testing.T) {
+	// The exact chain `sub add` produces for an allowlist rejection:
+	// *subx.FetchError -> *errs.Error{path_not_allowed}.
+	reject := &subx.FetchError{
+		Err:       errs.New("path_not_allowed", "本地订阅文件需放在用户存储目录内（允许目录：%s）；路径 %s 不在允许范围内", "/sdcard", "/data/demo"),
+		Retryable: false,
+	}
+	if code, msg, exit := ErrorInfo(reject); code != "path_not_allowed" || msg == "" || exit != 1 {
+		t.Fatalf("ErrorInfo(FetchError) = %q, %q, %d", code, msg, exit)
+	}
+	// The same rejection behind one more wrapping layer (%w chain).
+	wrapped := fmt.Errorf("subscription %q: %w", "demo", reject)
+	if code, _, _ := ErrorInfo(wrapped); code != "path_not_allowed" {
+		t.Fatalf("ErrorInfo(wrapped FetchError) = %q, want path_not_allowed", code)
+	}
+	// %w around a plain *errs.Error keeps its code and Exit.
+	e := errs.New(errs.CodeUsage, "update_mode must be one of auto, direct, proxy")
+	e.Exit = 3
+	if code, _, exit := ErrorInfo(fmt.Errorf("subscription %q: %w", "demo", e)); code != errs.CodeUsage || exit != 3 {
+		t.Fatalf("ErrorInfo(wrapped usage) = %q, exit %d", code, exit)
+	}
+	// Errors without a typed *errs.Error anywhere still classify internal.
+	if code, _, exit := ErrorInfo(errors.New("boom")); code != errs.CodeInternal || exit != 1 {
+		t.Fatalf("ErrorInfo(plain) = %q, exit %d", code, exit)
+	}
+}
+
+func TestPrintResultPropagatesWrappedErrorCode(t *testing.T) {
+	var buf bytes.Buffer
+	reject := &subx.FetchError{Err: errs.New("path_not_allowed", "denied"), Retryable: false}
+	exit := printResult(&buf, nil, reject)
+	if exit != 1 {
+		t.Fatalf("exit = %d, want 1", exit)
+	}
+	got := decodeOneJSON(t, buf.Bytes())
+	if got["ok"] != false {
+		t.Fatalf("ok = %#v, want false", got["ok"])
+	}
+	e, _ := got["error"].(map[string]any)
+	if e["code"] != "path_not_allowed" {
+		t.Fatalf("error envelope = %#v, want code path_not_allowed", got)
 	}
 }

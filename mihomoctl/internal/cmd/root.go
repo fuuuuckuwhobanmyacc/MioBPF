@@ -4,6 +4,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -241,7 +242,9 @@ func PartialValue(err error) (any, bool) {
 // ErrorInfo classifies an error returned by Dispatch into the code, message
 // and exit code used by the CLI JSON error object. The daemon RPC layer uses
 // the same classification; partial results should be checked with PartialValue
-// first.
+// first. The typed lookup unwraps (errors.As) so a *errs.Error inside a
+// FetchError or %w chain keeps its designed code instead of being downgraded
+// to internal_error at the boundary.
 func ErrorInfo(err error) (code, message string, exit int) {
 	if _, ok := PartialValue(err); ok {
 		return "partial_failure", "one or more items failed", 1
@@ -249,7 +252,8 @@ func ErrorInfo(err error) (code, message string, exit int) {
 	code = errs.CodeInternal
 	exit = 1
 	message = redact.String(err.Error())
-	if e, ok := err.(*errs.Error); ok {
+	var e *errs.Error
+	if errors.As(err, &e) {
 		code = e.Code
 		if e.Exit != 0 {
 			exit = e.Exit
