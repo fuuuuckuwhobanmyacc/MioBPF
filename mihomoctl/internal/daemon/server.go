@@ -24,8 +24,9 @@ type ServerOptions struct {
 	PackagesList string
 }
 
-// Server is the privileged UDS endpoint. In step 2a it only answers
-// meta.version and read-only exec commands; no write RPC is exposed yet.
+// Server is the privileged UDS endpoint. It answers meta.version and dispatches
+// the whitelisted exec commands (read and write forms) plus api.request,
+// logs.tail, file.read and metrics.proc; see handleRequest for the method set.
 type Server struct {
 	opt     ServerOptions
 	auth    *PeerAuth
@@ -266,7 +267,7 @@ func validTimeoutArgs(argv []string) bool {
 	return n >= 1
 }
 
-// execAllowed is the explicit step 2b argv allowlist. It accepts only the
+// execAllowed is the explicit argv allowlist. It accepts only the
 // exact read-only and write command shapes the controller uses: read forms can
 // run anytime, write forms rely on the existing per-command file locks and the
 // daemon adds no outer global lock. Unknown argv shapes are denied by default.
