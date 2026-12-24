@@ -12,6 +12,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -72,13 +73,47 @@ func appendCertDirs(pool *x509.CertPool, dirs []string) {
 	}
 }
 
+// MaxRedirects caps redirect hops for subscription / rule-set fetches: a URL
+// that keeps bouncing must not spin a short-lived CLI forever.
+const MaxRedirects = 10
+
+// checkRedirect is the shared redirect policy for Client and New:
+//   - at most MaxRedirects hops (the 11th is refused);
+//   - https -> http downgrades are refused, so a TLS subscription URL can
+//     never be silently continued in cleartext;
+//   - cross-host redirects drop every header except User-Agent, so custom
+//     subscription headers (tokens, custom auth) never reach another host.
+//     Go's default only strips Authorization/Cookie-style headers — and even
+//     forwards those to subdomains — while custom headers are forwarded
+//     unconditionally, which is exactly the leak this policy closes.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) > MaxRedirects {
+		return fmt.Errorf("httpc: stopped after %d redirects", MaxRedirects)
+	}
+	prev := via[len(via)-1]
+	if prev.URL.Scheme == "https" && req.URL.Scheme == "http" {
+		return fmt.Errorf("httpc: refusing https -> http redirect to %s", req.URL.Host)
+	}
+	if prev.URL.Host != req.URL.Host {
+		for k := range req.Header {
+			if http.CanonicalHeaderKey(k) == "User-Agent" {
+				continue
+			}
+			delete(req.Header, k)
+		}
+	}
+	return nil
+}
+
 // Client returns an HTTP client whose transport verifies TLS against the
-// system roots plus the Android system CA directories. A non-positive timeout
-// means no client-level timeout (the request context still applies).
+// system roots plus the Android system CA directories, and which enforces the
+// checkRedirect policy (hop cap, no https->http downgrade, no custom-header
+// leak across hosts). A non-positive timeout means no client-level timeout
+// (the request context still applies).
 func Client(timeout time.Duration) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{RootCAs: loadCertPool()}
-	return &http.Client{Transport: tr, Timeout: timeout}
+	return &http.Client{Transport: tr, Timeout: timeout, CheckRedirect: checkRedirect}
 }
 
 // Options describes a subscription fetch route. ProxyURL nil means direct:
@@ -98,6 +133,9 @@ type Options struct {
 	ProbeTimeout time.Duration
 }
 
+// New builds the fetch client for one subscription route (direct or via the
+// local proxy) and applies the checkRedirect policy (hop cap, no https->http
+// downgrade, no custom-header leak across hosts).
 func New(opts Options) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = nil
@@ -116,7 +154,7 @@ func New(opts Options) *http.Client {
 		tr.ResponseHeaderTimeout = opts.ProbeTimeout
 	}
 	tr.TLSClientConfig = &tls.Config{RootCAs: loadCertPool()}
-	return &http.Client{Transport: tr, Timeout: opts.Timeout}
+	return &http.Client{Transport: tr, Timeout: opts.Timeout, CheckRedirect: checkRedirect}
 }
 
 // ProxyURL returns the local mixed-port endpoint used for proxy-mode updates.
