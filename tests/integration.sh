@@ -70,6 +70,7 @@ assert_py() {
 # level (identical decoded payload, different bytes) and echo the fixture's
 # native path so `rules update --url file://...` consumes it. Builds
 # byte-different-but-valid fixtures that avoid the unchanged-bytes short-circuit.
+# Dependency: requires Python 3.14+ (uses the stdlib `compression.zstd` module).
 recomp_mrs() {
   python - "$1" "$IT" "$2" "$3" <<'PY'
 import compression.zstd as z, sys, os
