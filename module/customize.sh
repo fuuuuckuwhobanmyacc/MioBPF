@@ -10,6 +10,22 @@ RT="${MIHOMO_RUNTIME_DIR:-/dev/mihomo-ebpf}"
 ui_print() { echo "$1"; }
 abort() { ui_print "! $1"; exit 1; }
 
+# init 失败标记（见下方第 4 节）：写入 module.prop 的一行 initPending=true。
+# 模块管理器只读取已知键（id/name/version/...），未知键被忽略，因此追加该行安全。
+# service.sh 每次开机检测到标记后重试 mihomoctl init，成功后清除。
+mark_init_pending() {
+  PROP="$MODDIR/module.prop"
+  [ -f "$PROP" ] || return 0
+  grep -v '^initPending=' "$PROP" > "$PROP.tmp" 2>/dev/null
+  if [ -s "$PROP.tmp" ]; then
+    mv -f "$PROP.tmp" "$PROP" 2>/dev/null
+    chmod 644 "$PROP" 2>/dev/null
+  else
+    rm -f "$PROP.tmp" 2>/dev/null
+  fi
+  echo "initPending=true" >> "$PROP" 2>/dev/null
+}
+
 # 1) 架构校验：仅 arm64-v8a
 ARCH="${ARCH:-$(getprop ro.product.cpu.abi 2>/dev/null)}"
 case "$ARCH" in
@@ -64,7 +80,9 @@ if [ -f "$CONTROLLER_APK" ]; then
       ui_print "- 控制器 App 已是 v${NEW_NAME:-$NEW_VC}（code $NEW_VC），跳过安装"
     else
       ui_print "- 安装内置控制器 App v${NEW_NAME:-unknown}（code ${NEW_VC:-unknown}）"
-      "$PM_BIN" install -r -g "$CONTROLLER_APK" >/dev/null 2>&1
+      # 不加 -g：控制器仅声明安装期权限（INTERNET / ACCESS_NETWORK_STATE /
+      # QUERY_ALL_PACKAGES），没有运行时（危险）权限，无需自动授予全部权限。
+      "$PM_BIN" install -r "$CONTROLLER_APK" >/dev/null 2>&1
       if [ $? -eq 0 ]; then
         ui_print "- 控制器 App 安装完成"
       else
@@ -93,7 +111,16 @@ if [ -x "$MODDIR/bin/mihomoctl" ]; then
   "$MODDIR/bin/mihomoctl" init >>"$INSTALL_LOG" 2>&1
   RC=$?
   if [ $RC -ne 0 ]; then
+    # init 失败：明确报错并写 initPending 标记，由 service.sh 开机重试；不 abort。
+    # 评估（为何不用 abort）：init 对持久数据（/data/adb/mihomo-ebpf）做迁移/重建
+    # 且无法回滚；覆盖升级时 abort 会让模块管理器保留旧版模块二进制，而持久数据
+    # 可能已被失败的 init 向前迁移——旧二进制面对新格式数据存在版本错配风险；
+    # 且磁盘满、用户配置校验失败等瞬时/可修复故障会阻断后续所有升级。标记方案：
+    # 安装照常完成（新二进制+已迁移数据版本一致），失败信息写入 install.log 并
+    # 在上方明确提示，下次开机 service.sh 自动重试 init，成功后清除标记。
     ui_print "! mihomoctl init 返回非零($RC)；详见 $INSTALL_LOG，或手动执行 mihomoctl init"
+    ui_print "! 已写入 initPending 标记：下次开机 service.sh 将自动重试 init"
+    mark_init_pending
   fi
 else
   ui_print "! 未找到可执行的 bin/mihomoctl，跳过首次初始化"

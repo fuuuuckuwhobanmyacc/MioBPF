@@ -228,6 +228,29 @@ if [ "${1:-}" = "--rules-watch" ]; then
   done
 fi
 
+# initPending 重试（customize.sh 的 init 失败标记方案）：customize.sh 在
+# mihomoctl init 失败时向 module.prop 写入 initPending=true；本脚本每次开机
+# （完整运行）检测到标记后重试 init，成功后清除标记。--rules-watch 分支已在
+# 上方退出，不会走到这里；autostart=off 时也会执行（init 与自启动无关）。
+if grep -q '^initPending=true' "$MODDIR/module.prop" 2>/dev/null; then
+  if [ -x "$CTL" ]; then
+    if run_logged "$CTL" init; then
+      grep -v '^initPending=true' "$MODDIR/module.prop" > "$MODDIR/module.prop.tmp" 2>/dev/null
+      if [ -s "$MODDIR/module.prop.tmp" ]; then
+        mv -f "$MODDIR/module.prop.tmp" "$MODDIR/module.prop" 2>/dev/null
+        chmod 644 "$MODDIR/module.prop" 2>/dev/null
+      else
+        rm -f "$MODDIR/module.prop.tmp" 2>/dev/null
+      fi
+      log "initPending: deferred init succeeded; marker cleared"
+    else
+      log "initPending: deferred init failed; marker kept for next boot"
+    fi
+  else
+    log "initPending: mihomoctl not executable; marker kept"
+  fi
+fi
+
 # 0) 开机自启动开关（由 App / `mihomoctl autostart on` 写入；文件缺失或非 on 时默认关闭）
 AUTOSTART_FILE="$DATA/config/autostart.conf"
 AUTOSTART="off"
