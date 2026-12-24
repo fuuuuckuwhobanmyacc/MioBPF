@@ -59,6 +59,18 @@ object RootShell {
 
     class ModuleCommandException(val code: String, message: String) : Exception(message)
 
+    /**
+     * Upper bound for the retained output of a single su stream (stdout/stderr).
+     * 8MiB counted in decoded chars; mihomoctl's JSON output is ASCII, so 1 char
+     * is 1 byte and the cap is 8MiB of actual output. Output past the cap is
+     * dropped and marked with [TRUNCATION_MARKER] so callers can tell the result
+     * is incomplete instead of buffering an unbounded (possibly chatty) child.
+     */
+    internal const val MAX_OUTPUT_CHARS = 8L * 1024 * 1024
+
+    /** Appended to a stream buffer when its output exceeds [MAX_OUTPUT_CHARS]. */
+    internal const val TRUNCATION_MARKER = "\n[mioBpf: output truncated at 8MiB]"
+
     private val suCandidates = listOf(
         "/system/bin/su",
         "/system/xbin/su",
@@ -69,8 +81,18 @@ object RootShell {
         "su",
     )
 
+    /**
+     * Trusted su path, cached only after a probe confirmed uid=0 through it.
+     * Never written just because a process started (a launcher that starts but
+     * is not authorized must not be pinned); cleared on any su failure so the
+     * next attempt re-probes the candidate list.
+     */
     @Volatile
     private var suPath: String? = null
+
+    /** Path of the most recently started su process; trusted only via [commitSuPath]. */
+    @Volatile
+    private var startedSuPath: String? = null
 
     fun quote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 
@@ -82,13 +104,29 @@ object RootShell {
             if (path != "su" && !File(path).exists()) continue
             try {
                 val proc = ProcessBuilder(path, "-c", command).start()
-                suPath = path
+                // Record but do not trust: the cache is committed only once a
+                // probe confirms uid=0 (see [probe]).
+                startedSuPath = path
                 return proc
             } catch (t: Throwable) {
+                // A stale cached path that fails to start is dropped so the
+                // loop (and later attempts) fall back to the full candidate list.
+                suPath = null
                 last = t
             }
         }
         throw IOException(last?.message ?: "su 不可用", last)
+    }
+
+    /** Trusts the last started su path; call only after uid=0 was confirmed through it. */
+    private fun commitSuPath() {
+        val path = startedSuPath
+        if (path != null) suPath = path
+    }
+
+    /** Drops the trusted cache after a failed verification or unusable su. */
+    private fun clearSuPath() {
+        suPath = null
     }
 
     private fun closeQuietly(process: Process) {
@@ -101,19 +139,40 @@ object RootShell {
         runCatching { thread.join(millis) }
     }
 
-    /** Copies a stream into a thread-safe buffer without blocking the caller. */
-    private fun pump(name: String, input: InputStream, sink: StringBuffer): Thread =
-        Thread({
-            runCatching {
-                input.bufferedReader(Charsets.UTF_8).use { reader ->
-                    val chunk = CharArray(4096)
-                    while (true) {
-                        val n = reader.read(chunk)
-                        if (n < 0) break
-                        sink.append(chunk, 0, n)
-                    }
+    /**
+     * Drains [input] into [sink] up to [MAX_OUTPUT_CHARS] characters. Once the cap
+     * is reached the stream is closed and [TRUNCATION_MARKER] is appended, so a
+     * chatty child can never grow the buffers without bound. Pure JVM (no Android
+     * APIs) so unit tests can cover the cap behavior.
+     */
+    internal fun drainStream(input: InputStream, sink: StringBuffer) {
+        input.bufferedReader(Charsets.UTF_8).use { reader ->
+            val chunk = CharArray(4096)
+            var kept = 0L
+            while (true) {
+                val n = reader.read(chunk)
+                if (n < 0) break
+                val room = MAX_OUTPUT_CHARS - kept
+                if (room <= 0) {
+                    sink.append(TRUNCATION_MARKER)
+                    return
+                }
+                val take = if (n.toLong() > room) room.toInt() else n
+                sink.append(chunk, 0, take)
+                kept += take
+                if (take < n) {
+                    // Cap filled mid-chunk: the remainder is dropped.
+                    sink.append(TRUNCATION_MARKER)
+                    return
                 }
             }
+        }
+    }
+
+    /** Copies a stream into a thread-safe buffer without blocking the caller, capped at [MAX_OUTPUT_CHARS]. */
+    private fun pump(name: String, input: InputStream, sink: StringBuffer): Thread =
+        Thread({
+            runCatching { drainStream(input, sink) }
         }, name).apply { isDaemon = true }
 
     /**
@@ -261,10 +320,19 @@ object RootShell {
     /**
      * Layered probe with configurable timeout. Manual retry passes a larger timeout
      * (e.g. 60s) so a Magisk grant dialog has time for the user to tap Allow.
+     *
+     * This is the only place uid=0 is confirmed, so it is also the only place the
+     * su path cache is committed: a successful root check pins the path used for
+     * `id -u`, a failed check drops the cache so later attempts re-probe candidates.
      */
     suspend fun probe(timeoutSec: Long = 20): RootProbe {
         val id = raw("id -u", timeoutSec)
         val root = id.exit == 0 && id.stdout.trim() == "0"
+        if (root) {
+            commitSuPath()
+        } else {
+            clearSuPath()
+        }
         if (!root) return RootProbe(root = false, module = false, suAvailable = !id.noSu)
         val bin = raw("test -x ${quote(binaryPath)} && echo yes", 15)
         return RootProbe(root = true, module = bin.stdout.trim() == "yes", suAvailable = true)
