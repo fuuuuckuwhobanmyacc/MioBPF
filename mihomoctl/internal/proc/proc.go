@@ -90,13 +90,23 @@ func logTail(p paths.Paths) string {
 	return redact.String(fsx.TailFile(p.CoreLog(), 25, 4096))
 }
 
+// pidIdentity reports whether the process with pid currently runs the core
+// binary at coreBin (procidentity_linux.go reads /proc/<pid>/exe and cmdline;
+// procidentity_other.go has no probe and always reports true, keeping the
+// legacy behavior off Linux). It is a var so host tests can simulate PID reuse
+// on any platform.
+var pidIdentity = pidIdentityOK
+
 // IsRunning reconciles the PID file with the OS process table and clears stale PIDs.
+// A PID that is alive but no longer runs the core binary (PID reuse after the
+// core exited) is treated as stale: the PID file is cleared and the PID is
+// never signaled.
 func IsRunning(p paths.Paths) (bool, int) {
 	pid := ReadPID(p)
 	if pid <= 0 {
 		return false, 0
 	}
-	if !Alive(pid) {
+	if !Alive(pid) || !pidIdentity(pid, p.CoreBin) {
 		_ = os.Remove(p.PidFile())
 		return false, 0
 	}
@@ -292,9 +302,14 @@ func Stop(p paths.Paths) (*StopResult, error) {
 }
 
 // stopLocked implements Stop without acquiring ServiceLock; callers must hold it.
+// Signals are only ever sent to a PID whose binary identity was verified first
+// (Linux): a reused PID is reconciled as "already stopped" instead of being
+// TERM/KILLed.
 func stopLocked(p paths.Paths) (*StopResult, error) {
 	pid := ReadPID(p)
-	if pid <= 0 || !Alive(pid) {
+	if pid <= 0 || !Alive(pid) || !pidIdentity(pid, p.CoreBin) {
+		// Not running — or the PID was reused by an unrelated process after the
+		// core exited. Never signal it; clear the stale PID file instead.
 		_ = os.Remove(p.PidFile())
 		markStopped(p, "stopped")
 		st := ReadEffective(p)
@@ -309,7 +324,7 @@ func stopLocked(p paths.Paths) (*StopResult, error) {
 	deadline := time.Now().Add(5 * time.Second)
 	backoff := 20 * time.Millisecond
 	for time.Now().Before(deadline) {
-		if !Alive(pid) {
+		if !Alive(pid) || !pidIdentity(pid, p.CoreBin) {
 			break
 		}
 		time.Sleep(backoff)
@@ -320,11 +335,11 @@ func stopLocked(p paths.Paths) (*StopResult, error) {
 			}
 		}
 	}
-	if Alive(pid) {
+	if Alive(pid) && pidIdentity(pid, p.CoreBin) {
 		_ = Kill(pid)
 		deadline = time.Now().Add(2 * time.Second)
 		killBackoff := 20 * time.Millisecond
-		for time.Now().Before(deadline) && Alive(pid) {
+		for time.Now().Before(deadline) && Alive(pid) && pidIdentity(pid, p.CoreBin) {
 			time.Sleep(killBackoff)
 			if killBackoff < 100*time.Millisecond {
 				killBackoff *= 2
@@ -334,7 +349,10 @@ func stopLocked(p paths.Paths) (*StopResult, error) {
 			}
 		}
 	}
-	still := Alive(pid)
+	// Identity re-checked here so a PID reused mid-stop reports the core as
+	// gone instead of "did not exit" (and off Linux this equals the old
+	// Alive-only semantics).
+	still := Alive(pid) && pidIdentity(pid, p.CoreBin)
 	_ = os.Remove(p.PidFile())
 	markStopped(p, "stopped")
 	st := ReadEffective(p)

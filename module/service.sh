@@ -52,6 +52,24 @@ run_logged() {
   return "$rc"
 }
 
+# PID-reuse-safe liveness check for the watch locks below. kill -0 alone cannot
+# tell the original watcher from an unrelated process that inherited its PID
+# after the watcher exited. On Linux the identity is confirmed via
+# /proc/<pid>/cmdline (must mention mihomoctl or service.sh); when the probe is
+# unavailable (no /proc, unreadable) the check falls back to kill -0 only, so a
+# live watcher is never mistaken for a reused PID.
+pid_alive_watch() {
+  pid="$1"
+  [ -n "$pid" ] || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  cl="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)"
+  [ -n "$cl" ] || return 0
+  case "$cl" in
+    *mihomoctl*|*service.sh*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # ---- always-on control daemon --------------------------------------------
 # The root daemon is independent of autostart: it must stay available even
 # when autostart=off so the App can start/stop the core without root.
@@ -89,9 +107,10 @@ ensure_daemon() {
     return 0
   fi
   old_pid="$(cat "$DAEMON_WATCH_LOCK/pid" 2>/dev/null | tr -d '\r\n ')"
-  if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+  if pid_alive_watch "$old_pid"; then
     return 0
   fi
+  # Owner gone or PID reused by an unrelated process: reclaim the lock.
   rm -rf "$DAEMON_WATCH_LOCK" 2>/dev/null
   if mkdir "$DAEMON_WATCH_LOCK" 2>/dev/null; then
     daemon_supervisor
@@ -115,9 +134,10 @@ if [ "${1:-}" = "--rules-watch" ]; then
   WATCH_LOCK="$RT/rules-watch.lock"
   if ! mkdir "$WATCH_LOCK" 2>/dev/null; then
     old_pid="$(cat "$WATCH_LOCK/pid" 2>/dev/null | tr -d '\r\n ')"
-    if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+    if pid_alive_watch "$old_pid"; then
       exit 0
     fi
+    # Owner gone or PID reused by an unrelated process: reclaim the lock.
     rm -rf "$WATCH_LOCK" 2>/dev/null
     mkdir "$WATCH_LOCK" 2>/dev/null || exit 0
   fi
