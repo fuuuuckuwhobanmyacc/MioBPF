@@ -1,5 +1,7 @@
 # MioBPF 控制器（Android App）
 
+> **v2.1.1 更新（模块/控制器 v2.1.1 / 20261281）**：界面布局零改动。安全与稳定性：`RootShell` 流式输出封顶 8MiB，su 路径仅在 `uid=0` 核验后信任；daemon RPC 错误分类修复后，本地订阅源范围外拒绝在 App 侧正确显示 `path_not_allowed`（此前降级为 `internal_error`）。详见 [docs/release-notes-v2.1.1.md](release-notes-v2.1.1.md)。
+>
 > **v2.1.0 更新（模块/控制器 v2.1.0 / 20261280）**：删除独立「核心信息」二级页、`Route.Core` 与 `CoreScreen`；设置页「核心」分组第一行改为不可点击的只读「核心版本」行，右侧显示 `v1.19.35-baka.1 · 运行中/已停止`（无箭头）。异常只在副标题提示：运行中 API 不可达为黄色、`matches_pin=false` 为红色。同步删除「从 URL 更新核心」「回滚到备份核心」按钮/对话框及 `updateCore`/`rollbackCore` 路径；CLI/daemon 同样只保留 `core status`。设置页精简：代理组只留 4 个高频项，运行环境移入「通用」并更名，多个副标题缩短，关于页移除重复核心版本行且控制器/模块版本统一带 `v`，MioBPF 副标题改为「mihomo eBPF 透明代理管理器」。旧 `bin/mihomo.bak` / `data/core-meta.json` 不再读写，也不由代码主动删除；data 下旧文件升级保留，模块目录中的 `bin/mihomo.bak` 可能随安装器替换模块目录消失，需留存请先备份。
 >
 > **v1.0.23 更新（模块/控制器 v1.0.23，2026-12-19）**：免 Root UDS 守护进程（`mihomoctl daemon run`，抽象 `@miobpf_ctl`，`SO_PEERCRED` 校验 App UID，帧协议 v1 + `meta.version` 握手 + 命令白名单）；控制器新增 `DaemonClient`，状态/启停/测速/订阅/规则/日志/诊断/`api.request` 与 `metrics.proc`（仪表盘 CPU/内存）优先走 daemon，日常零 `su`、不给 App 授 Root 也可用；daemon 不可达/协议不匹配回退 RootShell，恢复后自动切回。`service.sh` 在 autostart 判断前启动常驻 daemon（单实例锁 + 崩溃退避），autostart=off 时 daemon 仍常驻供 App 启停核心；`dns-guard.sh` IPv4/IPv6 按网卡独立 MARK 并校验规则/状态；`RootShell` 超时与核心更新回滚等稳定性修复。

@@ -5,12 +5,23 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v2.1.0**（内置控制器 v2.1.0，与模块同版本号；正式发布签名）
+- 当前版本：**模块 v2.1.1**（内置控制器 v2.1.1，与模块同版本号；正式发布签名）
 - 许可证：**GPL-3.0-only**（GNU General Public License v3.0，仅限第 3 版；见 [LICENSE](LICENSE)）
 - 适用：**Android 11+ / API 30+** · arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
-## v2.1.0 更新说明
+## v2.1.1 更新说明
+
+> **升级前必读**：v2.1.1 与 v2.1.0、v2.0.0 及 v1.1.1+ 使用同一正式发布签名。从 v2.1.0 可直接刷入 v2.1.1 ZIP，配置、订阅、规则与 App 本地数据保留，内置控制器自动升级到 2.1.1（versionCode 20261281）。无破坏性改动，设置与数据面行为不变。
+
+- **错误码边界修复**：`ErrorInfo` 改用 `errors.As` 解包——被 `FetchError` 或 `%w` 链包装的错误不再在 CLI 与 daemon RPC 边界降级为 `internal_error`；M3 白名单的本地订阅拒绝正确返回 `path_not_allowed`（消息含允许目录提示）。新增 CLI 边界单测。
+- **安全加固（全项目审查修复）**：PID 复用误杀修复（发信号前核验核心进程身份，不符按已退出处理、绝不 TERM/KILL）；重定向上限 10 跳、https→http 降级拒绝、跨 host 剥除除 `User-Agent` 外全部头；本地订阅源与本地规则集源白名单限定用户存储目录（范围外拒绝 `path_not_allowed`）。
+- **模块与守护进程可靠性**：daemon 监督器快速失败熔断（连续 5 次 <10s 退出停止重启，下次会话自动恢复）；模块安装移除 `pm install -g`、init 失败经 `initPending` 标记外显；控制器 `RootShell` 输出封顶 8MiB、su 路径仅 `uid=0` 核验后信任。
+- **保持不变**：核心仍 `liuran001/mihomo v1.19.35-baka.1`（ELF SHA-256 `a05434f3…2882868`）；UI、设置界面、CLI 命令面、订阅自动更新与 eBPF 数据面无改动。
+
+完整变更、验证与下载校验见 [docs/release-notes-v2.1.1.md](docs/release-notes-v2.1.1.md)。
+
+## v2.1.0 更新说明（历史）
 
 > **升级前必读**：v2.1.0 与 v1.1.1 及之后的版本使用同一正式发布签名。从 v2.0.0 或 v1.2.1 可直接刷入 v2.1.0 ZIP，配置、订阅、规则与 App 本地数据保留，内置控制器自动升级到 2.1.0。v1.0.x 的 debug 签名 App 仍需先卸载旧 App 再刷入。
 >
@@ -277,12 +288,12 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v2.1.0.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,824,675 B |
+| [MioBPF-v2.1.1.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,829,751 B |
 
 校验（当前版本）：
 
-- `MioBPF-v2.1.0.zip`
-  `60bca42b16000e07bbd52e438949142444a7d35c7a19739fc1a2e743d9bc7ca2`
+- `MioBPF-v2.1.1.zip`
+  `0f016c3eb0ef09157c9ba443ad506c12805a41a5d920024a2e5c2df09b3192e6`
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 
@@ -323,6 +334,7 @@ bash build.sh                       # 产出模块 zip（版本号取自 module/
 | [docs/controller.md](docs/controller.md) | 控制器 App 使用说明 |
 | [docs/development.md](docs/development.md) | 架构、CLI、构建与测试、工程细节 |
 | [docs/release-signing.md](docs/release-signing.md) | 正式 Release 签名、keystore 备份/恢复与发布注意事项 |
+| [docs/release-notes-v2.1.1.md](docs/release-notes-v2.1.1.md) | v2.1.1 Release Notes（错误码边界修复、安全加固与模块可靠性） |
 | [docs/release-notes-v2.1.0.md](docs/release-notes-v2.1.0.md) | v2.1.0 Release Notes（设置页收口、核心只读状态行与写路径收口） |
 | [docs/release-notes-v2.0.0.md](docs/release-notes-v2.0.0.md) | v2.0.0 Release Notes（核心升级、自动更新与精简边界） |
 | [docs/release-notes-v1.2.1.md](docs/release-notes-v1.2.1.md) | v1.2.1 Release Notes（路由规则界面打磨与下载校验） |
