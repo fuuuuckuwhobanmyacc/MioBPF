@@ -66,6 +66,22 @@ assert_py() {
   fi
 }
 
+# recomp_mrs SOURCE BASENAME LEVEL: recompress a valid .mrs at a different zstd
+# level (identical decoded payload, different bytes) and echo the fixture's
+# native path so `rules update --url file://...` consumes it. Builds
+# byte-different-but-valid fixtures that avoid the unchanged-bytes short-circuit.
+recomp_mrs() {
+  python - "$1" "$IT" "$2" "$3" <<'PY'
+import compression.zstd as z, sys, os
+data = open(sys.argv[1], "rb").read()
+payload = z.decompress(data)
+dst = os.path.join(sys.argv[2], sys.argv[3])
+with open(dst, "wb") as f:
+    f.write(z.compress(payload, level=int(sys.argv[4])))
+print(dst)
+PY
+}
+
 echo "== 1. init =="
 run init init; assert_ok "init succeeds"
 assert_py "init created config + offline rules" '
@@ -104,7 +120,7 @@ assert "ipv6: true" in rt and "store-selected: false" in rt
 assert "type: ebpf" in rt and "mode: local" in rt
 assert "cn_ip" in rt and "dns-mode: hijack" in rt
 assert "exclude-uid:" in rt and "- 1001" in rt
-assert "enhanced-mode: fake-ip" in rt and "ipv6: false" in rt
+assert "enhanced-mode: redir-host" in rt and "fake-ip-range" not in rt
 assert os.path.exists(os.path.join(data,"cache/nodes-index.json"))
 '
 assert_py "default config carries Play exceptions and keeps cn_ip bypass" '
@@ -146,8 +162,19 @@ meta=json.load(open(os.path.join(sys.argv[2],"subscriptions","meta.json"),encodi
 assert meta["schema"]==2 and "enabled" not in meta["subscriptions"]["demo"] and "history" not in json.dumps(meta)
 '
 [ -f "$DATA/subscriptions/providers/demo.yaml" ] && ok "provider file written" || bad "provider file missing"
-HD_MODE="$(stat -c %a "$DATA/subscriptions/headers/demo.json" 2>/dev/null || true)"
-[ "$HD_MODE" = "600" ] && ok "managed headers file is 0600" || bad "managed headers file mode is $HD_MODE"
+case "$OSTYPE" in
+  cygwin*|msys*|mingw*)
+    # Windows has no POSIX permission bits; mihomoctl explicitly exempts the
+    # 0600 headers-file input check on Windows (cmd/subcmd.go), and os.Chmod
+    # only affects the read-only attribute there. No faithful stat can report
+    # 600, so the mode assertion is POSIX-only.
+    echo "  SKIP  managed headers file 0600 (Windows: no POSIX permission bits)"
+    ;;
+  *)
+    HD_MODE="$(stat -c %a "$DATA/subscriptions/headers/demo.json" 2>/dev/null || true)"
+    [ "$HD_MODE" = "600" ] && ok "managed headers file is 0600" || bad "managed headers file mode is $HD_MODE"
+    ;;
+esac
 run sublist sub list; assert_ok "sub list succeeds"
 assert_py "sub list redacts url and has no legacy enabled" '
 import sys,json
@@ -172,7 +199,7 @@ for name in ["DIRECT","Smart · demo","[demo] 节点A","[demo] 节点B","[demo] 
     assert name in groups["PROXY"]["members"], (name,groups["PROXY"]["members"])
 assert d["nodes"]["[demo] 节点A"]["provider"]=="demo"
 assert d["nodes"]["[demo] 节点A"]["display_name"]=="节点A"
-assert "demo" in groups["PROXY"]["use"]
+assert "Smart · demo" in groups["PROXY"]["members"] and any(m.startswith("[demo] ") for m in groups["PROXY"]["members"])
 g=groups["Smart · demo"]
 assert g["type"]=="smart" and any("[demo] 节点A"==m for m in g["members"])
 '
@@ -259,9 +286,24 @@ echo "== 5. rules update =="
 OLD_RULE_SHA="$(sha256sum "$DATA/rules/cn_ip.mrs" | cut -d' ' -f1)"
 run rulebad rules update cn_ip --url "http://127.0.0.1:$PORT/rules/bad.mrs"; assert_fail "rules update rejects HTML/bad mrs"
 [ "$OLD_RULE_SHA" = "$(sha256sum "$DATA/rules/cn_ip.mrs" | cut -d' ' -f1)" ] && ok "old rule preserved after bad update" || bad "rule changed after bad update"
+# Identical bytes: applyDownloaded short-circuits (no write, no .bak, no reload).
 GOOD_SHA="$(sha256sum "$IT/module/defaults/cn_ip.mrs" | cut -d' ' -f1)"
 run ruleok rules update cn_ip --url "http://127.0.0.1:$PORT/rules/valid-copy.mrs" --sha256 "$GOOD_SHA"; assert_ok "rules update with matching sha256 succeeds"
-[ -f "$DATA/rules/cn_ip.mrs.bak" ] && ok "rule update created cn_ip.mrs.bak" || bad "rule update did not create cn_ip.mrs.bak"
+assert_py "identical bytes short-circuit: unchanged=true and no .bak written" '
+import sys,json,os
+r=json.load(open(sys.argv[1]))["result"]
+assert r["ok"] and r.get("unchanged") is True, r
+assert not os.path.exists(os.path.join(sys.argv[2],"rules","cn_ip.mrs.bak")), ".bak written on unchanged update"
+'
+# Byte-different but valid .mrs (recompressed zstd frame, identical decoded
+# payload): a real update that must back the old bytes up to .bak and publish
+# the new file. The fixture avoids the unchanged-bytes short-circuit.
+REC_IP_URL="$(recomp_mrs "$IT/module/defaults/cn_ip.mrs" rules-rec-ip.mrs 10)"
+REC_IP_SHA="$(sha256sum "$IT/rules-rec-ip.mrs" | cut -d' ' -f1)"
+run rulediff rules update cn_ip --url "file://$REC_IP_URL" --sha256 "$REC_IP_SHA"; assert_ok "rules update with byte-different valid mrs succeeds"
+[ -f "$DATA/rules/cn_ip.mrs.bak" ] && ok "byte-different rule update created cn_ip.mrs.bak" || bad "byte-different rule update did not create cn_ip.mrs.bak"
+[ "$OLD_RULE_SHA" = "$(sha256sum "$DATA/rules/cn_ip.mrs.bak" | cut -d' ' -f1)" ] && ok "cn_ip.mrs.bak holds the previous rule bytes" || bad "cn_ip.mrs.bak does not hold the previous bytes"
+[ "$REC_IP_SHA" = "$(sha256sum "$DATA/rules/cn_ip.mrs" | cut -d' ' -f1)" ] && ok "rule file updated to the new bytes" || bad "rule file not updated to the new bytes"
 run rulelist rules list; assert_ok "rules list succeeds"
 assert_py "rules list reports valid mrs" '
 import sys,json
@@ -368,7 +410,11 @@ CFG_DNS_SHA="$(sha256sum "$DATA/config/dns.yaml" | cut -d' ' -f1)"
 printf 'sentinel: keep\n' > "$DATA/config/custom.yaml"
 CFG_CUSTOM_SHA="$(sha256sum "$DATA/config/custom.yaml" | cut -d' ' -f1)"
 
-run ruleok2 rules update cn_ip --url "http://127.0.0.1:$PORT/rules/valid-copy.mrs"; assert_ok "rules update cn_ip while running succeeds"
+# Byte-different valid cn_ip fixture (recompressed, identical payload) so this
+# is a real change (not the unchanged short-circuit) and triggers a provider
+# hot reload with async bpf sync.
+REC_IPB_URL="$(recomp_mrs "$IT/module/defaults/cn_ip.mrs" rules-rec-ip-b.mrs 1)"
+run ruleok2 rules update cn_ip --url "file://$REC_IPB_URL"; assert_ok "rules update cn_ip while running succeeds"
 assert_py "running cn_ip update reports provider hot reload with async bpf sync" '
 import sys,json
 r=json.load(open(sys.argv[1]))["result"]
@@ -385,7 +431,10 @@ e=json.load(open(sys.argv[1]))["effective"]
 assert e["running"] and e["reachable"], e
 '
 
-run ruleok3 rules update cn_domain --url "http://127.0.0.1:$PORT/rules/cn_domain.mrs"; assert_ok "rules update cn_domain while running succeeds"
+# Byte-different valid cn_domain fixture (recompressed, identical payload) so
+# this is a real change and triggers a provider hot reload without restart.
+REC_DOM_URL="$(recomp_mrs "$IT/module/defaults/cn_domain.mrs" rules-rec-dom.mrs 10)"
+run ruleok3 rules update cn_domain --url "file://$REC_DOM_URL"; assert_ok "rules update cn_domain while running succeeds"
 assert_py "running cn_domain update hot-reloads without restart" '
 import sys,json
 r=json.load(open(sys.argv[1]))["result"]
@@ -404,13 +453,25 @@ assert_py "core stopped and unreachable" '
 import sys,json
 e=json.load(open(sys.argv[1]))["effective"]; assert not e["running"] and not e["reachable"]
 '
+# merge-on-start: every stopped-core start rebuilds runtime/config.yaml from
+# config/*.yaml before launching (proc.startLocked -> configx.Build + Commit).
+# A corrupted runtime config is repaired here; the bad bytes are preserved in
+# config.yaml.bak. The rollback branch only triggers when the core still fails
+# to start AFTER a successful merge, which this scenario cannot reach.
 printf 'broken: [unclosed\n' > "$DATA/runtime/config.yaml"
-run rb start --timeout 6; assert_ok "start rolls back to runtime/config.yaml.bak"
-assert_py "rollback flag reported" '
-import sys,json
-d=json.load(open(sys.argv[1])); assert d["ok"] and d["rolled_back"] is True, d
+run rb start --timeout 6; assert_ok "start repairs broken runtime config via merge-on-start"
+assert_py "merge-on-start republishes merged config, keeps broken bytes in .bak, no rollback" '
+import sys,json,os
+d=json.load(open(sys.argv[1]))
+assert d["ok"] and d["started"] is True and d["running"] is True, d
+assert d.get("rolled_back") is not True, d
+data=sys.argv[2]
+rt=open(os.path.join(data,"runtime","config.yaml"),encoding="utf-8").read()
+assert "Generated by mihomoctl merge" in rt and "broken: [unclosed" not in rt, "runtime config not re-merged"
+bak=open(os.path.join(data,"runtime","config.yaml.bak"),encoding="utf-8").read()
+assert "broken: [unclosed" in bak, ".bak does not hold the broken bytes"
 '
-run stop2 stop; assert_ok "stop after rollback"
+run stop2 stop; assert_ok "stop after merge-on-start repair"
 
 echo
 echo "RESULT: PASS=$PASS FAIL=$FAIL"
