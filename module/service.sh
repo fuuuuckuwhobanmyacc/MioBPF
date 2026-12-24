@@ -77,17 +77,52 @@ pid_alive_watch() {
 DAEMON_WATCH_LOCK="$RT/daemon-watch.lock"
 DAEMON_PID_FILE="$RT/daemon.pid"
 
+# Fast-failure circuit breaker for the supervisor: a daemon that exits in under
+# DAEMON_FAST_FAIL_SECS counts as a fast failure; DAEMON_MAX_FAST_FAILS
+# consecutive fast failures stop the restart loop and leave a marker file so the
+# broken daemon cannot loop forever (battery drain / log spam). Any run that
+# survives DAEMON_FAST_FAIL_SECS is stable and resets the counter. The marker
+# is cleared when a new supervisor session starts (next service.sh run, e.g.
+# after a reboot), so a fresh boot always gets a fresh attempt.
+DAEMON_FAST_FAIL_SECS=10
+DAEMON_MAX_FAST_FAILS=5
+DAEMON_CIRCUIT_FILE="$RT/daemon-circuit-open"
+
 daemon_supervisor() {
   (
     trap '' HUP
     backoff=1
+    fast_fails=0
+    rm -f "$DAEMON_CIRCUIT_FILE" 2>/dev/null
     while true; do
+      start_ts=$(date +%s 2>/dev/null)
+      case "$start_ts" in ''|*[!0-9]*) start_ts="" ;; esac
       "$CTL" daemon run >> "$LOG" 2>&1 &
       dpid=$!
       echo "$dpid" > "$DAEMON_PID_FILE" 2>/dev/null
       wait "$dpid"
       rc=$?
       rm -f "$DAEMON_PID_FILE" 2>/dev/null
+      end_ts=$(date +%s 2>/dev/null)
+      case "$end_ts" in ''|*[!0-9]*) end_ts="" ;; esac
+      if [ -n "$start_ts" ] && [ -n "$end_ts" ]; then
+        ran=$((end_ts - start_ts))
+        if [ "$ran" -lt "$DAEMON_FAST_FAIL_SECS" ]; then
+          fast_fails=$((fast_fails + 1))
+          log "daemon fast failure $fast_fails/$DAEMON_MAX_FAST_FAILS: exited rc=$rc after ${ran}s"
+          if [ "$fast_fails" -ge "$DAEMON_MAX_FAST_FAILS" ]; then
+            log "CIRCUIT OPEN: daemon exited within ${DAEMON_FAST_FAIL_SECS}s $fast_fails times; stopping restarts"
+            : > "$DAEMON_CIRCUIT_FILE"
+            exit 1
+          fi
+        else
+          # Stable run: reset the fast-failure counter.
+          if [ "$fast_fails" -ne 0 ]; then
+            log "daemon stable for ${ran}s; resetting fast-failure counter"
+          fi
+          fast_fails=0
+        fi
+      fi
       log "daemon exited rc=$rc; restarting in ${backoff}s"
       sleep "$backoff"
       if [ "$backoff" -lt 30 ]; then
