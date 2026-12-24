@@ -3,8 +3,9 @@ package rulesx
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -30,13 +31,17 @@ func writeRuleSources(t *testing.T, p paths.Paths, sources map[string]string) {
 	}
 }
 
+// writeRuleFile stages fixture bytes behind an httptest server and returns
+// its URL. Local file:// sources are allowlisted to user storage dirs (#011),
+// so test sources use the HTTP surface (same pattern as lock_test.go).
 func writeRuleFile(t *testing.T, p paths.Paths, name string, data []byte) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), name+".mrs")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatalf("write source rule: %v", err)
-	}
-	return path
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(data)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL + "/" + name + ".mrs"
 }
 
 func seedRule(t *testing.T, p paths.Paths, name string, data []byte) {
@@ -90,14 +95,15 @@ func resultByName(t *testing.T, out *DueOutcome, name string) *UpdateResult {
 
 func TestApplyUnchangedSkipsWriteAndRestart(t *testing.T) {
 	oldBytes := fakeMRS(0x61)
-	p, _ := stageRuleUpdate(t, "cn_ip", oldBytes, oldBytes)
+	p, src := stageRuleUpdate(t, "cn_ip", oldBytes, oldBytes)
 	if err := os.Remove(p.RuleFile("cn_ip") + ".bak"); err != nil && !os.IsNotExist(err) {
 		t.Fatalf("remove pre-existing bak: %v", err)
 	}
-	// stageRuleUpdate wrote src only; write same content to target.
+	// The staged source serves identical bytes over HTTP; seed the target
+	// with the same content so the unchanged-bytes short-circuit applies.
 	seedRule(t, p, "cn_ip", oldBytes)
 	ops, reloaded := autoTestOps()
-	res, err := updateOne(p, "cn_ip", p.RuleFile("cn_ip"), "", ops)
+	res, err := updateOne(p, "cn_ip", src, "", ops)
 	if err != nil {
 		t.Fatalf("updateOne: %v", err)
 	}

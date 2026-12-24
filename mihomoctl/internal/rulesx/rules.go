@@ -16,6 +16,7 @@ import (
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/fetchx"
 	"mihomoctl/internal/fsx"
+	"mihomoctl/internal/localpath"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
 	"mihomoctl/internal/redact"
@@ -91,6 +92,10 @@ var defaultRuntimeOps = runtimeOps{
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$`)
 
+// localRuleMaxBytes caps a local rule-set file read. It matches the HTTP
+// branch's MaxBytes so both transports enforce the same limit.
+const localRuleMaxBytes = 64 << 20
+
 func normalizeName(name string) string {
 	return strings.TrimSuffix(strings.TrimSpace(name), ".mrs")
 }
@@ -158,15 +163,17 @@ func fetchRule(p paths.Paths, src, expectedSHA string, allowProxy bool) ([]byte,
 		}
 		data, mode = buf, usedMode
 	} else {
-		local := strings.TrimPrefix(src, "file://")
-		if strings.Contains(local, "://") {
-			return nil, "", errs.New(errs.CodeUsage, "unsupported rule source scheme")
+		// #011: local rule sources are allowlisted to user storage directories
+		// before anything touches the filesystem — the same shared hardening as
+		// subscription sources (localpath, single implementation). Production
+		// always passes the fixed localpath.AllowedRoots; there is no
+		// environment or config override, so a tampered sources.json cannot
+		// widen the readable surface.
+		var lerr error
+		data, lerr = readLocalRuleSet(src, localpath.AllowedRoots, localRuleMaxBytes)
+		if lerr != nil {
+			return nil, "", lerr
 		}
-		buf, err := os.ReadFile(local)
-		if err != nil {
-			return nil, "", errs.Wrap(errs.CodeFetch, err, "read local rule set")
-		}
-		data = buf
 	}
 	if err := ValidateMRS(data); err != nil {
 		return nil, "", err
@@ -178,6 +185,53 @@ func fetchRule(p paths.Paths, src, expectedSHA string, allowProxy bool) ([]byte,
 		}
 	}
 	return data, mode, nil
+}
+
+// readLocalRuleSet reads one local rule-set source (bare path or file:// URL).
+// The shared localpath.OpenAndRead validates against roots (file:// decoded
+// exactly once, cleaned path inside an allowed root, symlink-resolved target
+// re-checked inside the same roots), opens the file once, re-validates after
+// open (TOCTOU guard), and reads the content from the open fd only, capped at
+// maxBytes. Production always passes the fixed localpath.AllowedRoots and
+// localRuleMaxBytes; roots and maxBytes are injectable for tests (no
+// environment backdoor exists).
+func readLocalRuleSet(src string, roots []string, maxBytes int64) ([]byte, error) {
+	data, rej := localpath.OpenAndRead(src, roots, maxBytes)
+	if rej != nil {
+		return nil, ruleRejectError(rej, roots)
+	}
+	return data, nil
+}
+
+// ruleRejectError formats a shared-localpath rejection for the rule-set
+// surface, mirroring the subscription fix's error shape (explicit machine
+// code + Chinese guidance naming the allowed directories).
+func ruleRejectError(rej *localpath.Reject, roots []string) error {
+	joined := strings.Join(roots, ", ")
+	switch rej.Kind {
+	case localpath.KindEmpty:
+		return errs.New(errs.CodeUsage, "empty local rule set path")
+	case localpath.KindEncoding:
+		return errs.New(errs.CodeUsage, "invalid file:// URL encoding in local rule set source")
+	case localpath.KindScheme:
+		return errs.New(errs.CodeUsage, "unsupported rule source scheme")
+	case localpath.KindNUL:
+		return errs.New(errs.CodeUsage, "local rule set path contains a NUL byte")
+	case localpath.KindOutside:
+		return errs.New("path_not_allowed",
+			"本地规则集文件需放在用户存储目录内（允许目录：%s）；路径 %s 不在允许范围内",
+			joined, rej.Path)
+	case localpath.KindSymlink:
+		return errs.New("path_not_allowed",
+			"本地规则集文件需放在用户存储目录内（允许目录：%s）；路径 %s 经符号链接解析后指向允许范围之外",
+			joined, rej.Path)
+	case localpath.KindTooLarge:
+		return errs.New(errs.CodeFetch, "local rule set file too large")
+	case localpath.KindRead:
+		return errs.Wrap(errs.CodeFetch, rej.Err, "read local rule set")
+	default: // KindMissing / KindOpen / KindNotRegular
+		return errs.New(errs.CodeNotFound, "local rule set file not found: %s", rej.Path)
+	}
 }
 
 func reloadRule(p paths.Paths, name string) error {

@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -17,6 +15,7 @@ import (
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/fetchx"
 	"mihomoctl/internal/httpc"
+	"mihomoctl/internal/localpath"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
 )
@@ -34,72 +33,42 @@ const (
 )
 
 // localSubAllowedRoots is the fixed production allowlist for local
-// subscription sources: only Android user-writable storage directories.
-// Everything else — module data dirs, /data/local/tmp, /data/adb,
-// /data/system, /data/data, /proc, /sys — is rejected. Deliberately not
-// overridable (no environment variable, no config key) so a tampered config
-// cannot widen the readable surface.
-var localSubAllowedRoots = []string{"/sdcard/", "/storage/emulated/0/"}
+// subscription sources (M3). It aliases the shared localpath.AllowedRoots so
+// subscriptions and rule sets (#011) enforce the identical roots from one
+// source. Deliberately not overridable (no environment variable, no config
+// key) so a tampered config cannot widen the readable surface.
+var localSubAllowedRoots = localpath.AllowedRoots
 
-// pathWithinRoots reports whether p lies strictly inside one of roots. Each
-// root is normalized to a directory prefix ending in the separator, so the
-// root directory itself and lookalike prefixes ("/sdcardX/...") never match.
-func pathWithinRoots(p string, roots []string) bool {
-	sep := string(filepath.Separator)
-	for _, root := range roots {
-		r := filepath.Clean(root)
-		if !strings.HasSuffix(r, sep) {
-			r += sep
-		}
-		if strings.HasPrefix(p, r) {
-			return true
-		}
-	}
-	return false
-}
-
-// validateLocalSubPath normalizes a local subscription source and enforces
-// the allowlist (M3 fix). file:// sources are percent-decoded before
-// normalization so %2e%2e cannot smuggle traversal past Clean (decoding
-// happens exactly once: double-encoded input stays literal). The cleaned path
-// must be inside an allowed root, and its symlink-resolved target must be
-// inside the same roots, so a symlink cannot escape user storage. roots is
-// injectable for tests; production always passes localSubAllowedRoots.
-func validateLocalSubPath(src string, roots []string) (string, error) {
-	s := strings.TrimSpace(src)
-	if s == "" {
-		return "", fetchErr(false, errs.CodeUsage, "empty local subscription path")
-	}
-	if strings.HasPrefix(s, "file://") {
-		s = strings.TrimPrefix(s, "file://")
-		decoded, derr := url.PathUnescape(s)
-		if derr != nil {
-			return "", fetchErr(false, errs.CodeUsage, "invalid file:// URL encoding in local subscription source")
-		}
-		s = decoded
-	}
-	if strings.Contains(s, "://") {
-		return "", fetchErr(false, errs.CodeUsage, "unsupported subscription scheme")
-	}
-	if strings.ContainsRune(s, 0) {
-		return "", fetchErr(false, errs.CodeUsage, "local subscription path contains a NUL byte")
-	}
-	clean := filepath.Clean(s)
-	if !pathWithinRoots(clean, roots) {
-		return "", fetchErr(false, "path_not_allowed",
+// subscriptionRejectError formats a shared-localpath rejection for the
+// subscription surface. Messages and codes are verbatim the M3 fix's
+// wording; all rejections are non-retryable (auto never proxies a local read
+// retry).
+func subscriptionRejectError(rej *localpath.Reject, roots []string) error {
+	joined := strings.Join(roots, ", ")
+	switch rej.Kind {
+	case localpath.KindEmpty:
+		return fetchErr(false, errs.CodeUsage, "empty local subscription path")
+	case localpath.KindEncoding:
+		return fetchErr(false, errs.CodeUsage, "invalid file:// URL encoding in local subscription source")
+	case localpath.KindScheme:
+		return fetchErr(false, errs.CodeUsage, "unsupported subscription scheme")
+	case localpath.KindNUL:
+		return fetchErr(false, errs.CodeUsage, "local subscription path contains a NUL byte")
+	case localpath.KindOutside:
+		return fetchErr(false, "path_not_allowed",
 			"本地订阅文件需放在用户存储目录内（允许目录：%s）；路径 %s 不在允许范围内",
-			strings.Join(roots, ", "), clean)
-	}
-	resolved, rerr := filepath.EvalSymlinks(clean)
-	if rerr != nil {
-		return "", fetchErr(false, errs.CodeNotFound, "local subscription file not found: %s", clean)
-	}
-	if !pathWithinRoots(resolved, roots) {
-		return "", fetchErr(false, "path_not_allowed",
+			joined, rej.Path)
+	case localpath.KindSymlink:
+		return fetchErr(false, "path_not_allowed",
 			"本地订阅文件需放在用户存储目录内（允许目录：%s）；路径 %s 经符号链接解析后指向允许范围之外",
-			strings.Join(roots, ", "), clean)
+			joined, rej.Path)
+	case localpath.KindTooLarge:
+		return fetchErr(false, errs.CodeFetch, "local subscription file too large")
+	case localpath.KindRead:
+		return fetchErr(false, errs.CodeFetch, "read local subscription: %v", rej.Err)
+	default: // KindMissing / KindOpen / KindNotRegular
+		return fetchErr(false, errs.CodeNotFound, "local subscription file not found: %s", rej.Path)
 	}
-	return clean, nil
 }
 
 type fetched struct {
@@ -244,40 +213,17 @@ func fetchAttempt(p paths.Paths, src string, headers map[string]string, route fe
 		}, nil
 	}
 
-	// M3 fix: local sources are allowlisted to user storage directories
-	// before anything touches the filesystem.
-	clean, verr := validateLocalSubPath(src, localSubAllowedRoots)
-	if verr != nil {
-		return nil, verr
-	}
-	f, err := os.Open(clean)
-	if err != nil {
-		return nil, fetchErr(false, errs.CodeNotFound, "local subscription file not found: %s", clean)
-	}
-	defer f.Close()
-	// TOCTOU guard (post-open recheck): re-run the full validation against the
-	// opened path. If the path was swapped (e.g. turned into a symlink pointing
-	// outside user storage) between validation and open, the recheck rejects it
-	// and the already-open fd is closed unread. Content is read from the fd,
-	// never re-opened by path. Chosen over O_NOFOLLOW because O_NOFOLLOW is
-	// Linux-only (would need build-tagged opens, diverging host from Android)
-	// and only guards the final path component anyway; see the task report.
-	if _, verr := validateLocalSubPath(clean, localSubAllowedRoots); verr != nil {
-		return nil, verr
-	}
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() {
-		return nil, fetchErr(false, errs.CodeNotFound, "local subscription file not found: %s", clean)
-	}
-	if st.Size() > localSubMaxBytes {
-		return nil, fetchErr(false, errs.CodeFetch, "local subscription file too large")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, localSubMaxBytes+1))
-	if err != nil {
-		return nil, fetchErr(false, errs.CodeFetch, "read local subscription: %v", err)
-	}
-	if int64(len(data)) > localSubMaxBytes {
-		return nil, fetchErr(false, errs.CodeFetch, "local subscription file too large")
+	// M3 fix (#011 shared implementation): local sources are allowlisted to
+	// user storage directories before anything touches the filesystem, and the
+	// content is read from the open fd only after a post-open revalidation
+	// (TOCTOU guard). The shared localpath.OpenAndRead is the single read
+	// implementation also used by rulesx. Chosen over O_NOFOLLOW because
+	// O_NOFOLLOW is Linux-only (would need build-tagged opens, diverging host
+	// from Android) and only guards the final path component anyway; see the
+	// task report.
+	data, rej := localpath.OpenAndRead(src, localSubAllowedRoots, localSubMaxBytes)
+	if rej != nil {
+		return nil, subscriptionRejectError(rej, localSubAllowedRoots)
 	}
 	return &fetched{data: data, kind: "local"}, nil
 }

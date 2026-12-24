@@ -2,6 +2,8 @@ package rulesx
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,11 +42,14 @@ func stageRuleUpdate(t *testing.T, name string, oldBytes, newBytes []byte) (path
 	if err := os.WriteFile(p.RuleFile(name), oldBytes, 0o600); err != nil {
 		t.Fatalf("write old rule: %v", err)
 	}
-	src := filepath.Join(t.TempDir(), "new-rule.mrs")
-	if err := os.WriteFile(src, newBytes, 0o600); err != nil {
-		t.Fatalf("write new rule: %v", err)
-	}
-	return p, src
+	// Local file:// sources are allowlisted to user storage dirs (#011), so
+	// the staged source is served over HTTP instead of a bare temp path.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(newBytes)
+	}))
+	t.Cleanup(srv.Close)
+	return p, srv.URL + "/new-rule.mrs"
 }
 
 func readFile(t *testing.T, path string) []byte {

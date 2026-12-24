@@ -68,8 +68,9 @@ assert_py() {
 
 # recomp_mrs SOURCE BASENAME LEVEL: recompress a valid .mrs at a different zstd
 # level (identical decoded payload, different bytes) and echo the fixture's
-# native path so `rules update --url file://...` consumes it. Builds
-# byte-different-but-valid fixtures that avoid the unchanged-bytes short-circuit.
+# file name; the fixture server serves it at /rules/rec/<name> for
+# `rules update --url http://...`. Local file:// rule sources are allowlisted
+# to user storage dirs (#011), so integration fixtures use the HTTP surface.
 # Dependency: requires Python 3.14+ (uses the stdlib `compression.zstd` module).
 recomp_mrs() {
   python - "$1" "$IT" "$2" "$3" <<'PY'
@@ -79,7 +80,7 @@ payload = z.decompress(data)
 dst = os.path.join(sys.argv[2], sys.argv[3])
 with open(dst, "wb") as f:
     f.write(z.compress(payload, level=int(sys.argv[4])))
-print(dst)
+print(sys.argv[3])
 PY
 }
 
@@ -299,12 +300,21 @@ assert not os.path.exists(os.path.join(sys.argv[2],"rules","cn_ip.mrs.bak")), ".
 # Byte-different but valid .mrs (recompressed zstd frame, identical decoded
 # payload): a real update that must back the old bytes up to .bak and publish
 # the new file. The fixture avoids the unchanged-bytes short-circuit.
-REC_IP_URL="$(recomp_mrs "$IT/module/defaults/cn_ip.mrs" rules-rec-ip.mrs 10)"
-REC_IP_SHA="$(sha256sum "$IT/rules-rec-ip.mrs" | cut -d' ' -f1)"
-run rulediff rules update cn_ip --url "file://$REC_IP_URL" --sha256 "$REC_IP_SHA"; assert_ok "rules update with byte-different valid mrs succeeds"
+REC_IP_NAME="$(recomp_mrs "$IT/module/defaults/cn_ip.mrs" rules-rec-ip.mrs 10)"
+REC_IP_SHA="$(sha256sum "$IT/$REC_IP_NAME" | cut -d' ' -f1)"
+run rulediff rules update cn_ip --url "http://127.0.0.1:$PORT/rules/rec/$REC_IP_NAME" --sha256 "$REC_IP_SHA"; assert_ok "rules update with byte-different valid mrs succeeds"
 [ -f "$DATA/rules/cn_ip.mrs.bak" ] && ok "byte-different rule update created cn_ip.mrs.bak" || bad "byte-different rule update did not create cn_ip.mrs.bak"
 [ "$OLD_RULE_SHA" = "$(sha256sum "$DATA/rules/cn_ip.mrs.bak" | cut -d' ' -f1)" ] && ok "cn_ip.mrs.bak holds the previous rule bytes" || bad "cn_ip.mrs.bak does not hold the previous bytes"
 [ "$REC_IP_SHA" = "$(sha256sum "$DATA/rules/cn_ip.mrs" | cut -d' ' -f1)" ] && ok "rule file updated to the new bytes" || bad "rule file not updated to the new bytes"
+# #011: local rule sources are allowlisted to user storage dirs; a file://
+# source outside them is rejected before any filesystem access.
+run ruledeny rules update cn_ip --url "file:///data/local/tmp/evil.mrs"; assert_fail "rules update rejects file:// rule source outside user storage"
+assert_py "allowlist rejection carries path_not_allowed code" '
+import sys,json
+d=json.load(open(sys.argv[1]))
+assert d["ok"] is False and d["error"]["code"]=="path_not_allowed", d
+'
+[ "$REC_IP_SHA" = "$(sha256sum "$DATA/rules/cn_ip.mrs" | cut -d' ' -f1)" ] && ok "rejected rule source left the rule file untouched" || bad "rejected rule source modified the rule file"
 run rulelist rules list; assert_ok "rules list succeeds"
 assert_py "rules list reports valid mrs" '
 import sys,json
@@ -414,8 +424,8 @@ CFG_CUSTOM_SHA="$(sha256sum "$DATA/config/custom.yaml" | cut -d' ' -f1)"
 # Byte-different valid cn_ip fixture (recompressed, identical payload) so this
 # is a real change (not the unchanged short-circuit) and triggers a provider
 # hot reload with async bpf sync.
-REC_IPB_URL="$(recomp_mrs "$IT/module/defaults/cn_ip.mrs" rules-rec-ip-b.mrs 1)"
-run ruleok2 rules update cn_ip --url "file://$REC_IPB_URL"; assert_ok "rules update cn_ip while running succeeds"
+REC_IPB_NAME="$(recomp_mrs "$IT/module/defaults/cn_ip.mrs" rules-rec-ip-b.mrs 1)"
+run ruleok2 rules update cn_ip --url "http://127.0.0.1:$PORT/rules/rec/$REC_IPB_NAME"; assert_ok "rules update cn_ip while running succeeds"
 assert_py "running cn_ip update reports provider hot reload with async bpf sync" '
 import sys,json
 r=json.load(open(sys.argv[1]))["result"]
@@ -434,8 +444,8 @@ assert e["running"] and e["reachable"], e
 
 # Byte-different valid cn_domain fixture (recompressed, identical payload) so
 # this is a real change and triggers a provider hot reload without restart.
-REC_DOM_URL="$(recomp_mrs "$IT/module/defaults/cn_domain.mrs" rules-rec-dom.mrs 10)"
-run ruleok3 rules update cn_domain --url "file://$REC_DOM_URL"; assert_ok "rules update cn_domain while running succeeds"
+REC_DOM_NAME="$(recomp_mrs "$IT/module/defaults/cn_domain.mrs" rules-rec-dom.mrs 10)"
+run ruleok3 rules update cn_domain --url "http://127.0.0.1:$PORT/rules/rec/$REC_DOM_NAME"; assert_ok "rules update cn_domain while running succeeds"
 assert_py "running cn_domain update hot-reloads without restart" '
 import sys,json
 r=json.load(open(sys.argv[1]))["result"]

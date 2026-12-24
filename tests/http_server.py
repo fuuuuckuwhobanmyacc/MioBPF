@@ -8,6 +8,7 @@ from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULTS = os.path.join(REPO, "module", "defaults")
+IT = os.path.join(REPO, "build", "it")
 flip = {"n": 0}
 flaky = {"n": 0}
 
@@ -103,6 +104,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/rules/cn_domain.mrs":
             self._binary(os.path.join(DEFAULTS, "cn_domain.mrs"))
+            return
+        if path.startswith("/rules/rec/"):
+            # Runtime fixtures written into build/it by the integration script
+            # (e.g. recompressed .mrs files). Local file:// rule sources are
+            # allowlisted to user storage dirs (#011), so runtime fixtures are
+            # served over HTTP instead. Basename-sanitized, .mrs only.
+            name = os.path.basename(path)
+            full = os.path.join(IT, name)
+            if name.endswith(".mrs") and os.path.isfile(full):
+                self._binary(full)
+            else:
+                self._send(404, "not found")
             return
         if path == "/rules/bad.mrs":
             self._send(200, "<html>bad rule</html>", "text/html")
