@@ -16,6 +16,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 	"mihomoctl/internal/apppolicy"
+	"mihomoctl/internal/breakerx"
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/fsx"
 	"mihomoctl/internal/iface"
@@ -259,6 +260,9 @@ func build(p paths.Paths, validate bool) (*BuildResult, error) {
 	}
 	res.AppPolicy = appRes
 	res.Warnings = append(res.Warnings, appRes.Warnings...)
+	if w := applyBreakerFallback(p, merged, appRes); w != "" {
+		res.Warnings = append(res.Warnings, w)
+	}
 	customWarnings, customErr := injectCustomRules(merged, p)
 	if customErr != nil {
 		return nil, customErr
@@ -452,4 +456,21 @@ func ControllerFromDisk(p paths.Paths) (string, string) {
 func MustJSON(v any) string {
 	b, _ := json.MarshalIndent(v, "", "  ")
 	return string(b)
+}
+
+// applyBreakerFallback applies the pre-stage-2 full-exclusion fallback when
+// the protection circuit breaker is tripped (task #021, v3 stage 3): every
+// build re-applies it so later merges cannot silently switch back. It returns
+// the warning to record ("" when nothing was applied). A corrupt breaker state
+// degrades to "not tripped" with a warning instead of fabricating state.
+func applyBreakerFallback(p paths.Paths, merged map[string]any, appRes *apppolicy.Resolution) string {
+	bst, berr := breakerx.LoadState(p.BreakerState())
+	if berr != nil {
+		return "circuit breaker state unreadable; full-exclusion fallback not applied: " + berr.Error()
+	}
+	if bst == nil || !bst.Tripped {
+		return ""
+	}
+	apppolicy.ApplyCircuitBreakerFallback(appRes, merged)
+	return "circuit breaker active: full-exclusion fallback (uid 0 + 0:9999) applied"
 }

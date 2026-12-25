@@ -93,6 +93,20 @@ func (p Paths) EffectiveState() string { return filepath.Join(p.RuntimeDir, "eff
 func (p Paths) StoppedMarker() string  { return filepath.Join(p.RuntimeDir, "stopped") }
 func (p Paths) CircuitMarker() string  { return filepath.Join(p.RuntimeDir, "circuit-open") }
 func (p Paths) TxJournal() string      { return filepath.Join(p.RuntimeDir, "tx.journal") }
+
+// Circuit breaker state and signal feed (task #021, v3 stage 3). The breaker
+// state is the persisted tripped/cooldown/reset record; the event feed is the
+// append-only JSONL the sliding-window evaluation reads. They live in cache/
+// next to the other breaker-adjacent metadata. Note this is distinct from the
+// RuntimeDir circuit-open marker, which is service.sh's daemon fast-failure
+// circuit and unrelated to the protection breaker.
+func (p Paths) BreakerState() string { return filepath.Join(p.CacheDir(), "circuit-breaker.json") }
+func (p Paths) BreakerEvents() string {
+	return filepath.Join(p.CacheDir(), "breaker-events.jsonl")
+}
+func (p Paths) BreakerEventsLock() string {
+	return filepath.Join(p.CacheDir(), "breaker-events.lock")
+}
 func (p Paths) ConfigFragment(name string) string {
 	return filepath.Join(p.ConfigDir(), name)
 }

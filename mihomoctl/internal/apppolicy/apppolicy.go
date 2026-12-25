@@ -354,6 +354,10 @@ const (
 	LayerCriticalAID = "critical_aid"
 	LayerOverlay     = "overlay"
 	LayerUserPolicy  = "user_policy"
+	// LayerCircuitBreaker attributes the pre-stage-2 full-exclusion fallback
+	// entries (uid 0 + the 0:9999 range) re-applied while the protection
+	// circuit breaker is tripped (task #021, v3 stage 3).
+	LayerCircuitBreaker = "circuit_breaker"
 )
 
 // EffectiveExclude is one entry of the effective exclude set with the layer
@@ -434,6 +438,10 @@ type Resolution struct {
 	Effective       []EffectiveExclude      `json:"effective_excludes,omitempty"`
 	DynamicQueries  []DynamicQueryTelemetry `json:"dynamic_queries,omitempty"`
 	DynamicFallback bool                    `json:"dynamic_fallback,omitempty"`
+	// BreakerReason is "circuit_breaker" when the full-exclusion fallback is
+	// active (task #021). The committed snapshot carries it so status and the
+	// diagnostic bundle can explain why uid 0 / 0:9999 are excluded again.
+	BreakerReason string `json:"breaker_reason,omitempty"`
 }
 
 // ProtectedPackages are always bypassed, independent of the editable policy.
@@ -692,8 +700,47 @@ func Apply(merged map[string]any, p *Policy) (*Resolution, error) {
 	exclude := append([]uint32{}, res.ExcludeUID...)
 	sort.Slice(exclude, func(i, j int) bool { return exclude[i] < exclude[j] })
 	res.ExcludeUID = exclude
-	if len(exclude) > 0 {
-		local["exclude-uid"] = uintList(exclude)
+	// exclude-uid / exclude-uid-range / exclude-package are written by the
+	// shared sync so the circuit-breaker fallback (task #021) and Apply cannot
+	// drift apart. The telephony/controller package-name boundary lives there
+	// too (exclude wins over include in the core).
+	syncEBPFExcludeFields(local, res)
+	res.Applied = true
+	return res, nil
+}
+
+// ebpfLocalMaps returns the local config map of every ebpf listener in merged
+// (creating the local map when absent), so exclude fields can be synced
+// without duplicating the listener walk.
+func ebpfLocalMaps(merged map[string]any) []map[string]any {
+	listeners, ok := merged["listeners"].([]any)
+	if !ok {
+		return nil
+	}
+	var out []map[string]any
+	for _, item := range listeners {
+		l, ok := item.(map[string]any)
+		if !ok || l["type"] != "ebpf" {
+			continue
+		}
+		local, _ := l["local"].(map[string]any)
+		if local == nil {
+			local = map[string]any{}
+			l["local"] = local
+		}
+		out = append(out, local)
+	}
+	return out
+}
+
+// syncEBPFExcludeFields writes the resolution's exclude sets into an ebpf
+// listener's local map. Empty sets delete the key so a degraded resolution can
+// never leave a stale exclusion behind.
+func syncEBPFExcludeFields(local map[string]any, res *Resolution) {
+	if len(res.ExcludeUID) > 0 {
+		local["exclude-uid"] = uintList(res.ExcludeUID)
+	} else {
+		delete(local, "exclude-uid")
 	}
 	if len(res.ExcludeUIDRange) > 0 {
 		local["exclude-uid-range"] = stringList(res.ExcludeUIDRange)
@@ -709,8 +756,60 @@ func Apply(merged map[string]any, p *Policy) (*Resolution, error) {
 	} else {
 		delete(local, "exclude-package")
 	}
-	res.Applied = true
-	return res, nil
+}
+
+// ApplyCircuitBreakerFallback re-applies the pre-stage-2 full-exclusion set on
+// top of an already resolved policy (task #021, v3 stage 3). The old set
+// excluded uid 0 and the blanket 0:9999 platform range; its telephony/controller
+// safety UIDs are covered equivalently by the package-name boundary, which is
+// kept. The fallback restores uid 0 + the 0:9999 range, keeps any include-uid
+// list (exclude wins over include in the core), attributes the added entries to
+// the circuit_breaker layer and marks the resolution so the committed snapshot
+// records why the fallback is active. Idempotent: applying it twice changes
+// nothing.
+func ApplyCircuitBreakerFallback(res *Resolution, merged map[string]any) {
+	if res == nil {
+		return
+	}
+	if !hasUID(res.ExcludeUID, 0) {
+		res.ExcludeUID = append(res.ExcludeUID, 0)
+		sort.Slice(res.ExcludeUID, func(i, j int) bool { return res.ExcludeUID[i] < res.ExcludeUID[j] })
+		res.Effective = append(res.Effective, EffectiveExclude{
+			Kind: "uid", UID: 0, Layer: LayerCircuitBreaker,
+			Reason: "circuit breaker fallback: uid 0 direct (pre-stage-2 full exclusion)",
+		})
+	}
+	if !hasRange(res.ExcludeUIDRange, "0:9999") {
+		res.ExcludeUIDRange = append(res.ExcludeUIDRange, "0:9999")
+		sort.Strings(res.ExcludeUIDRange)
+		res.Effective = append(res.Effective, EffectiveExclude{
+			Kind: "range", Range: "0:9999", Layer: LayerCircuitBreaker,
+			Reason: "circuit breaker fallback: platform AIDs below 10000 direct (pre-stage-2 full exclusion)",
+		})
+	}
+	res.BreakerReason = "circuit_breaker"
+	sortEffectiveExcludes(res.Effective)
+	for _, local := range ebpfLocalMaps(merged) {
+		syncEBPFExcludeFields(local, res)
+	}
+}
+
+func hasUID(list []uint32, uid uint32) bool {
+	for _, v := range list {
+		if v == uid {
+			return true
+		}
+	}
+	return false
+}
+
+func hasRange(list []string, r string) bool {
+	for _, v := range list {
+		if v == r {
+			return true
+		}
+	}
+	return false
 }
 
 // normalizeAppPolicyDNS keeps app-policy usable on every path (fresh install,

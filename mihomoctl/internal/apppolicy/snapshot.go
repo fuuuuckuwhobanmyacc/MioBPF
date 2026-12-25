@@ -30,6 +30,11 @@ type Snapshot struct {
 	ExcludePackages []string                `json:"exclude_packages,omitempty"`
 	DynamicQueries  []DynamicQueryTelemetry `json:"dynamic_queries,omitempty"`
 	Effective       []EffectiveExclude      `json:"effective_excludes"`
+	// BreakerReason is "circuit_breaker" when the snapshot was committed while
+	// the protection circuit breaker fallback was active (task #021): uid 0 and
+	// the 0:9999 range are excluded again on top of the critical set. status
+	// and diagnose report it so support can tell why the full exclusion is back.
+	BreakerReason string `json:"breaker_reason,omitempty"`
 }
 
 // SnapshotFrom builds the snapshot for a resolved (post-Apply) policy.
@@ -45,6 +50,7 @@ func SnapshotFrom(res *Resolution, runtimeSHA string) *Snapshot {
 		ExcludePackages: append([]string{}, res.ExcludePackage...),
 		DynamicQueries:  res.DynamicQueries,
 		Effective:       res.Effective,
+		BreakerReason:   res.BreakerReason,
 	}
 }
 
