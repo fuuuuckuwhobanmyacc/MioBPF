@@ -363,6 +363,14 @@ func Commit(p paths.Paths, b *BuildResult) error {
 	if err := revs.Save(p.RevisionsFile()); err != nil {
 		return errs.Wrap(errs.CodeInternal, err, "save revisions")
 	}
+
+	// Publish the app-policy snapshot alongside the runtime config so `status`
+	// can report effective excludes without re-running package queries.
+	// Best-effort: a failed snapshot write never fails the commit; status then
+	// degrades to a "snapshot missing" note until the next commit.
+	if b.AppPolicy != nil {
+		_ = apppolicy.SaveSnapshot(p.AppPolicySnapshot(), apppolicy.SnapshotFrom(b.AppPolicy, b.SHA256))
+	}
 	return nil
 }
 

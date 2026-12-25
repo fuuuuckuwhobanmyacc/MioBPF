@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"mihomoctl/internal/apppolicy"
 	"mihomoctl/internal/buildinfo"
 	"mihomoctl/internal/configx"
 	"mihomoctl/internal/diagnosex"
@@ -688,7 +689,9 @@ func cmdStatus(args []string) (any, error) {
 	p := paths.Load()
 	running, pid := proc.IsRunning(p)
 	configured := map[string]any{"runtime_present": fsx.Exists(p.RuntimeConfig())}
+	runtimeSHA := ""
 	if sha, err := fsx.SHA256File(p.RuntimeConfig()); err == nil {
+		runtimeSHA = sha
 		configured["runtime_sha256"] = sha
 		if st, serr := os.Stat(p.RuntimeConfig()); serr == nil {
 			configured["runtime_modified_at"] = st.ModTime().UTC().Format(time.RFC3339)
@@ -719,6 +722,30 @@ func cmdStatus(args []string) (any, error) {
 	configured["unmerged_fragments"] = stale
 	configured["autostart"] = autostartInfo(p)
 	configured["dns_ipv6"] = dnsIPv6Info(p)
+
+	// Effective app-policy excludes come from the snapshot published at the
+	// last commit. status must stay cheap (the App polls it every 2s), so no
+	// package-manager queries run here; the snapshot is read-only.
+	switch snap, serr := apppolicy.LoadSnapshot(p.AppPolicySnapshot()); {
+	case serr == nil:
+		configured["app_policy"] = map[string]any{
+			"mode":               snap.Mode,
+			"effective_excludes": snap.Effective,
+			"dynamic_fallback":   snap.DynamicFallback,
+			"snapshot_at":        snap.GeneratedAt,
+			"runtime_match":      runtimeSHA != "" && snap.RuntimeSHA256 == runtimeSHA,
+		}
+	case os.IsNotExist(serr):
+		configured["app_policy"] = map[string]any{
+			"snapshot": "missing",
+			"note":     "run `mihomoctl merge` to publish effective excludes",
+		}
+	default:
+		configured["app_policy"] = map[string]any{
+			"snapshot": "unreadable",
+			"note":     "app-policy snapshot could not be read; run `mihomoctl merge`",
+		}
+	}
 
 	eff := map[string]any{
 		"running": running,

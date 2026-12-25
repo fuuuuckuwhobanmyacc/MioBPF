@@ -9,11 +9,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
+	"mihomoctl/internal/apppolicy"
 	"mihomoctl/internal/buildinfo"
+	"mihomoctl/internal/configx"
 	"mihomoctl/internal/corex"
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/fsx"
@@ -55,15 +58,16 @@ type EBPFDiag struct {
 }
 
 type Bundle struct {
-	GeneratedAt   string            `json:"generated_at"`
-	CLI           *CLIInfo          `json:"cli"`
-	Probe         *probex.Result    `json:"probe"`
-	Core          *corex.Status     `json:"core"`
-	Process       map[string]any    `json:"process"`
-	EBPF          *EBPFDiag         `json:"ebpf"`
-	Files         []FileDiag        `json:"files"`
-	Logs          map[string]string `json:"logs"`
-	RedactionNote string            `json:"redaction_note"`
+	GeneratedAt     string            `json:"generated_at"`
+	CLI             *CLIInfo          `json:"cli"`
+	Probe           *probex.Result    `json:"probe"`
+	Core            *corex.Status     `json:"core"`
+	Process         map[string]any    `json:"process"`
+	EBPF            *EBPFDiag         `json:"ebpf"`
+	ExcludeSnapshot *ExcludeSnapshot  `json:"exclude_snapshot"`
+	Files           []FileDiag        `json:"files"`
+	Logs            map[string]string `json:"logs"`
+	RedactionNote   string            `json:"redaction_note"`
 }
 
 const ebpfDiagnoseTimeout = 2 * time.Second
@@ -103,6 +107,194 @@ func collectEBPF(p paths.Paths, running bool) *EBPFDiag {
 	d.Status = "ok"
 	d.Data = cleaned
 	return d
+}
+
+// ExcludeSnapshot is the generated exclude-set observability section (task
+// #019): switch values, dynamic query durations/error codes, the core version,
+// the effective exclude set with layer attribution, and a cross-check against
+// the runtime config. It is rebuilt live — diagnose is a manual command, so a
+// few package queries are acceptable — and any failure degrades to a recorded
+// status instead of failing the bundle.
+type ExcludeSnapshot struct {
+	GeneratedAt            string                            `json:"generated_at"`
+	Status                 string                            `json:"status"` // ok | resolve_failed
+	Error                  string                            `json:"error,omitempty"`
+	CoreVersion            string                            `json:"core_version"`
+	Switches               map[string]any                    `json:"switches"`
+	ProtectedPackages      []string                          `json:"protected_packages"`
+	StaticFallbackPackages []string                          `json:"static_fallback_packages"`
+	DynamicFallback        bool                              `json:"dynamic_fallback"`
+	DynamicQueries         []apppolicy.DynamicQueryTelemetry `json:"dynamic_queries,omitempty"`
+	Effective              []apppolicy.EffectiveExclude      `json:"effective_excludes,omitempty"`
+	RuntimeExcludeUID      []uint32                          `json:"runtime_exclude_uid,omitempty"`
+	RuntimeExcludeUIDRange []string                          `json:"runtime_exclude_uid_range,omitempty"`
+	RuntimeConfigSHA256    string                            `json:"runtime_config_sha256,omitempty"`
+	Consistent             *bool                             `json:"consistent,omitempty"`
+}
+
+// autostartSwitch mirrors the CLI autostart view without importing the cmd
+// package (cmd depends on diangosex): missing file means the fresh-install
+// default, off.
+func autostartSwitch(p paths.Paths) string {
+	data, err := os.ReadFile(p.AutostartFile())
+	if err != nil {
+		return "off"
+	}
+	if strings.TrimSpace(string(data)) == "on" {
+		return "on"
+	}
+	return "off"
+}
+
+func toUIDList(v any) ([]uint32, bool) {
+	list, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	out := make([]uint32, 0, len(list))
+	for _, item := range list {
+		switch x := item.(type) {
+		case int:
+			out = append(out, uint32(x))
+		case int64:
+			out = append(out, uint32(x))
+		case float64:
+			out = append(out, uint32(x))
+		case uint64:
+			out = append(out, uint32(x))
+		default:
+			return nil, false
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, true
+}
+
+func toStringList(v any) ([]string, bool) {
+	list, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	out := make([]string, 0, len(list))
+	for _, item := range list {
+		s, ok2 := item.(string)
+		if !ok2 {
+			return nil, false
+		}
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out, true
+}
+
+// runtimeExcludeSets reads the live exclude-uid / exclude-uid-range lists from
+// the merged runtime config's ebpf listener.
+func runtimeExcludeSets(p paths.Paths) (uids []uint32, ranges []string, ok bool) {
+	m, err := configx.LoadRuntimeMap(p)
+	if err != nil {
+		return nil, nil, false
+	}
+	listeners, _ := m["listeners"].([]any)
+	for _, l := range listeners {
+		lm, ok2 := l.(map[string]any)
+		if !ok2 || fmt.Sprint(lm["type"]) != "ebpf" {
+			continue
+		}
+		local, ok3 := lm["local"].(map[string]any)
+		if !ok3 {
+			return nil, nil, false
+		}
+		uids, ok = toUIDList(local["exclude-uid"])
+		if !ok {
+			return nil, nil, false
+		}
+		if v, present := local["exclude-uid-range"]; present {
+			ranges, ok = toStringList(v)
+			if !ok {
+				return nil, nil, false
+			}
+		}
+		return uids, ranges, true
+	}
+	return nil, nil, false
+}
+
+// effectiveMatchesRuntime compares a freshly resolved policy against the
+// runtime config lists. Apply always injects uid 0, so the expected uid set is
+// the resolution's exclude set plus 0.
+func effectiveMatchesRuntime(res *apppolicy.Resolution, uids []uint32, ranges []string) bool {
+	expected := append(append([]uint32{}, res.ExcludeUID...), 0)
+	sort.Slice(expected, func(i, j int) bool { return expected[i] < expected[j] })
+	if len(expected) != len(uids) {
+		return false
+	}
+	for i := range expected {
+		if expected[i] != uids[i] {
+			return false
+		}
+	}
+	want := append([]string{}, res.ExcludeUIDRange...)
+	sort.Strings(want)
+	if len(want) != len(ranges) {
+		return false
+	}
+	for i := range want {
+		if want[i] != ranges[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func collectExcludeSnapshot(p paths.Paths, core *corex.Status) *ExcludeSnapshot {
+	s := &ExcludeSnapshot{
+		GeneratedAt:            time.Now().UTC().Format(time.RFC3339),
+		ProtectedPackages:      append([]string{}, apppolicy.ProtectedPackages...),
+		StaticFallbackPackages: append([]string{}, apppolicy.StaticPhoneFallbackPackages...),
+		Switches: map[string]any{
+			"autostart":        autostartSwitch(p),
+			"app_policy_mode":  "unknown",
+			"dynamic_fallback": false,
+		},
+	}
+	if core != nil {
+		if core.Version != "" {
+			s.CoreVersion = core.Version
+		} else {
+			s.CoreVersion = core.PinnedVersion
+		}
+	}
+	pol, err := apppolicy.ParseFile(p.ConfigFragment("app-policy.conf"))
+	if err != nil {
+		s.Status = "resolve_failed"
+		s.Error = redact.String(err.Error())
+		return s
+	}
+	res, rerr := apppolicy.Resolve(pol)
+	if rerr != nil {
+		s.Status = "resolve_failed"
+		s.Error = redact.String(rerr.Error())
+		return s
+	}
+	s.Status = "ok"
+	s.Switches["app_policy_mode"] = res.Mode
+	s.Switches["dynamic_fallback"] = res.DynamicFallback
+	s.DynamicFallback = res.DynamicFallback
+	for _, q := range res.DynamicQueries {
+		q.Error = redact.String(q.Error)
+		s.DynamicQueries = append(s.DynamicQueries, q)
+	}
+	s.Effective = apppolicy.RootEffective(res.Effective)
+	if sha, serr := fsx.SHA256File(p.RuntimeConfig()); serr == nil {
+		s.RuntimeConfigSHA256 = sha
+	}
+	if uids, ranges, ok := runtimeExcludeSets(p); ok {
+		s.RuntimeExcludeUID = uids
+		s.RuntimeExcludeUIDRange = ranges
+		consistent := effectiveMatchesRuntime(res, uids, ranges)
+		s.Consistent = &consistent
+	}
+	return s
 }
 
 // selfCLIInfo hashes the running mihomoctl binary. os.Executable is used
@@ -233,6 +425,7 @@ func Build(p paths.Paths) *Bundle {
 		"tx_journal_present": fsx.Exists(p.TxJournal()),
 	}
 	b.EBPF = collectEBPF(p, running)
+	b.ExcludeSnapshot = collectExcludeSnapshot(p, b.Core)
 	b.Files = append(b.Files,
 		diagYAML("config/base.yaml", p.ConfigFragment("base.yaml"), true),
 		diagYAML("config/inbound.yaml", p.ConfigFragment("inbound.yaml"), true),

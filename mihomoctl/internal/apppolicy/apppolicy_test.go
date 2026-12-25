@@ -140,7 +140,7 @@ func TestApplyAlwaysExcludesRootUIDForDirectCLI(t *testing.T) {
 	}
 	local := merged["listeners"].([]any)[0].(map[string]any)["local"].(map[string]any)
 	exc, _ := local["exclude-uid"].([]any)
-	// UID 0 plus the fixed system-protection overlay (phone/telephony share 1001).
+	// UID 0 plus the static phone fallback (phone/telephony share 1001).
 	if len(exc) != 2 || exc[0] != 0 || exc[1] != 1001 {
 		t.Fatalf("root UID 0 and fixed protection must be excluded even for an empty policy: %v", local)
 	}
@@ -470,6 +470,9 @@ func TestDynamicTelephonySafetyAllModes(t *testing.T) {
 			if !containsRange(res.ExcludeUIDRange, "0:9999") {
 				t.Fatalf("platform AID range missing: %v", res.ExcludeUIDRange)
 			}
+			if res.DynamicFallback {
+				t.Fatalf("successful dynamic discovery must not trigger the static fallback: %+v", res.DynamicQueries)
+			}
 		})
 	}
 }
@@ -487,6 +490,140 @@ func TestEmptyWhitelistCoversEverythingIncludingSafety(t *testing.T) {
 	res := mustResolve(t, pol)
 	if len(res.IncludeUID) != 0 || len(res.ExcludeUIDRange) != 1 || res.ExcludeUIDRange[0] != "0:4294967294" {
 		t.Fatalf("whitelist containing only safety packages must resolve to all-direct: %+v", res)
+	}
+}
+
+// Task #019: a failed dynamic query degrades to the minimal static phone
+// fallback instead of aborting resolution or silently dropping the boundary
+// (never fail-open).
+func TestDynamicQueryFailureFallsBackToStaticPackages(t *testing.T) {
+	dir := setupPolicyTestDir(t, map[int]string{
+		0: "package:com.android.phone uid:1001\n" +
+			"package:com.android.providers.telephony uid:1001\n" +
+			"package:com.android.mms uid:10500\n" +
+			"package:com.android.messaging uid:10501\n" +
+			"package:com.example.ims uid:10152\n",
+	})
+	// A role/query command writing an error message with a zero exit status is
+	// a failed query; the static fallback must cover the user.
+	if err := os.WriteFile(filepath.Join(dir, "role-0-DIALER.txt"), []byte("warning: binder died\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := mustResolve(t, &Policy{})
+	if !res.DynamicFallback {
+		t.Fatal("dynamic fallback must trigger after a failed query")
+	}
+	for _, uid := range []uint32{1001, 10500, 10501} {
+		if !containsUID(res.ExcludeUID, uid) {
+			t.Fatalf("static fallback UID %d missing from exclude: %v", uid, res.ExcludeUID)
+		}
+	}
+	var dialer *DynamicQueryTelemetry
+	for i := range res.DynamicQueries {
+		q := &res.DynamicQueries[i]
+		if q.OK && q.ErrorCode != "" {
+			t.Fatalf("successful query carries an error code: %+v", q)
+		}
+		if q.Kind == "role" && q.Name == "DIALER" {
+			dialer = q
+		}
+	}
+	if dialer == nil {
+		t.Fatalf("DIALER telemetry missing: %+v", res.DynamicQueries)
+	}
+	if dialer.OK || dialer.ErrorCode == "" || dialer.Error == "" {
+		t.Fatalf("DIALER telemetry must record the failure: %+v", dialer)
+	}
+	if dialer.ErrorCode != "parse" {
+		t.Fatalf("DIALER error code = %q, want parse", dialer.ErrorCode)
+	}
+	// The successful sibling queries must still be reported.
+	okSMS := false
+	for _, q := range res.DynamicQueries {
+		if q.Kind == "role" && q.Name == "SMS" && q.OK {
+			okSMS = true
+		}
+	}
+	if !okSMS {
+		t.Fatalf("SMS telemetry missing or failed: %+v", res.DynamicQueries)
+	}
+	// effective_excludes must attribute the fallback UIDs to the dynamic layer.
+	fallbackSeen := false
+	for _, e := range res.Effective {
+		if e.Kind == "uid" && e.UID == 10500 {
+			if e.Layer != LayerDynamicTelephony {
+				t.Fatalf("fallback UID layer = %q, want dynamic_telephony: %+v", e.Layer, e)
+			}
+			if !strings.Contains(e.Reason, "static phone fallback") {
+				t.Fatalf("fallback UID reason lacks fallback marker: %+v", e)
+			}
+			fallbackSeen = true
+		}
+	}
+	if !fallbackSeen {
+		t.Fatalf("fallback UID missing from effective_excludes: %+v", res.Effective)
+	}
+}
+
+// A wholly empty dynamic result (all queries valid but discovering nothing)
+// must still trigger the static fallback — the fail-open guard.
+func TestDynamicEmptyUnionFallsBackToStaticPackages(t *testing.T) {
+	setupPolicyTestDir(t, map[int]string{
+		0: "package:com.android.phone uid:1001\npackage:com.android.mms uid:10500\n",
+	})
+	// No role/service fixtures: every query is a valid empty result.
+	res := mustResolve(t, &Policy{})
+	if !res.DynamicFallback {
+		t.Fatal("empty dynamic union must trigger the static fallback")
+	}
+	for _, q := range res.DynamicQueries {
+		if !q.OK {
+			t.Fatalf("fixture query should be a valid empty result: %+v", q)
+		}
+	}
+	if !containsUID(res.ExcludeUID, 10500) || !containsUID(res.ExcludeUID, 1001) {
+		t.Fatalf("fallback UIDs missing: %v", res.ExcludeUID)
+	}
+}
+
+// Legitimate per-query empties while others succeed (e.g. "No services found"
+// for CarrierService) must NOT trigger the fallback.
+func TestDynamicSuccessDoesNotFallBack(t *testing.T) {
+	dir := setupPolicyTestDir(t, map[int]string{
+		0: "package:com.android.phone uid:1001\npackage:com.example.dialer uid:10150\npackage:com.example.mms uid:10500\n",
+	})
+	os.WriteFile(filepath.Join(dir, "role-0-DIALER.txt"), []byte("com.example.dialer\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "role-0-SMS.txt"), []byte("com.example.mms\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "services-0-ImsService.txt"), []byte("No services found\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "services-0-CarrierService.txt"), []byte("No services found\n"), 0o644)
+	res := mustResolve(t, &Policy{})
+	if res.DynamicFallback {
+		t.Fatalf("successful dynamic discovery must not trigger the fallback: %+v", res.DynamicQueries)
+	}
+	if !containsUID(res.ExcludeUID, 10150) || !containsUID(res.ExcludeUID, 10500) {
+		t.Fatalf("dynamic participant UIDs missing: %v", res.ExcludeUID)
+	}
+	for _, q := range res.DynamicQueries {
+		if !q.OK {
+			t.Fatalf("all fixture queries should succeed: %+v", q)
+		}
+	}
+}
+
+func TestQueryErrorCodes(t *testing.T) {
+	parseErr := &queryFailure{code: "parse", err: fmt.Errorf("unexpected role holder output line %q", "x")}
+	if got := queryErrorCode(parseErr); got != "parse" {
+		t.Errorf("parse code = %q", got)
+	}
+	if got := queryErrorCode(fmt.Errorf("cmd role get-role-holders: cmd role get-role-holders timed out")); got != "timeout" {
+		t.Errorf("timeout code = %q", got)
+	}
+	if got := queryErrorCode(fmt.Errorf("cmd package query-services: exit status 1")); got != "command" {
+		t.Errorf("command code = %q", got)
+	}
+	// queryFailure unwraps to the underlying error.
+	if !errors.Is(parseErr, parseErr) {
+		t.Fatal("queryFailure must unwrap")
 	}
 }
 
@@ -542,73 +679,98 @@ func TestParseRoleHolders(t *testing.T) {
 	}
 }
 
-// Task #019: a failed dynamic query degrades to the minimal static phone
-// fallback instead of aborting resolution or silently dropping the boundary
-// (never fail-open).
-func TestDynamicQueryFailureFallsBackToStaticPackages(t *testing.T) {
+// Task #019 observability: every final exclude UID/range is attributed to a
+// layer with a reason, and the attribution covers the runtime set exactly
+// (Apply adds uid 0).
+func TestEffectiveExcludesStructureAndAttribution(t *testing.T) {
 	dir := setupPolicyTestDir(t, map[int]string{
 		0: "package:com.android.phone uid:1001\n" +
-			"package:com.android.providers.telephony uid:1001\n" +
-			"package:com.android.mms uid:10500\n" +
-			"package:com.android.messaging uid:10501\n" +
-			"package:com.example.ims uid:10152\n",
-	})
-	// A role/query command writing an error message with a zero exit status is
-	// a failed query; the static fallback must cover the user.
-	if err := os.WriteFile(filepath.Join(dir, "role-0-DIALER.txt"), []byte("warning: binder died\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	res := mustResolve(t, &Policy{})
-	for _, uid := range []uint32{1001, 10500, 10501} {
-		if !containsUID(res.ExcludeUID, uid) {
-			t.Fatalf("static fallback UID %d missing from exclude: %v", uid, res.ExcludeUID)
-		}
-	}
-}
-
-// A wholly empty dynamic result (all queries valid but discovering nothing)
-// must still trigger the static fallback — the fail-open guard.
-func TestDynamicEmptyUnionFallsBackToStaticPackages(t *testing.T) {
-	setupPolicyTestDir(t, map[int]string{
-		0: "package:com.android.phone uid:1001\npackage:com.android.mms uid:10500\n",
-	})
-	// No role/service fixtures: every query is a valid empty result.
-	res := mustResolve(t, &Policy{})
-	if !containsUID(res.ExcludeUID, 10500) || !containsUID(res.ExcludeUID, 1001) {
-		t.Fatalf("fallback UIDs missing: %v", res.ExcludeUID)
-	}
-}
-
-// Legitimate per-query empties while others succeed (e.g. "No services found"
-// for CarrierService) must NOT trigger the fallback.
-func TestDynamicSuccessDoesNotFallBack(t *testing.T) {
-	dir := setupPolicyTestDir(t, map[int]string{
-		0: "package:com.android.phone uid:1001\npackage:com.example.dialer uid:10150\npackage:com.example.mms uid:10500\n",
+			"package:com.miobpf.manager uid:10311\n" +
+			"package:me.weishu.kernelsu uid:10323\n" +
+			"package:com.example.dialer uid:10150\n" +
+			"package:com.example.b uid:10124\n",
 	})
 	os.WriteFile(filepath.Join(dir, "role-0-DIALER.txt"), []byte("com.example.dialer\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "role-0-SMS.txt"), []byte("com.example.mms\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "services-0-ImsService.txt"), []byte("No services found\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "services-0-CarrierService.txt"), []byte("No services found\n"), 0o644)
-	res := mustResolve(t, &Policy{})
-	if !containsUID(res.ExcludeUID, 10150) || !containsUID(res.ExcludeUID, 10500) {
-		t.Fatalf("dynamic participant UIDs missing: %v", res.ExcludeUID)
+	pol, err := Parse("# app-policy-mode: blacklist\n0:com.example.b bypass\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged := map[string]any{
+		"listeners": []any{
+			map[string]any{"type": "ebpf", "name": "ebpf-inbound", "local": map[string]any{"data-plane": "cgroup"}},
+		},
+	}
+	applied, err := Apply(merged, pol)
+	if err != nil || !applied.Applied {
+		t.Fatalf("apply err=%v applied=%v", err, applied)
+	}
+	allowed := map[string]bool{LayerLowAID: true, LayerDynamicTelephony: true, LayerOverlay: true, LayerUserPolicy: true}
+	byUID := map[uint32]EffectiveExclude{}
+	byRange := map[string]EffectiveExclude{}
+	for _, e := range applied.Effective {
+		if !allowed[e.Layer] || e.Reason == "" {
+			t.Fatalf("bad effective entry: %+v", e)
+		}
+		switch e.Kind {
+		case "uid":
+			if !containsUID(applied.ExcludeUID, e.UID) {
+				t.Fatalf("effective uid %d not in ExcludeUID: %+v", e.UID, e)
+			}
+			byUID[e.UID] = e
+		case "range":
+			if e.Range == "" || !containsRange(applied.ExcludeUIDRange, e.Range) {
+				t.Fatalf("bad effective range entry: %+v", e)
+			}
+			byRange[e.Range] = e
+		default:
+			t.Fatalf("unknown kind %q", e.Kind)
+		}
+	}
+	if len(byUID) != len(applied.ExcludeUID) || len(byRange) != len(applied.ExcludeUIDRange) {
+		t.Fatalf("effective coverage %d uid/%d range != exclude %d/%d", len(byUID), len(byRange), len(applied.ExcludeUID), len(applied.ExcludeUIDRange))
+	}
+	if byUID[0].Layer != LayerOverlay {
+		t.Fatalf("uid 0 must be overlay: %+v", byUID[0])
+	}
+	if byUID[10311].Layer != LayerOverlay || !strings.Contains(byUID[10311].Reason, "com.miobpf.manager") {
+		t.Fatalf("controller uid must be overlay: %+v", byUID[10311])
+	}
+	if byUID[10150].Layer != LayerDynamicTelephony {
+		t.Fatalf("dynamic dialer uid must be dynamic_telephony: %+v", byUID[10150])
+	}
+	if byUID[10124].Layer != LayerUserPolicy {
+		t.Fatalf("user bypass uid must be user_policy: %+v", byUID[10124])
+	}
+	if containsUID(applied.ExcludeUID, 10323) {
+		t.Fatalf("KSU manager must not be excluded: %v", applied.ExcludeUID)
+	}
+	if byRange["0:9999"].Layer != LayerLowAID {
+		t.Fatalf("platform range must be low_aid: %+v", byRange["0:9999"])
 	}
 }
 
-func TestQueryErrorCodes(t *testing.T) {
-	parseErr := &queryFailure{code: "parse", err: fmt.Errorf("unexpected role holder output line %q", "x")}
-	if got := queryErrorCode(parseErr); got != "parse" {
-		t.Errorf("parse code = %q", got)
+func TestSnapshotRoundTrip(t *testing.T) {
+	setupPolicyTestDir(t, map[int]string{0: "package:com.miobpf.manager uid:10311\n"})
+	res := mustResolve(t, &Policy{})
+	path := filepath.Join(t.TempDir(), "app-policy-snapshot.json")
+	if err := SaveSnapshot(path, SnapshotFrom(res, "abc123")); err != nil {
+		t.Fatal(err)
 	}
-	if got := queryErrorCode(fmt.Errorf("cmd role get-role-holders: cmd role get-role-holders timed out")); got != "timeout" {
-		t.Errorf("timeout code = %q", got)
+	got, err := LoadSnapshot(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := queryErrorCode(fmt.Errorf("cmd package query-services: exit status 1")); got != "command" {
-		t.Errorf("command code = %q", got)
+	if got.RuntimeSHA256 != "abc123" || got.Mode != res.Mode || got.GeneratedAt == "" {
+		t.Fatalf("snapshot = %+v", got)
 	}
-	// queryFailure unwraps to the underlying error.
-	if !errors.Is(parseErr, parseErr) {
-		t.Fatal("queryFailure must unwrap")
+	if len(got.Effective) != len(res.Effective) {
+		t.Fatalf("snapshot effective = %+v, want %+v", got.Effective, res.Effective)
+	}
+	if len(got.DynamicQueries) != len(res.DynamicQueries) {
+		t.Fatalf("snapshot telemetry = %+v", got.DynamicQueries)
+	}
+	if _, err := LoadSnapshot(filepath.Join(t.TempDir(), "missing.json")); err == nil {
+		t.Fatal("missing snapshot must error")
 	}
 }
 

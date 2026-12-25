@@ -64,10 +64,17 @@ func (p Paths) CacheDir() string      { return filepath.Join(p.DataDir, "cache")
 func (p Paths) RevisionsFile() string { return filepath.Join(p.CacheDir(), "revisions.json") }
 func (p Paths) NodesIndex() string    { return filepath.Join(p.CacheDir(), "nodes-index.json") }
 func (p Paths) LockFile() string      { return filepath.Join(p.CacheDir(), "mihomoctl.lock") }
-func (p Paths) DataInfoDir() string   { return filepath.Join(p.DataDir, "data") }
-func (p Paths) LogsDir() string       { return filepath.Join(p.DataDir, "data", "logs") }
-func (p Paths) CoreLog() string       { return filepath.Join(p.DataDir, "data", "logs", "mihomo.log") }
-func (p Paths) ServiceLog() string    { return filepath.Join(p.DataDir, "data", "logs", "service.log") }
+
+// AppPolicySnapshot persists the app-policy resolution (effective excludes +
+// dynamic query telemetry) at commit time so `status` can report the effective
+// exclude set without re-running package queries on every poll.
+func (p Paths) AppPolicySnapshot() string {
+	return filepath.Join(p.CacheDir(), "app-policy-snapshot.json")
+}
+func (p Paths) DataInfoDir() string { return filepath.Join(p.DataDir, "data") }
+func (p Paths) LogsDir() string     { return filepath.Join(p.DataDir, "data", "logs") }
+func (p Paths) CoreLog() string     { return filepath.Join(p.DataDir, "data", "logs", "mihomo.log") }
+func (p Paths) ServiceLog() string  { return filepath.Join(p.DataDir, "data", "logs", "service.log") }
 func (p Paths) OperationLog() string {
 	return filepath.Join(p.DataDir, "data", "logs", "mihomoctl.log")
 }

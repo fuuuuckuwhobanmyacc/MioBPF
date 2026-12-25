@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"mihomoctl/internal/apppolicy"
 	"mihomoctl/internal/buildinfo"
 	"mihomoctl/internal/paths"
 )
@@ -200,5 +201,124 @@ func TestCollectEBPFUnreachableDegrades(t *testing.T) {
 	d := collectEBPF(p, true)
 	if d.Status != "unreachable" || d.HTTPStatus != 0 || d.Data != nil || d.Error == "" {
 		t.Fatalf("ebpf section = %+v, want unreachable with an error", d)
+	}
+}
+
+// Task #019 observability: the bundle always carries an exclude_snapshot
+// section; when resolution is impossible it degrades to a recorded failure
+// instead of failing the bundle.
+func TestBuildIncludesExcludeSnapshotResolveFailed(t *testing.T) {
+	p := diagTestPaths(t)
+	t.Setenv("MIHOMO_PM_DIR", "")
+	t.Setenv("MIHOMO_SAFETY_DIR", "")
+	t.Setenv("MIHOMO_USER_IDS", "not-a-user-id")
+	t.Setenv("MIHOMO_PACKAGES_LIST", "")
+	apppolicy.InvalidateResolver()
+	t.Cleanup(apppolicy.InvalidateResolver)
+
+	b := Build(p)
+	es := b.ExcludeSnapshot
+	if es == nil {
+		t.Fatal("bundle is missing exclude_snapshot")
+	}
+	if es.Status != "resolve_failed" || es.Error == "" {
+		t.Fatalf("exclude_snapshot = %+v, want resolve_failed with a recorded error", es)
+	}
+	if es.Switches["autostart"] != "off" {
+		t.Fatalf("autostart switch = %#v, want off (missing file default)", es.Switches["autostart"])
+	}
+	if es.Switches["app_policy_mode"] != "unknown" {
+		t.Fatalf("app_policy_mode switch = %#v, want unknown", es.Switches["app_policy_mode"])
+	}
+	if len(es.ProtectedPackages) != 1 || es.ProtectedPackages[0] != "com.miobpf.manager" {
+		t.Fatalf("protected_packages = %v, want controller only", es.ProtectedPackages)
+	}
+	if len(es.StaticFallbackPackages) != 4 {
+		t.Fatalf("static_fallback_packages = %v, want the four phone packages", es.StaticFallbackPackages)
+	}
+	raw, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"exclude_snapshot"`) {
+		t.Fatal("bundle JSON lacks the exclude_snapshot section")
+	}
+}
+
+// With package fixtures the snapshot resolves live: switch values, per-query
+// telemetry, layer attribution, and no runtime cross-check without a runtime.
+func TestExcludeSnapshotWithFixtures(t *testing.T) {
+	root := t.TempDir()
+	pm := filepath.Join(root, "pm")
+	if err := os.MkdirAll(pm, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pm, "user-0.txt"), []byte(
+		"package:com.android.phone uid:1001\n"+
+			"package:com.miobpf.manager uid:10311\n"+
+			"package:me.weishu.kernelsu uid:10323\n"+
+			"package:com.example.dialer uid:10150\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pm, "role-0-DIALER.txt"), []byte("com.example.dialer\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MIHOMO_PM_DIR", pm)
+	t.Setenv("MIHOMO_SAFETY_DIR", pm)
+	t.Setenv("MIHOMO_USER_IDS", "0")
+	t.Setenv("MIHOMO_PACKAGES_LIST", "")
+	apppolicy.InvalidateResolver()
+	t.Cleanup(apppolicy.InvalidateResolver)
+
+	p := paths.Paths{ModuleDir: root, DataDir: filepath.Join(root, "data"), RuntimeDir: filepath.Join(root, "runtime")}
+	if err := os.MkdirAll(p.ConfigDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.ConfigFragment("app-policy.conf"), []byte("0:com.miobpf.manager bypass\n0:me.weishu.kernelsu bypass\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	b := Build(p)
+	es := b.ExcludeSnapshot
+	if es == nil || es.Status != "ok" {
+		t.Fatalf("exclude_snapshot = %+v, want ok", es)
+	}
+	if es.Switches["app_policy_mode"] != "blacklist" {
+		t.Fatalf("app_policy_mode = %#v, want blacklist (legacy inference)", es.Switches["app_policy_mode"])
+	}
+	if es.DynamicFallback {
+		t.Fatal("dynamic discovery succeeded; fallback must not trigger")
+	}
+	if len(es.DynamicQueries) != 4 {
+		t.Fatalf("dynamic_queries = %d, want 4 (2 roles + 2 services)", len(es.DynamicQueries))
+	}
+	for _, q := range es.DynamicQueries {
+		if !q.OK || q.DurationMS < 0 {
+			t.Fatalf("query telemetry malformed: %+v", q)
+		}
+	}
+	byUID := map[uint32]apppolicy.EffectiveExclude{}
+	for _, e := range es.Effective {
+		if e.Kind == "uid" {
+			byUID[e.UID] = e
+		}
+	}
+	if byUID[0].Layer != apppolicy.LayerOverlay {
+		t.Fatalf("uid 0 must be overlay: %+v", byUID[0])
+	}
+	if byUID[10311].Layer != apppolicy.LayerOverlay {
+		t.Fatalf("controller uid must be overlay: %+v", byUID[10311])
+	}
+	if byUID[10323].Layer != apppolicy.LayerUserPolicy {
+		t.Fatalf("KSU bypass entry uid must be user_policy: %+v", byUID[10323])
+	}
+	if byUID[10150].Layer != apppolicy.LayerDynamicTelephony {
+		t.Fatalf("dynamic dialer uid must be dynamic_telephony: %+v", byUID[10150])
+	}
+	if es.Consistent != nil {
+		t.Fatal("without a runtime config the snapshot must not claim consistency")
+	}
+	if es.CoreVersion == "" {
+		t.Fatal("exclude_snapshot must carry the core version")
 	}
 }

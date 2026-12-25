@@ -317,17 +317,94 @@ type ResolvedEntry struct {
 	Protected bool     `json:"protected,omitempty"`
 }
 
+// Layer values for EffectiveExclude attribution.
+const (
+	LayerLowAID           = "low_aid"
+	LayerDynamicTelephony = "dynamic_telephony"
+	LayerOverlay          = "overlay"
+	LayerUserPolicy       = "user_policy"
+)
+
+// EffectiveExclude is one entry of the effective exclude set with the layer
+// that caused it and a human-readable reason. Kind is "uid" or "range".
+type EffectiveExclude struct {
+	Kind   string `json:"kind"`
+	UID    uint32 `json:"uid"`
+	Range  string `json:"range,omitempty"`
+	Layer  string `json:"layer"`
+	Reason string `json:"reason"`
+}
+
+type excludeSource struct {
+	layer  string
+	reason string
+	rank   int
+}
+
+func sourceRank(layer string) int {
+	switch layer {
+	case LayerOverlay:
+		return 3
+	case LayerDynamicTelephony:
+		return 2
+	case LayerUserPolicy:
+		return 1
+	}
+	return 0
+}
+
+// recordExcludeSource keeps the highest-ranked reason for an excluded UID so
+// effective_excludes attribution is deterministic (overlay > dynamic > user).
+func recordExcludeSource(m map[uint32]excludeSource, uid uint32, layer, reason string) {
+	rank := sourceRank(layer)
+	if cur, ok := m[uid]; ok && cur.rank >= rank {
+		return
+	}
+	m[uid] = excludeSource{layer: layer, reason: reason, rank: rank}
+}
+
+// attributeExcludeRange maps an exclude range string to its layer and reason.
+func attributeExcludeRange(r string) (string, string) {
+	if r == "0:4294967294" {
+		return LayerOverlay, "empty whitelist: every valid UID is direct"
+	}
+	if parts := strings.SplitN(r, ":", 2); len(parts) == 2 {
+		base, err1 := strconv.ParseUint(parts[0], 10, 64)
+		top, err2 := strconv.ParseUint(parts[1], 10, 64)
+		if err1 == nil && err2 == nil && top == base+9999 && base%100000 == 0 {
+			return LayerLowAID, fmt.Sprintf("platform AIDs (< 10000) of user %d are always direct", base/100000)
+		}
+	}
+	return LayerOverlay, "fixed exclude range"
+}
+
+func sortEffectiveExcludes(list []EffectiveExclude) {
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if a.Kind != b.Kind {
+			return a.Kind == "uid"
+		}
+		if a.Kind == "uid" {
+			return a.UID < b.UID
+		}
+		return a.Range < b.Range
+	})
+}
+
 type Resolution struct {
-	Mode            string          `json:"mode"` // whitelist | blacklist | off
-	Entries         []ResolvedEntry `json:"entries"`
-	IncludeUID      []uint32        `json:"include_uid"`
-	ExcludeUID      []uint32        `json:"exclude_uid"`
-	ExcludeUIDRange []string        `json:"exclude_uid_range,omitempty"`
-	SafetyUIDs      []uint32        `json:"safety_uids,omitempty"`
-	SafetyPackages  []string        `json:"safety_packages,omitempty"`
-	Unresolved      []string        `json:"unresolved,omitempty"`
-	Warnings        []string        `json:"warnings,omitempty"`
-	Applied         bool            `json:"applied"`
+	Mode            string                  `json:"mode"` // whitelist | blacklist | off
+	Entries         []ResolvedEntry         `json:"entries"`
+	IncludeUID      []uint32                `json:"include_uid"`
+	ExcludeUID      []uint32                `json:"exclude_uid"`
+	ExcludeUIDRange []string                `json:"exclude_uid_range,omitempty"`
+	SafetyUIDs      []uint32                `json:"safety_uids,omitempty"`
+	SafetyPackages  []string                `json:"safety_packages,omitempty"`
+	Unresolved      []string                `json:"unresolved,omitempty"`
+	Warnings        []string                `json:"warnings,omitempty"`
+	Applied         bool                    `json:"applied"`
+	Effective       []EffectiveExclude      `json:"effective_excludes,omitempty"`
+	DynamicQueries  []DynamicQueryTelemetry `json:"dynamic_queries,omitempty"`
+	DynamicFallback bool                    `json:"dynamic_fallback,omitempty"`
 }
 
 // ProtectedPackages are always bypassed, independent of the editable policy.
@@ -374,6 +451,7 @@ func Resolve(p *Policy) (*Resolution, error) {
 	entryKeys := map[string]bool{}
 	anyKeys := map[string]bool{}
 	dupSeen := map[string]bool{}
+	excludeSources := map[uint32]excludeSource{}
 
 	listedUsers, err := listAndroidUserIDs()
 	if err != nil {
@@ -412,7 +490,8 @@ func Resolve(p *Policy) (*Resolution, error) {
 	// boundary is never fail-open (task #019). A dynamic package that cannot be
 	// resolved to a UID still fails closed, because that means the package
 	// manager data itself is broken.
-	dynamicByUser, fallbackByUser, _ := collectDynamicSafetyPackages(listedUsers)
+	dynamicByUser, fallbackByUser, dynQueries := collectDynamicSafetyPackages(listedUsers)
+	res.DynamicQueries = dynQueries
 	for _, user := range listedUsers {
 		for _, dp := range dynamicByUser[user] {
 			uid, ok := packageMaps[user][dp.Pkg]
@@ -421,10 +500,12 @@ func Resolve(p *Policy) (*Resolution, error) {
 			}
 			safetyUIDs[uid] = true
 			safetyPackages[dp.Pkg] = true
+			recordExcludeSource(excludeSources, uid, LayerDynamicTelephony, fmt.Sprintf("dynamic telephony: %s via %s", dp.Pkg, dp.Origin))
 		}
 		if !fallbackByUser[user] {
 			continue
 		}
+		res.DynamicFallback = true
 		for _, pkg := range StaticPhoneFallbackPackages {
 			uid, ok := packageMaps[user][pkg]
 			if !ok {
@@ -432,6 +513,7 @@ func Resolve(p *Policy) (*Resolution, error) {
 			}
 			safetyUIDs[uid] = true
 			safetyPackages[pkg] = true
+			recordExcludeSource(excludeSources, uid, LayerDynamicTelephony, fmt.Sprintf("static phone fallback: %s (dynamic query failed or returned empty)", pkg))
 		}
 	}
 
@@ -442,6 +524,7 @@ func Resolve(p *Policy) (*Resolution, error) {
 			if uid, ok := packageMaps[user][pkg]; ok {
 				safetyUIDs[uid] = true
 				safetyPackages[pkg] = true
+				recordExcludeSource(excludeSources, uid, LayerOverlay, "protected overlay: "+pkg)
 			}
 		}
 	}
@@ -473,10 +556,12 @@ func Resolve(p *Policy) (*Resolution, error) {
 					} else if !p.ModeExplicit {
 						// Legacy explicit whitelist used bypass rows as exceptions.
 						excludeSet[uid] = true
+						recordExcludeSource(excludeSources, uid, LayerUserPolicy, fmt.Sprintf("user policy: %s legacy whitelist exception", key))
 					}
 				case ModeBlacklist:
 					if e.Mode == ModeBypass {
 						excludeSet[uid] = true
+						recordExcludeSource(excludeSources, uid, LayerUserPolicy, fmt.Sprintf("user policy: %s bypass entry", key))
 					}
 				}
 			}
@@ -542,7 +627,43 @@ func Resolve(p *Policy) (*Resolution, error) {
 	sort.Strings(res.SafetyPackages)
 	sort.Slice(res.IncludeUID, func(i, j int) bool { return res.IncludeUID[i] < res.IncludeUID[j] })
 	sort.Slice(res.ExcludeUID, func(i, j int) bool { return res.ExcludeUID[i] < res.ExcludeUID[j] })
+
+	// Effective excludes: attribute every final exclude UID/range to the layer
+	// that put it there, so `status` and the diagnostic bundle can explain the
+	// runtime set without re-running package queries.
+	for _, r := range res.ExcludeUIDRange {
+		layer, reason := attributeExcludeRange(r)
+		res.Effective = append(res.Effective, EffectiveExclude{Kind: "range", Range: r, Layer: layer, Reason: reason})
+	}
+	for _, uid := range res.ExcludeUID {
+		src, ok := excludeSources[uid]
+		if !ok {
+			// Defensive: every add site records a source; keep the boundary
+			// explained even if a future path forgets.
+			src = excludeSource{layer: LayerOverlay, reason: "safety exclusion", rank: sourceRank(LayerOverlay)}
+		}
+		res.Effective = append(res.Effective, EffectiveExclude{Kind: "uid", UID: uid, Layer: src.layer, Reason: src.reason})
+	}
+	sortEffectiveExcludes(res.Effective)
 	return res, nil
+}
+
+// RootEffective appends the uid-0 overlay entry (the same one Apply injects
+// into exclude-uid) to an effective-exclude list and re-sorts, so callers that
+// work from a bare Resolution still explain the full runtime set.
+func RootEffective(list []EffectiveExclude) []EffectiveExclude {
+	out := append([]EffectiveExclude{}, list...)
+	for _, e := range out {
+		if e.Kind == "uid" && e.UID == 0 {
+			return out
+		}
+	}
+	out = append(out, EffectiveExclude{
+		Kind: "uid", UID: 0, Layer: LayerOverlay,
+		Reason: "root uid escape for direct CLI/daemon fetches (no SO_MARK bypass in the fixed fork)",
+	})
+	sortEffectiveExcludes(out)
+	return out
 }
 
 // Apply injects the resolved UID lists into the merged config's ebpf listener.
@@ -613,6 +734,7 @@ func Apply(merged map[string]any, p *Policy) (*Resolution, error) {
 		delete(local, "exclude-uid-range")
 	}
 	res.Applied = true
+	res.Effective = RootEffective(res.Effective)
 	return res, nil
 }
 
