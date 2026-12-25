@@ -332,10 +332,14 @@ rt=open(os.path.join(sys.argv[2],"runtime/config.yaml"),encoding="utf-8").read()
 assert "include-uid:" in rt and "- 1010456" in rt and "- 1001" in rt
 '
 run apprm apps remove "10:com.example.reader"; assert_ok "apps remove"
-assert_py "removing last proxy returns to blacklist mode" '
+assert_py "removing last proxy empties the policy (off, no includes)" '
 import sys,json
 p=json.load(open(sys.argv[1]))["app_policy"]
-assert p["mode"]=="blacklist" and not p.get("include_uid")
+# Task #022b: the schema-2 default seed no longer carries the legacy telephony
+# bypass rows (they are superseded by the automatic boundary), so an empty
+# policy infers "off" instead of "blacklist"; the runtime exclude set is
+# identical either way (critical set + package-name boundary).
+assert p["mode"]=="off" and not p.get("include_uid")
 '
 
 echo "== 7. diagnose redaction & corrupt omission =="
@@ -598,6 +602,86 @@ cb=c["circuit_breaker"]
 assert cb["tripped"] is False and cb["locked"] is False, cb
 ap=c["app_policy"]
 assert not ap.get("breaker_reason"), ap
+'
+
+echo "== 12. app-policy schema migration (task #022b) =="
+# 12.1 Legacy schema-1 file: user per-app choices + superseded exclusion rows.
+cat > "$DATA/config/app-policy.conf" <<'EOF'
+# legacy policy (schema 1: no version directive)
+0:com.example.reader proxy
+0:com.android.phone bypass
+0:com.android.providers.telephony bypass
+0:com.miobpf.manager bypass
+10:com.example.reader bypass
+EOF
+run mig1 merge; assert_ok "merge migrates schema-1 app-policy.conf"
+assert_py "migration keeps user entries, drops superseded rows, records evidence" '
+import sys,json,os
+data=sys.argv[2]
+txt=open(os.path.join(data,"config","app-policy.conf"),encoding="utf-8").read()
+assert "# app-policy-schema: 2" in txt, txt
+assert "0:com.example.reader proxy" in txt and "10:com.example.reader bypass" in txt
+assert "com.android.phone" not in txt and "com.miobpf.manager" not in txt, txt
+rec=json.load(open(os.path.join(data,"cache","app-policy-migration.json"),encoding="utf-8"))
+assert rec["from_schema"]==1 and rec["to_schema"]==2 and rec["migrated_at"], rec
+assert "0:com.android.phone bypass" in rec["dropped_entries"], rec
+assert "0:com.miobpf.manager bypass" in rec["dropped_entries"], rec
+assert rec["kept_entries"]==2, rec
+'
+run migst status; assert_ok "status after migration"
+assert_py "status exposes app_policy_migration record" '
+import sys,json
+d=json.load(open(sys.argv[1]))
+m=d["configured"]["app_policy_migration"]
+assert m["from_schema"]==1 and m["to_schema"]==2, m
+assert m["dropped_entries"] and m["migrated_at"], m
+'
+assert_py "runtime excludes stay correct after migration" '
+import sys,json,os
+data=sys.argv[2]
+snap=json.load(open(os.path.join(data,"cache","app-policy-snapshot.json"),encoding="utf-8"))
+uids=[e["uid"] for e in snap["effective_excludes"] if e["kind"]=="uid"]
+assert 1001 in uids, uids
+pkgs=snap.get("exclude_packages",[])
+assert "com.miobpf.manager" in pkgs and "com.android.phone" in pkgs, pkgs
+'
+# 12.2 Idempotent second merge: schema-2 file and record stay byte-identical.
+POL_SHA1="$(sha256sum "$DATA/config/app-policy.conf" | cut -d' ' -f1)"
+REC_SHA1="$(sha256sum "$DATA/cache/app-policy-migration.json" | cut -d' ' -f1)"
+run mig2 merge; assert_ok "second merge is a no-op for schema 2"
+POL_SHA2="$(sha256sum "$DATA/config/app-policy.conf" | cut -d' ' -f1)"
+REC_SHA2="$(sha256sum "$DATA/cache/app-policy-migration.json" | cut -d' ' -f1)"
+[ "$POL_SHA1" = "$POL_SHA2" ] && ok "migrated policy bytes stable across re-merge" || bad "policy bytes changed on re-merge"
+[ "$REC_SHA1" = "$REC_SHA2" ] && ok "migration record not rewritten (idempotent)" || bad "record rewritten on re-merge"
+# 12.3 Future schema: rejected with an explicit error, file and record untouched.
+cat > "$DATA/config/app-policy.conf" <<'EOF'
+# app-policy-schema: 3
+0:com.example.reader proxy
+EOF
+REC_SHA3="$(sha256sum "$DATA/cache/app-policy-migration.json" | cut -d' ' -f1)"
+run mig3 merge; assert_fail "merge rejects future app-policy schema"
+assert_py "rejection is explicit and the file is untouched" '
+import sys,json,os
+d=json.load(open(sys.argv[1]))
+assert not d["ok"] and d["error"]["code"]=="validation_failed", d
+msg=d["error"]["message"]
+assert "app-policy-schema 3" in msg and "not supported" in msg, msg
+data=sys.argv[2]
+txt=open(os.path.join(data,"config","app-policy.conf"),encoding="utf-8").read()
+assert txt.startswith("# app-policy-schema: 3"), txt
+'
+REC_SHA4="$(sha256sum "$DATA/cache/app-policy-migration.json" | cut -d' ' -f1)"
+[ "$REC_SHA3" = "$REC_SHA4" ] && ok "rejected migration left the record untouched" || bad "record changed on rejection"
+# 12.4 Restore the schema-2 default seed; merge works again.
+cp "$IT/module/defaults/app-policy.conf" "$DATA/config/app-policy.conf"
+run mig4 merge; assert_ok "merge works again with the schema-2 default seed"
+assert_py "default seed is schema 2 and builds" '
+import sys,json,os
+data=sys.argv[2]
+txt=open(os.path.join(data,"config","app-policy.conf"),encoding="utf-8").read()
+assert "# app-policy-schema: 2" in txt, txt
+d=json.load(open(sys.argv[1]))
+assert d["ok"] and d["app_policy"]["mode"]=="off", d
 '
 
 echo

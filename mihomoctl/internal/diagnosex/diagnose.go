@@ -480,6 +480,18 @@ func Build(p paths.Paths) *Bundle {
 			"note":  redact.String(rerr.Error()),
 		}
 	}
+	// App-policy migration visibility (task #022b): the persisted schema
+	// migration record (from/to, dropped legacy exclusion entries, mode, time)
+	// so the bundle explains why legacy exclusion rows are gone. A corrupt
+	// record degrades visibly instead of fabricating one.
+	if rec, rerr := apppolicy.LoadMigrationRecord(p.AppPolicyMigration()); rerr == nil {
+		b.Process["app_policy_migration"] = rec.Summary()
+	} else {
+		b.Process["app_policy_migration"] = map[string]any{
+			"state": "unreadable",
+			"note":  redact.String(rerr.Error()),
+		}
+	}
 	b.EBPF = collectEBPF(p, running)
 	b.ExcludeSnapshot = collectExcludeSnapshot(p, b.Core)
 	b.Files = append(b.Files,
@@ -494,6 +506,7 @@ func Build(p paths.Paths) *Bundle {
 		diagJSON("subscriptions/meta.json", p.SubMeta()),
 		diagJSON("cache/nodes-index.json", p.NodesIndex()),
 		diagJSON("cache/revisions.json", p.RevisionsFile()),
+		diagJSON("cache/app-policy-migration.json", p.AppPolicyMigration()),
 		diagYAML("runtime/config.yaml", p.RuntimeConfig(), true),
 		diagJSON("effective-state.json", p.EffectiveState()),
 	)

@@ -419,6 +419,15 @@ func cmdInitLocked(p paths.Paths) (any, error) {
 			initialized = append(initialized, "config/app-policy.conf")
 		}
 	}
+	// Task #022b: migrate a legacy (schema 1) app-policy.conf to schema 2 with
+	// explicit evidence (record file + one service.log line); per-app choices
+	// are kept verbatim and superseded legacy exclusion rows are dropped with
+	// their names recorded. A schema-2 file is an idempotent no-op; a future
+	// schema is rejected without touching the file.
+	migRec, merr := apppolicy.MigrateFile(policyDst, p.AppPolicyMigration(), p.ServiceLog())
+	if merr != nil {
+		return fail(errs.Wrap(errs.CodeValidate, merr, "migrate config/app-policy.conf"))
+	}
 	// autostart.conf: fresh installs default to off (core stays stopped after
 	// boot until the user enables it). An existing on/off choice is preserved.
 	autoDst := p.AutostartFile()
@@ -528,6 +537,7 @@ func cmdInitLocked(p paths.Paths) (any, error) {
 		"secret_generated":           secret != "",
 		"play_migration":             playMigration,
 		"app_network_migration":      appNetMigration,
+		"app_policy_migration":       migRec.Summary(),
 		"sub_meta_migrated":          migratedSubs,
 		"mixed_port_added":           portAdded,
 		"unified_delay_added":        unifiedDelayAdded,
@@ -786,6 +796,18 @@ func cmdStatus(args []string) (any, error) {
 		configured["ttl_rescue"] = rst.Summary(time.Now())
 	} else {
 		configured["ttl_rescue"] = map[string]any{
+			"state": "unreadable",
+			"note":  redact.String(rerr.Error()),
+		}
+	}
+	// App-policy migration visibility (task #022b): the persisted record of the
+	// schema 1->2 migration (from/to schema, dropped legacy exclusion entries,
+	// mode, timestamp). "none" means this install never migrated (fresh schema-2
+	// seed or already current); a corrupt record degrades visibly.
+	if rec, rerr := apppolicy.LoadMigrationRecord(p.AppPolicyMigration()); rerr == nil {
+		configured["app_policy_migration"] = rec.Summary()
+	} else {
+		configured["app_policy_migration"] = map[string]any{
 			"state": "unreadable",
 			"note":  redact.String(rerr.Error()),
 		}
