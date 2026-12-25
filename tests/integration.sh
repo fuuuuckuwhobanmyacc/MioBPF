@@ -484,6 +484,122 @@ assert "broken: [unclosed" in bak, ".bak does not hold the broken bytes"
 '
 run stop2 stop; assert_ok "stop after merge-on-start repair"
 
+# Task #021 (v3 stage 3): the protection circuit breaker. Core stopped here,
+# so the trip/reset commits are deterministic (no hot reload); the running-core
+# apply path is verified on the device. __breaker-check is the hidden one-shot
+# evaluation+trip entry (Run-level, not in the daemon exec allowlist).
+echo "== 11. circuit breaker (task #021) =="
+run brst0 breaker status; assert_ok "breaker status (closed)"
+assert_py "breaker closed by default" '
+import sys,json
+d=json.load(open(sys.argv[1]))
+assert d["ok"] and d["tripped"] is False and d["locked"] is False, d
+assert d["feed"]["events"] == 0, d
+'
+run brinj breaker inject dns-timeout --count 24; assert_ok "breaker inject dns-timeout x24"
+assert_py "inject recorded 24 sim events" '
+import sys,json
+d=json.load(open(sys.argv[1]))
+assert d["ok"] and d["injected"]==24 and d["signal"]=="dns_timeout" and d["source"]=="sim", d
+'
+run brbad breaker inject bogus-signal; assert_fail "breaker inject rejects unknown signal"
+run brchk1 __breaker-check; assert_ok "breaker check trips on dns storm"
+assert_py "trip: dns_timeout reason, fallback committed, snapshot breaker_reason" '
+import sys,json,os
+d=json.load(open(sys.argv[1]))
+assert d["ok"] and d["triggered"] is True and d["reason"]=="dns_timeout", d
+r=d["trip_result"]
+assert r["ok"] and r["tripped"] is True and r.get("already_tripped") is not True, r
+data=sys.argv[2]
+st=json.load(open(os.path.join(data,"cache","circuit-breaker.json")))
+assert st["tripped"] is True and st["reason"]=="dns_timeout" and st.get("cooldown_until"), st
+assert st["evidence"]["dns_timeout"]["count"]>=8, st
+snap=json.load(open(os.path.join(data,"cache","app-policy-snapshot.json")))
+assert snap["breaker_reason"]=="circuit_breaker", snap
+uids=[e["uid"] for e in snap["effective_excludes"] if e["kind"]=="uid" and e["layer"]=="circuit_breaker"]
+assert 0 in uids, "uid 0 fallback entry missing"
+ranges=[e["range"] for e in snap["effective_excludes"] if e["kind"]=="range" and e["layer"]=="circuit_breaker"]
+assert "0:9999" in ranges, "0:9999 fallback entry missing"
+rt=open(os.path.join(data,"runtime","config.yaml"),encoding="utf-8").read()
+assert "0:9999" in rt, "runtime config missing the fallback range"
+'
+GEN_TRIP="$(python -c "import json,sys;print(json.load(open(sys.argv[1]))['generation'])" "$DATA/cache/app-policy-snapshot.json")"
+run brst1 breaker status; assert_ok "breaker status shows tripped+locked"
+assert_py "tripped state locked inside the 10-minute cooldown" '
+import sys,json
+d=json.load(open(sys.argv[1]))
+assert d["tripped"] is True and d["locked"] is True and d["reason"]=="dns_timeout", d
+assert d.get("cooldown_remaining_sec",0) > 0, d
+assert d["feed"]["recent_by_signal"].get("dns_timeout",0) >= 8, d
+'
+run brstat status; assert_ok "status after trip"
+assert_py "status exposes circuit_breaker and snapshot breaker_reason" '
+import sys,json
+d=json.load(open(sys.argv[1]))
+c=d["configured"]
+cb=c["circuit_breaker"]
+assert cb["tripped"] is True and cb["locked"] is True and cb["reason"]=="dns_timeout", cb
+ap=c["app_policy"]
+assert ap["breaker_reason"]=="circuit_breaker", ap
+'
+# Only triggers once: a second storm inside the cooldown must not commit again.
+run brinj2 breaker inject dns-timeout --count 12; assert_ok "inject second storm inside cooldown"
+run brchk2 __breaker-check; assert_ok "breaker check while tripped does not re-trip"
+assert_py "second check reports already-tripped, no trip_result commit fields" '
+import sys,json
+d=json.load(open(sys.argv[1]))
+assert d["ok"] and d["triggered"] is True and d["tripped_before"] is True, d
+r=d.get("trip_result")
+assert r is None or r.get("already_tripped") is True, d
+'
+GEN_STORM2="$(python -c "import json,sys;print(json.load(open(sys.argv[1]))['generation'])" "$DATA/cache/app-policy-snapshot.json")"
+[ "$GEN_TRIP" = "$GEN_STORM2" ] && ok "generation unchanged: no second commit while tripped" || bad "generation changed while tripped ($GEN_TRIP -> $GEN_STORM2)"
+# Manual reset: clear the breaker, restore the critical set, keep trip history.
+run brreset breaker reset; assert_ok "breaker reset restores critical set"
+assert_py "reset cleared breaker+feed, restored critical excludes, kept trip history" '
+import sys,json,os
+d=json.load(open(sys.argv[1]))
+assert d["ok"] and d["reset"] is True and d["tripped_before"] is True, d
+data=sys.argv[2]
+st=json.load(open(os.path.join(data,"cache","circuit-breaker.json")))
+assert st["tripped"] is False and st.get("reset_at"), st
+assert len(st.get("trips",[]))>=1, "trip history must be kept for diagnostics"
+assert not os.path.exists(os.path.join(data,"cache","breaker-events.jsonl")), "feed must be cleared"
+snap=json.load(open(os.path.join(data,"cache","app-policy-snapshot.json")))
+assert not snap.get("breaker_reason"), snap
+uids=[e["uid"] for e in snap["effective_excludes"] if e["kind"]=="uid"]
+assert 0 not in uids, "uid 0 must be gone after reset"
+ranges=[e["range"] for e in snap["effective_excludes"] if e["kind"]=="range"]
+assert "0:9999" not in ranges, "0:9999 must be gone after reset"
+assert any(e["layer"]=="critical_aid" for e in snap["effective_excludes"]), "critical set must remain"
+rt=open(os.path.join(data,"runtime","config.yaml"),encoding="utf-8").read()
+assert "0:9999" not in rt, "runtime config must not carry the fallback range"
+'
+GEN_RESET="$(python -c "import json,sys;print(json.load(open(sys.argv[1]))['generation'])" "$DATA/cache/app-policy-snapshot.json")"
+[ "$GEN_TRIP" != "$GEN_RESET" ] && ok "reset committed (generation bumped)" || bad "reset did not commit ($GEN_TRIP -> $GEN_RESET)"
+run brst2 breaker status; assert_ok "breaker status closed after reset"
+assert_py "closed after reset with reset_at recorded" '
+import sys,json
+d=json.load(open(sys.argv[1]))
+assert d["tripped"] is False and d["locked"] is False and d["reset_at"], d
+'
+run brreset2 breaker reset; assert_ok "breaker reset on closed breaker is a no-op"
+assert_py "no-op reset changes nothing" '
+import sys,json
+d=json.load(open(sys.argv[1]))
+assert d["ok"] and d["reset"] is False and d["tripped_before"] is False, d
+'
+run brstat2 status; assert_ok "status after reset"
+assert_py "status shows closed breaker, no breaker_reason" '
+import sys,json
+d=json.load(open(sys.argv[1]))
+c=d["configured"]
+cb=c["circuit_breaker"]
+assert cb["tripped"] is False and cb["locked"] is False, cb
+ap=c["app_policy"]
+assert not ap.get("breaker_reason"), ap
+'
+
 echo
 echo "RESULT: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

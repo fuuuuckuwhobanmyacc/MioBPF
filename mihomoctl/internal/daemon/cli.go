@@ -66,6 +66,11 @@ func runDaemonCLI(args []string) int {
 	cgroupx.PlaceSelfBypass()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Task #021 (v3 stage 3): the protection circuit breaker monitor evaluates
+	// the sliding-window signals inside the long-lived daemon and trips exactly
+	// once per storm (full-exclusion fallback + cooldown lock + no automatic
+	// recovery). Observations are best-effort; see monitor.go.
+	startBreakerMonitor(ctx)
 	srv := NewServer(ServerOptions{Socket: *sock, PackagesList: *pl})
 	if err := srv.Serve(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "daemon: %v\n", err)

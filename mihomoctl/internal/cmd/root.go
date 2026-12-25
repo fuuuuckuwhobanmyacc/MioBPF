@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"mihomoctl/internal/apppolicy"
+	"mihomoctl/internal/breakerx"
 	"mihomoctl/internal/buildinfo"
 	"mihomoctl/internal/cgroupx"
 	"mihomoctl/internal/configx"
@@ -116,6 +117,13 @@ Core:
   core status
                           show the pinned core version, commit, SHA-256 and match state
 
+Circuit breaker (task #021, v3 stage 3):
+  breaker status          tripped/reason/cooldown/locked + recent signal feed summary
+  breaker reset           manual recovery: clear the breaker, restore the critical exclude set
+  breaker inject <signal> [--count N] [--detail TEXT]
+                          append synthetic signal events (verification/diagnostics)
+                          signals: dns-timeout|dns-ok|portal-detected|portal-ok|core-restart|core-disconnect
+
 Runtime API (core must be running):
   delay proxy <name> [--url URL] [--timeout ms]
   delay group <group> [--url URL] [--timeout ms]
@@ -209,6 +217,8 @@ func Dispatch(args []string, stdin io.Reader) (any, error) {
 		return cmdRulesWithStdin(rest, stdin)
 	case "core":
 		return cmdCore(rest)
+	case "breaker":
+		return cmdBreaker(rest)
 	case "delay":
 		return cmdDelay(rest)
 	case "smart":
@@ -238,6 +248,12 @@ func Run(args []string) int {
 	}
 	if args[0] == "__core-launch" {
 		return runCoreLaunch(args[1:])
+	}
+	if args[0] == "__breaker-check" {
+		// Hidden one-shot breaker evaluation+trip (no observations); kept out
+		// of Dispatch so the daemon RPC exec allowlist never exposes it.
+		val, err := cmdBreakerCheckCLI(args[1:])
+		return printResult(os.Stdout, val, err)
 	}
 	val, err := Dispatch(args, os.Stdin)
 	return printResult(os.Stdout, val, err)
@@ -734,6 +750,25 @@ func cmdStatus(args []string) (any, error) {
 	configured["unmerged_fragments"] = stale
 	configured["autostart"] = autostartInfo(p)
 	configured["dns_ipv6"] = dnsIPv6Info(p)
+	// Circuit breaker visibility (task #021): a cheap state-file read, no
+	// probes. locked means the 10-minute cooldown is active; tripped stays
+	// true until `mihomoctl breaker reset` (no automatic recovery).
+	if bst, berr := breakerx.LoadState(p.BreakerState()); berr == nil {
+		configured["circuit_breaker"] = map[string]any{
+			"tripped":        bst.Tripped,
+			"reason":         bst.Reason,
+			"tripped_at":     bst.TrippedAt,
+			"cooldown_until": bst.CooldownUntil,
+			"locked":         bst.Locked(time.Now()),
+			"reset_at":       bst.ResetAt,
+			"trips":          len(bst.Trips),
+		}
+	} else {
+		configured["circuit_breaker"] = map[string]any{
+			"state": "unreadable",
+			"note":  redact.String(berr.Error()),
+		}
+	}
 
 	// Effective app-policy excludes come from the snapshot published at the
 	// last commit. status must stay cheap (the App polls it every 2s), so no
@@ -746,6 +781,7 @@ func cmdStatus(args []string) (any, error) {
 			"effective_excludes": snap.Effective,
 			"exclude_packages":   snap.ExcludePackages,
 			"dynamic_fallback":   snap.DynamicFallback,
+			"breaker_reason":     snap.BreakerReason,
 			"snapshot_at":        snap.GeneratedAt,
 			"runtime_match":      runtimeSHA != "" && snap.RuntimeSHA256 == runtimeSHA,
 		}

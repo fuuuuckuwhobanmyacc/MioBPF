@@ -15,6 +15,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 	"mihomoctl/internal/apppolicy"
+	"mihomoctl/internal/breakerx"
 	"mihomoctl/internal/buildinfo"
 	"mihomoctl/internal/configx"
 	"mihomoctl/internal/corex"
@@ -445,6 +446,26 @@ func Build(p paths.Paths) *Bundle {
 		"stopped_marker":     fsx.Exists(p.StoppedMarker()),
 		"circuit_open":       fsx.Exists(p.CircuitMarker()),
 		"tx_journal_present": fsx.Exists(p.TxJournal()),
+	}
+	// Circuit breaker visibility (task #021): persisted tripped/cooldown state
+	// plus the recent feed summary. Distinct from circuit_open above, which is
+	// service.sh's daemon fast-failure circuit.
+	if bst, berr := breakerx.LoadState(p.BreakerState()); berr == nil {
+		b.Process["circuit_breaker"] = map[string]any{
+			"tripped":        bst.Tripped,
+			"reason":         bst.Reason,
+			"tripped_at":     bst.TrippedAt,
+			"cooldown_until": bst.CooldownUntil,
+			"locked":         bst.Locked(time.Now()),
+			"reset_at":       bst.ResetAt,
+			"trips":          len(bst.Trips),
+			"evidence":       bst.Evidence,
+		}
+	} else {
+		b.Process["circuit_breaker"] = map[string]any{
+			"state": "unreadable",
+			"note":  redact.String(berr.Error()),
+		}
 	}
 	b.EBPF = collectEBPF(p, running)
 	b.ExcludeSnapshot = collectExcludeSnapshot(p, b.Core)
