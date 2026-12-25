@@ -46,14 +46,16 @@ func TestStatusAppPolicySnapshotStates(t *testing.T) {
 	}
 
 	// Published snapshot: effective excludes with layers, matched to runtime.
+	// Task #020: uid 0 and the 0:9999 range are gone; the platform critical set
+	// is attributed to critical_aid; the telephony/controller boundary is a
+	// package-name list (exclude_packages).
 	sha := fsx.SHA256Bytes(rt)
 	res := &apppolicy.Resolution{
-		Mode: "blacklist",
+		Mode:           "blacklist",
+		ExcludePackage: []string{"com.android.phone", "com.miobpf.manager"},
 		Effective: []apppolicy.EffectiveExclude{
-			{Kind: "uid", UID: 0, Layer: apppolicy.LayerOverlay, Reason: "root uid escape for direct CLI/daemon fetches (no SO_MARK bypass in the fixed fork)"},
-			{Kind: "uid", UID: 10311, Layer: apppolicy.LayerOverlay, Reason: "protected overlay: com.miobpf.manager"},
-			{Kind: "uid", UID: 10150, Layer: apppolicy.LayerDynamicTelephony, Reason: "dynamic telephony: com.example.dialer via role DIALER"},
-			{Kind: "range", Range: "0:9999", Layer: apppolicy.LayerLowAID, Reason: "platform AIDs (< 10000) of user 0 are always direct"},
+			{Kind: "uid", UID: 1000, Layer: apppolicy.LayerCriticalAID, Reason: "platform critical AID 1000 (user 0)"},
+			{Kind: "uid", UID: 10311, Layer: apppolicy.LayerUserPolicy, Reason: "user policy: 0:com.miobpf.manager bypass entry"},
 		},
 	}
 	if err := apppolicy.SaveSnapshot(p.AppPolicySnapshot(), apppolicy.SnapshotFrom(res, sha)); err != nil {
@@ -67,17 +69,35 @@ func TestStatusAppPolicySnapshotStates(t *testing.T) {
 		t.Fatalf("mode = %#v", ap["mode"])
 	}
 	eff, ok := ap["effective_excludes"].([]apppolicy.EffectiveExclude)
-	if !ok || len(eff) != 4 {
+	if !ok || len(eff) != 2 {
 		t.Fatalf("effective_excludes = %#v", ap["effective_excludes"])
 	}
 	layers := map[string]bool{}
 	for _, e := range eff {
 		layers[e.Layer] = true
 	}
-	for _, want := range []string{apppolicy.LayerOverlay, apppolicy.LayerDynamicTelephony, apppolicy.LayerLowAID} {
+	for _, want := range []string{apppolicy.LayerCriticalAID, apppolicy.LayerUserPolicy} {
 		if !layers[want] {
 			t.Fatalf("effective_excludes missing layer %q: %+v", want, eff)
 		}
+	}
+	pkgs, ok := ap["exclude_packages"].([]string)
+	if !ok || len(pkgs) != 2 {
+		t.Fatalf("exclude_packages = %#v", ap["exclude_packages"])
+	}
+	for _, want := range []string{"com.android.phone", "com.miobpf.manager"} {
+		found := false
+		for _, p := range pkgs {
+			if p == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("exclude_packages missing %s: %+v", want, pkgs)
+		}
+	}
+	if gen, ok := ap["generation"].(int); !ok || gen != 0 {
+		t.Fatalf("generation = %#v, want 0 (status carries the snapshot generation)", ap["generation"])
 	}
 
 	// Stale snapshot (runtime changed since commit): runtime_match false.

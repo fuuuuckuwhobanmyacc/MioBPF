@@ -742,7 +742,9 @@ func cmdStatus(args []string) (any, error) {
 	case serr == nil:
 		configured["app_policy"] = map[string]any{
 			"mode":               snap.Mode,
+			"generation":         snap.Generation,
 			"effective_excludes": snap.Effective,
+			"exclude_packages":   snap.ExcludePackages,
 			"dynamic_fallback":   snap.DynamicFallback,
 			"snapshot_at":        snap.GeneratedAt,
 			"runtime_match":      runtimeSHA != "" && snap.RuntimeSHA256 == runtimeSHA,

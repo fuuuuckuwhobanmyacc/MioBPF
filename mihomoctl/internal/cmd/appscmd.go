@@ -152,11 +152,10 @@ func cmdApps(args []string, stdin io.Reader) (any, error) {
 			"include_uid":       res.IncludeUID,
 			"exclude_uid":       res.ExcludeUID,
 			"exclude_uid_range": res.ExcludeUIDRange,
-			"safety_uids":       res.SafetyUIDs,
-			"safety_packages":   res.SafetyPackages,
+			"exclude_package":   res.ExcludePackage,
 			"unresolved":        res.Unresolved,
 			"warnings":          res.Warnings,
-			"note":              "Explicit mode (off/blacklist/whitelist) is stored in a `# app-policy-mode:` comment; legacy files without it keep the old inference. Proxy/bypass rows are two independent dormant lists. Platform UIDs and telephony roles/services are always excluded.",
+			"note":              "Explicit mode (off/blacklist/whitelist) is stored in a `# app-policy-mode:` comment; legacy files without it keep the old inference. Proxy/bypass rows are two independent dormant lists. Platform critical AIDs are always excluded by UID; the telephony boundary and controller are excluded by package name (the core resolves them to UIDs at startup).",
 		}), nil
 	case "set":
 		a, err := nest.Parse(args[1:], "force")

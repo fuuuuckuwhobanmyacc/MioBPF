@@ -24,6 +24,7 @@ import (
 	"mihomoctl/internal/redact"
 	"mihomoctl/internal/store"
 	"mihomoctl/internal/submeta"
+	"mihomoctl/internal/txn"
 )
 
 var FragmentOrder = []string{"base.yaml", "inbound.yaml", "dns.yaml", "proxy-groups.yaml", "rules.yaml", "custom.yaml"}
@@ -263,6 +264,10 @@ func build(p paths.Paths, validate bool) (*BuildResult, error) {
 		return nil, customErr
 	}
 	res.Warnings = append(res.Warnings, customWarnings...)
+	// Task #020 (v3 stage 2): captive-portal probes and NTP stay DIRECT for
+	// every UID even though the blanket low-AID exclusion is gone. Prepended
+	// last so the infrastructure rules sit at the very front of the chain.
+	res.Warnings = append(res.Warnings, injectInfraRules(merged)...)
 	res.Warnings = append(res.Warnings, injectSystemDNSPolicy(merged, p)...)
 
 	sharedInfo, err := iface.ApplyMerge(merged)
@@ -312,13 +317,42 @@ func build(p paths.Paths, validate bool) (*BuildResult, error) {
 	return res, nil
 }
 
+// commitPublish indirection so tests can inject a mid-transaction failure and
+// verify the full-snapshot rollback (task #020 C4/C5).
+var commitPublish = commitPublished
+
 // Commit atomically publishes the merged config, refreshes the node index and
 // records fragment revisions. It never starts or reloads the running core.
+//
+// Task #020 (v3 stage 2): the exclude-table replacement is one transaction.
+// Every file the commit writes (runtime config, its backup, node index,
+// revisions, and the app-policy snapshot with its generation counter) is
+// captured first; if any step fails, all of them are restored to their
+// pre-commit state. A failed commit therefore never leaves a half-switched
+// runtime/snapshot pair, and a rolled-back generation keeps the previous
+// excludes together with the previous snapshot.
 func Commit(p paths.Paths, b *BuildResult) error {
 	runtimeDir := filepath.Join(p.DataDir, "runtime")
 	if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
 		return err
 	}
+	tx := txn.Capture(
+		p.RuntimeConfig(),
+		p.RuntimeConfigBak(),
+		p.NodesIndex(),
+		p.RevisionsFile(),
+		p.AppPolicySnapshot(),
+	)
+	if err := commitPublish(p, b); err != nil {
+		if rerr := tx.Restore(); rerr != nil {
+			return errs.Wrap(errs.CodeInternal, rerr, "rollback failed after commit error: %v", err)
+		}
+		return err
+	}
+	return nil
+}
+
+func commitPublished(p paths.Paths, b *BuildResult) error {
 	// Transient journal for crash diagnosis.
 	journal := map[string]any{"op": "merge", "started_at": time.Now().UTC().Format(time.RFC3339), "target": p.RuntimeConfig(), "sha256": b.SHA256}
 	_ = store.WriteJSON(p.TxJournal(), journal, 0o600)
@@ -365,11 +399,22 @@ func Commit(p paths.Paths, b *BuildResult) error {
 	}
 
 	// Publish the app-policy snapshot alongside the runtime config so `status`
-	// can report effective excludes without re-running package queries.
-	// Best-effort: a failed snapshot write never fails the commit; status then
-	// degrades to a "snapshot missing" note until the next commit.
+	// can report effective excludes without re-running package queries. Task
+	// #020: the snapshot is part of the commit transaction (no longer
+	// best-effort) — a failed snapshot write rolls the whole commit back, so
+	// runtime and snapshot never diverge. The generation counter increases on
+	// every successful commit; a rolled-back commit restores the previous
+	// generation together with the previous excludes.
 	if b.AppPolicy != nil {
-		_ = apppolicy.SaveSnapshot(p.AppPolicySnapshot(), apppolicy.SnapshotFrom(b.AppPolicy, b.SHA256))
+		gen := 1
+		if prev, perr := apppolicy.LoadSnapshot(p.AppPolicySnapshot()); perr == nil && prev != nil {
+			gen = prev.Generation + 1
+		}
+		snap := apppolicy.SnapshotFrom(b.AppPolicy, b.SHA256)
+		snap.Generation = gen
+		if err := apppolicy.SaveSnapshot(p.AppPolicySnapshot(), snap); err != nil {
+			return errs.Wrap(errs.CodeInternal, err, "write app-policy snapshot")
+		}
 	}
 	return nil
 }

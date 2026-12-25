@@ -126,8 +126,10 @@ type ExcludeSnapshot struct {
 	DynamicFallback        bool                              `json:"dynamic_fallback"`
 	DynamicQueries         []apppolicy.DynamicQueryTelemetry `json:"dynamic_queries,omitempty"`
 	Effective              []apppolicy.EffectiveExclude      `json:"effective_excludes,omitempty"`
+	ExcludePackages        []string                          `json:"exclude_packages,omitempty"`
 	RuntimeExcludeUID      []uint32                          `json:"runtime_exclude_uid,omitempty"`
 	RuntimeExcludeUIDRange []string                          `json:"runtime_exclude_uid_range,omitempty"`
+	RuntimeExcludePackage  []string                          `json:"runtime_exclude_package,omitempty"`
 	RuntimeConfigSHA256    string                            `json:"runtime_config_sha256,omitempty"`
 	Consistent             *bool                             `json:"consistent,omitempty"`
 }
@@ -187,12 +189,12 @@ func toStringList(v any) ([]string, bool) {
 	return out, true
 }
 
-// runtimeExcludeSets reads the live exclude-uid / exclude-uid-range lists from
-// the merged runtime config's ebpf listener.
-func runtimeExcludeSets(p paths.Paths) (uids []uint32, ranges []string, ok bool) {
+// runtimeExcludeSets reads the live exclude-uid / exclude-uid-range /
+// exclude-package lists from the merged runtime config's ebpf listener.
+func runtimeExcludeSets(p paths.Paths) (uids []uint32, ranges []string, packages []string, ok bool) {
 	m, err := configx.LoadRuntimeMap(p)
 	if err != nil {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	listeners, _ := m["listeners"].([]any)
 	for _, l := range listeners {
@@ -202,28 +204,36 @@ func runtimeExcludeSets(p paths.Paths) (uids []uint32, ranges []string, ok bool)
 		}
 		local, ok3 := lm["local"].(map[string]any)
 		if !ok3 {
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 		uids, ok = toUIDList(local["exclude-uid"])
 		if !ok {
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 		if v, present := local["exclude-uid-range"]; present {
 			ranges, ok = toStringList(v)
 			if !ok {
-				return nil, nil, false
+				return nil, nil, nil, false
 			}
 		}
-		return uids, ranges, true
+		if v, present := local["exclude-package"]; present {
+			packages, ok = toStringList(v)
+			if !ok {
+				return nil, nil, nil, false
+			}
+		}
+		return uids, ranges, packages, true
 	}
-	return nil, nil, false
+	return nil, nil, nil, false
 }
 
 // effectiveMatchesRuntime compares a freshly resolved policy against the
-// runtime config lists. Apply always injects uid 0, so the expected uid set is
-// the resolution's exclude set plus 0.
-func effectiveMatchesRuntime(res *apppolicy.Resolution, uids []uint32, ranges []string) bool {
-	expected := append(append([]uint32{}, res.ExcludeUID...), 0)
+// runtime config lists. Task #020 (v3 stage 2): Apply no longer injects uid 0,
+// so the expected uid set is exactly the resolution's exclude set; the
+// telephony/controller boundary is compared as package names (task #020
+// addendum).
+func effectiveMatchesRuntime(res *apppolicy.Resolution, uids []uint32, ranges []string, packages []string) bool {
+	expected := append([]uint32{}, res.ExcludeUID...)
 	sort.Slice(expected, func(i, j int) bool { return expected[i] < expected[j] })
 	if len(expected) != len(uids) {
 		return false
@@ -240,6 +250,16 @@ func effectiveMatchesRuntime(res *apppolicy.Resolution, uids []uint32, ranges []
 	}
 	for i := range want {
 		if want[i] != ranges[i] {
+			return false
+		}
+	}
+	wantPkgs := append([]string{}, res.ExcludePackage...)
+	sort.Strings(wantPkgs)
+	if len(wantPkgs) != len(packages) {
+		return false
+	}
+	for i := range wantPkgs {
+		if wantPkgs[i] != packages[i] {
 			return false
 		}
 	}
@@ -284,14 +304,16 @@ func collectExcludeSnapshot(p paths.Paths, core *corex.Status) *ExcludeSnapshot 
 		q.Error = redact.String(q.Error)
 		s.DynamicQueries = append(s.DynamicQueries, q)
 	}
-	s.Effective = apppolicy.RootEffective(res.Effective)
+	s.Effective = res.Effective
+	s.ExcludePackages = append([]string{}, res.ExcludePackage...)
 	if sha, serr := fsx.SHA256File(p.RuntimeConfig()); serr == nil {
 		s.RuntimeConfigSHA256 = sha
 	}
-	if uids, ranges, ok := runtimeExcludeSets(p); ok {
+	if uids, ranges, packages, ok := runtimeExcludeSets(p); ok {
 		s.RuntimeExcludeUID = uids
 		s.RuntimeExcludeUIDRange = ranges
-		consistent := effectiveMatchesRuntime(res, uids, ranges)
+		s.RuntimeExcludePackage = packages
+		consistent := effectiveMatchesRuntime(res, uids, ranges, packages)
 		s.Consistent = &consistent
 	}
 	return s

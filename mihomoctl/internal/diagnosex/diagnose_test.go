@@ -303,17 +303,35 @@ func TestExcludeSnapshotWithFixtures(t *testing.T) {
 			byUID[e.UID] = e
 		}
 	}
-	if byUID[0].Layer != apppolicy.LayerOverlay {
-		t.Fatalf("uid 0 must be overlay: %+v", byUID[0])
+	// Task #020: uid 0 is no longer excluded; the controller uid (10311) moved
+	// to the name-based layer and is no longer projected into effective UIDs.
+	if _, ok := byUID[0]; ok {
+		t.Fatalf("uid 0 must not be excluded anymore: %+v", byUID[0])
 	}
-	if byUID[10311].Layer != apppolicy.LayerOverlay {
-		t.Fatalf("controller uid must be overlay: %+v", byUID[10311])
+	if _, ok := byUID[10311]; ok {
+		t.Fatalf("controller uid must not be projected anymore: %+v", byUID[10311])
+	}
+	if byUID[1001].Layer != apppolicy.LayerCriticalAID {
+		t.Fatalf("phone AID 1001 must be critical_aid: %+v", byUID[1001])
 	}
 	if byUID[10323].Layer != apppolicy.LayerUserPolicy {
 		t.Fatalf("KSU bypass entry uid must be user_policy: %+v", byUID[10323])
 	}
-	if byUID[10150].Layer != apppolicy.LayerDynamicTelephony {
-		t.Fatalf("dynamic dialer uid must be dynamic_telephony: %+v", byUID[10150])
+	// Task #020 addendum: the telephony boundary and the controller are
+	// reported as package names (the core resolves them at startup).
+	for _, pkg := range []string{"com.miobpf.manager", "com.example.dialer"} {
+		found := false
+		for _, p := range es.ExcludePackages {
+			if p == pkg {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("exclude_packages missing %s: %v", pkg, es.ExcludePackages)
+		}
+	}
+	if _, ok := byUID[10150]; ok {
+		t.Fatalf("dynamic dialer uid must not be projected anymore: %+v", byUID[10150])
 	}
 	if es.Consistent != nil {
 		t.Fatal("without a runtime config the snapshot must not claim consistency")

@@ -31,8 +31,9 @@ var telephonyServices = []string{
 // StaticPhoneFallbackPackages is the minimal telephony safety net used when the
 // dynamic role/service queries fail, time out, or return nothing at all
 // (task #019). The boundary is never fail-open: a degraded static boundary is
-// strictly safer than an unknown one. Packages not installed for a user are
-// skipped silently, like the overlay loop.
+// strictly safer than an unknown one. Task #020 addendum: the list is projected
+// as package names into exclude-package; packages not installed on the device
+// are warned-and-skipped by the core.
 var StaticPhoneFallbackPackages = []string{
 	"com.android.phone",
 	"com.android.providers.telephony",
@@ -426,9 +427,4 @@ func timedQuery(user int, kind, name string, fn func() ([]string, error)) ([]str
 	tel.OK = true
 	tel.Packages = len(names)
 	return names, tel
-}
-
-func lowAppIDRange(userID int) (string, uint32, uint32) {
-	base := uint32(userID) * 100000
-	return fmt.Sprintf("%d:%d", base, base+9999), base, base + 9999
 }

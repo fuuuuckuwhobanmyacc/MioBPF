@@ -181,6 +181,32 @@ var knownSystemPackages = map[string]int{
 	"com.android.shell":               2000,
 }
 
+// CriticalSystemAIDs is the fixed platform-AID critical set for user 0
+// (task #020, v3 stage 2). The blanket 0:9999 low-AID exclude range is
+// replaced by this explicit set: these platform services stay direct by policy
+// (system_server, telephony/radio, bluetooth, media, keystore, DRM-adjacent
+// platform services, and the platform UIDs the device smoke tests cover),
+// while the rest of 1:9999 follows the normal UID policy like any other UID.
+var CriticalSystemAIDs = []uint32{1000, 1001, 1002, 1013, 1014, 1021, 1027, 1041, 1047, 1051}
+
+// CriticalDRMOTASubstrings determines additional critical AIDs by what
+// actually exists on the device: any user-0 package whose name contains one of
+// these substrings (case-insensitive) and whose AID is a platform AID (<10000)
+// contributes its AID to the critical set. This keeps DRM and OTA services on
+// the direct path without pinning vendor-specific AIDs in source.
+var CriticalDRMOTASubstrings = []string{"drm", "ota"}
+
+// isCriticalDRMOTA reports whether a package name matches a DRM/OTA pattern.
+func isCriticalDRMOTA(pkg string) bool {
+	lower := strings.ToLower(pkg)
+	for _, sub := range CriticalDRMOTASubstrings {
+		if strings.Contains(lower, sub) {
+			return true
+		}
+	}
+	return false
+}
+
 type resolver struct {
 	mu    sync.Mutex
 	cache map[int]resolverCacheEntry
@@ -318,11 +344,16 @@ type ResolvedEntry struct {
 }
 
 // Layer values for EffectiveExclude attribution.
+//
+// Task #020 addendum: the telephony boundary and the controller overlay moved
+// to package-name exclusion (exclude-package, resolved by the core), so they
+// no longer contribute UID attribution here. The remaining UID layers are the
+// platform critical set and user policy; the overlay layer still attributes
+// exclude ranges (empty-whitelist / fixed range).
 const (
-	LayerLowAID           = "low_aid"
-	LayerDynamicTelephony = "dynamic_telephony"
-	LayerOverlay          = "overlay"
-	LayerUserPolicy       = "user_policy"
+	LayerCriticalAID = "critical_aid"
+	LayerOverlay     = "overlay"
+	LayerUserPolicy  = "user_policy"
 )
 
 // EffectiveExclude is one entry of the effective exclude set with the layer
@@ -344,9 +375,9 @@ type excludeSource struct {
 func sourceRank(layer string) int {
 	switch layer {
 	case LayerOverlay:
+		return 4
+	case LayerCriticalAID:
 		return 3
-	case LayerDynamicTelephony:
-		return 2
 	case LayerUserPolicy:
 		return 1
 	}
@@ -364,16 +395,12 @@ func recordExcludeSource(m map[uint32]excludeSource, uid uint32, layer, reason s
 }
 
 // attributeExcludeRange maps an exclude range string to its layer and reason.
+// Task #020 (v3 stage 2): the per-user low-AID ranges are gone; the only
+// range this policy still generates is the empty-whitelist full-range, which
+// belongs to the overlay layer.
 func attributeExcludeRange(r string) (string, string) {
 	if r == "0:4294967294" {
 		return LayerOverlay, "empty whitelist: every valid UID is direct"
-	}
-	if parts := strings.SplitN(r, ":", 2); len(parts) == 2 {
-		base, err1 := strconv.ParseUint(parts[0], 10, 64)
-		top, err2 := strconv.ParseUint(parts[1], 10, 64)
-		if err1 == nil && err2 == nil && top == base+9999 && base%100000 == 0 {
-			return LayerLowAID, fmt.Sprintf("platform AIDs (< 10000) of user %d are always direct", base/100000)
-		}
 	}
 	return LayerOverlay, "fixed exclude range"
 }
@@ -392,13 +419,15 @@ func sortEffectiveExcludes(list []EffectiveExclude) {
 }
 
 type Resolution struct {
-	Mode            string                  `json:"mode"` // whitelist | blacklist | off
-	Entries         []ResolvedEntry         `json:"entries"`
-	IncludeUID      []uint32                `json:"include_uid"`
-	ExcludeUID      []uint32                `json:"exclude_uid"`
-	ExcludeUIDRange []string                `json:"exclude_uid_range,omitempty"`
-	SafetyUIDs      []uint32                `json:"safety_uids,omitempty"`
-	SafetyPackages  []string                `json:"safety_packages,omitempty"`
+	Mode            string          `json:"mode"` // whitelist | blacklist | off
+	Entries         []ResolvedEntry `json:"entries"`
+	IncludeUID      []uint32        `json:"include_uid"`
+	ExcludeUID      []uint32        `json:"exclude_uid"`
+	ExcludeUIDRange []string        `json:"exclude_uid_range,omitempty"`
+	// ExcludePackage is the telephony/controller safety boundary expressed as
+	// package names (task #020 addendum). The core resolves these names to UIDs
+	// at startup (local.exclude-package); mihomoctl no longer resolves them.
+	ExcludePackage  []string                `json:"exclude_package,omitempty"`
 	Unresolved      []string                `json:"unresolved,omitempty"`
 	Warnings        []string                `json:"warnings,omitempty"`
 	Applied         bool                    `json:"applied"`
@@ -408,9 +437,10 @@ type Resolution struct {
 }
 
 // ProtectedPackages are always bypassed, independent of the editable policy.
-// They are resolved for user 0 and for every user referenced by the policy;
-// packages not installed for a user are skipped silently (unlike user-authored
-// entries, which produce unresolved warnings).
+// Task #020 addendum: they are projected as package names into
+// local.exclude-package; the core resolves them to UIDs at startup. Packages
+// not installed on the device are warned-and-skipped by the core (nothing to
+// exclude).
 //
 // Task #019 overlay split: the overlay keeps ONLY the controller. The
 // telephony packages (com.android.phone / com.android.providers.telephony /
@@ -435,8 +465,10 @@ var protectedSet = func() map[string]bool {
 func IsProtectedPackage(pkg string) bool { return protectedSet[pkg] }
 
 // Resolve maps each policy line to concrete Android UIDs for its user and
-// applies the mandatory telephony safety boundary. The boundary is independent
-// of the user's mode and cannot be overridden by an editable entry.
+// assembles the mandatory telephony/controller boundary as package names
+// (exclude-package, resolved by the core at startup). The boundary is
+// independent of the user's mode and cannot be overridden by an editable
+// entry (a row naming a boundary package is never projected into include-uid).
 //
 // Explicit v2 files use only the list selected by the current mode (the other
 // list is retained as a dormant draft). Legacy files without an explicit mode
@@ -446,10 +478,8 @@ func Resolve(p *Policy) (*Resolution, error) {
 	res := &Resolution{Mode: mode, Entries: []ResolvedEntry{}}
 	includeSet := map[uint32]bool{}
 	excludeSet := map[uint32]bool{}
-	safetyUIDs := map[uint32]bool{}
-	safetyPackages := map[string]bool{}
+	safetyNames := map[string]bool{}
 	entryKeys := map[string]bool{}
-	anyKeys := map[string]bool{}
 	dupSeen := map[string]bool{}
 	excludeSources := map[uint32]excludeSource{}
 
@@ -475,80 +505,75 @@ func Resolve(p *Policy) (*Resolution, error) {
 		packageMaps[user] = defaultResolver.userMap(user)
 	}
 
-	// Telephony safety, layer 1: every platform AID (appId < 10000) of every
-	// existing Android user is always direct. This is expressed as ranges so
-	// it needs no package-manager names and cannot go stale after installs.
-	for _, user := range users {
-		r, _, _ := lowAppIDRange(user)
-		res.ExcludeUIDRange = append(res.ExcludeUIDRange, r)
+	// Platform critical set (task #020, v3 stage 2): replaces the former
+	// per-user low-AID range layer. The fixed critical AIDs of user 0 stay
+	// direct by policy, plus DRM/OTA platform AIDs determined by what actually
+	// exists on the device. Everything else in 1:9999 is no longer blanket
+	// excluded; it follows the normal UID policy like any other UID. This is
+	// expressed as explicit UIDs (no package-manager names needed for the fixed
+	// set, cannot go stale after installs; DRM/OTA detection uses the resolved
+	// package map).
+	for _, aid := range CriticalSystemAIDs {
+		uid := uint32(aid) // user 0: UID == AID
+		excludeSet[uid] = true
+		recordExcludeSource(excludeSources, uid, LayerCriticalAID, fmt.Sprintf("platform critical AID %d (user 0)", aid))
+	}
+	for pkg, uid := range packageMaps[0] {
+		if uid%100000 >= 10000 || !isCriticalDRMOTA(pkg) {
+			continue
+		}
+		excludeSet[uid] = true
+		recordExcludeSource(excludeSources, uid, LayerCriticalAID, fmt.Sprintf("DRM/OTA platform AID %d (%s)", uid%100000, pkg))
 	}
 
-	// Telephony safety, layer 2: only Android's standard role registrations and
-	// the standard IMS / carrier service declarations are queried. A failed,
-	// timed-out, or wholly empty dynamic result degrades to the minimal static
-	// phone fallback (StaticPhoneFallbackPackages) instead of aborting: the
-	// boundary is never fail-open (task #019). A dynamic package that cannot be
-	// resolved to a UID still fails closed, because that means the package
-	// manager data itself is broken.
+	// Telephony boundary (task #020 addendum): the dynamic role/service queries
+	// and the static phone fallback produce package NAMES, projected into
+	// local.exclude-package. The core resolves those names to UIDs at startup
+	// (exclude wins over include, so the boundary holds even if an editable row
+	// names a telephony package). mihomoctl no longer resolves these names to
+	// UIDs, and a name that cannot be resolved is handled by the core (warn +
+	// skip); the core aborts startup only when the package manager itself is
+	// unavailable, which is fail-closed (never fail-open).
 	dynamicByUser, fallbackByUser, dynQueries := collectDynamicSafetyPackages(listedUsers)
 	res.DynamicQueries = dynQueries
 	for _, user := range listedUsers {
 		for _, dp := range dynamicByUser[user] {
-			uid, ok := packageMaps[user][dp.Pkg]
-			if !ok {
-				return nil, fmt.Errorf("telephony safety package %d:%s could not be resolved to a UID", user, dp.Pkg)
-			}
-			safetyUIDs[uid] = true
-			safetyPackages[dp.Pkg] = true
-			recordExcludeSource(excludeSources, uid, LayerDynamicTelephony, fmt.Sprintf("dynamic telephony: %s via %s", dp.Pkg, dp.Origin))
+			safetyNames[dp.Pkg] = true
 		}
 		if !fallbackByUser[user] {
 			continue
 		}
 		res.DynamicFallback = true
 		for _, pkg := range StaticPhoneFallbackPackages {
-			uid, ok := packageMaps[user][pkg]
-			if !ok {
-				continue // not installed for this user; nothing to pin
-			}
-			safetyUIDs[uid] = true
-			safetyPackages[pkg] = true
-			recordExcludeSource(excludeSources, uid, LayerDynamicTelephony, fmt.Sprintf("static phone fallback: %s (dynamic query failed or returned empty)", pkg))
+			safetyNames[pkg] = true
 		}
 	}
 
-	// The fixed self-protection overlay is a package-name layer; after the task
-	// #019 split it contains only the controller.
-	for _, user := range users {
-		for _, pkg := range ProtectedPackages {
-			if uid, ok := packageMaps[user][pkg]; ok {
-				safetyUIDs[uid] = true
-				safetyPackages[pkg] = true
-				recordExcludeSource(excludeSources, uid, LayerOverlay, "protected overlay: "+pkg)
-			}
-		}
+	// The fixed self-protection overlay (controller only since task #019) is
+	// also a package-name layer projected into local.exclude-package.
+	for _, pkg := range ProtectedPackages {
+		safetyNames[pkg] = true
 	}
 
 	for _, e := range p.Entries {
 		m := packageMaps[e.UserID]
 		key := fmt.Sprintf("%d:%s", e.UserID, e.Package)
 		signature := key + "|" + e.Mode
-		re := ResolvedEntry{Entry: e, Protected: IsProtectedPackage(e.Package)}
+		// Protection is name-based (task #020 addendum): the controller overlay
+		// and the telephony boundary (dynamic discovery + static fallback) are
+		// excluded by the core via exclude-package. An editable row naming a
+		// protected/safety package is never projected into include-uid, and its
+		// UID is not projected into exclude-uid either (the core excludes it).
+		re := ResolvedEntry{Entry: e, Protected: IsProtectedPackage(e.Package) || safetyNames[e.Package]}
 		if entryKeys[signature] && !dupSeen[signature] {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("duplicate policy key %s (%s); keep only one entry", key, e.Mode))
 			dupSeen[signature] = true
 		}
 		entryKeys[signature] = true
-		anyKeys[key] = true
 		if uid, ok := m[e.Package]; ok {
 			re.UIDs = []uint32{uid}
 			re.Resolved = true
-			if safetyUIDs[uid] {
-				re.Protected = true
-			}
-			if re.Protected {
-				excludeSet[uid] = true // never let an editable entry include a safety/protected UID
-			} else {
+			if !re.Protected {
 				switch mode {
 				case ModeWhitelist:
 					if e.Mode == ModeProxy {
@@ -572,29 +597,6 @@ func Resolve(p *Policy) (*Resolution, error) {
 		res.Entries = append(res.Entries, re)
 	}
 
-	for uid := range safetyUIDs {
-		excludeSet[uid] = true
-	}
-	for _, user := range users {
-		for _, pkg := range ProtectedPackages {
-			uid, ok := packageMaps[user][pkg]
-			if !ok {
-				continue
-			}
-			excludeSet[uid] = true
-			key := fmt.Sprintf("%d:%s", user, pkg)
-			if anyKeys[key] {
-				continue
-			}
-			res.Entries = append(res.Entries, ResolvedEntry{
-				Entry:     Entry{UserID: user, Package: pkg, Mode: ModeBypass},
-				UIDs:      []uint32{uid},
-				Resolved:  true,
-				Protected: true,
-			})
-		}
-	}
-
 	// Any whitelist that ends up with no effective include UID means "no app
 	// is intercepted" (all valid UIDs are excluded). This uses the NetProxy
 	// exclusion-range technique instead of capturing every app.
@@ -604,27 +606,18 @@ func Resolve(p *Policy) (*Resolution, error) {
 		sort.Strings(res.ExcludeUIDRange)
 	}
 
-	for _, user := range users {
-		for pkg, uid := range packageMaps[user] {
-			if uid%100000 < 10000 || safetyUIDs[uid] {
-				safetyPackages[pkg] = true
-			}
-		}
+	// The safety boundary as package names (task #020 addendum): telephony
+	// discovery/fallback + controller overlay, projected into exclude-package.
+	for name := range safetyNames {
+		res.ExcludePackage = append(res.ExcludePackage, name)
 	}
-	for uid := range safetyUIDs {
-		res.SafetyUIDs = append(res.SafetyUIDs, uid)
-	}
-	for pkg := range safetyPackages {
-		res.SafetyPackages = append(res.SafetyPackages, pkg)
-	}
+	sort.Strings(res.ExcludePackage)
 	for uid := range includeSet {
 		res.IncludeUID = append(res.IncludeUID, uid)
 	}
 	for uid := range excludeSet {
 		res.ExcludeUID = append(res.ExcludeUID, uid)
 	}
-	sort.Slice(res.SafetyUIDs, func(i, j int) bool { return res.SafetyUIDs[i] < res.SafetyUIDs[j] })
-	sort.Strings(res.SafetyPackages)
 	sort.Slice(res.IncludeUID, func(i, j int) bool { return res.IncludeUID[i] < res.IncludeUID[j] })
 	sort.Slice(res.ExcludeUID, func(i, j int) bool { return res.ExcludeUID[i] < res.ExcludeUID[j] })
 
@@ -648,33 +641,17 @@ func Resolve(p *Policy) (*Resolution, error) {
 	return res, nil
 }
 
-// RootEffective appends the uid-0 overlay entry (the same one Apply injects
-// into exclude-uid) to an effective-exclude list and re-sorts, so callers that
-// work from a bare Resolution still explain the full runtime set.
-func RootEffective(list []EffectiveExclude) []EffectiveExclude {
-	out := append([]EffectiveExclude{}, list...)
-	for _, e := range out {
-		if e.Kind == "uid" && e.UID == 0 {
-			return out
-		}
-	}
-	out = append(out, EffectiveExclude{
-		Kind: "uid", UID: 0, Layer: LayerOverlay,
-		Reason: "root uid escape for direct CLI/daemon fetches (no SO_MARK bypass in the fixed fork)",
-	})
-	sortEffectiveExcludes(out)
-	return out
-}
-
 // Apply injects the resolved UID lists into the merged config's ebpf listener.
-// app-policy.conf is the single source of truth for app UID policy. The two
-// exclude-range mechanisms are:
-//   - the mandatory low-appId range for every user (platform AID safety), and
-//   - "0:4294967294" for an empty whitelist (no app captured).
+// app-policy.conf is the single source of truth for app UID policy. The
+// exclude-range mechanism is "0:4294967294" for an empty whitelist (no app
+// captured).
 //
-// UID 0 is always added to exclude-uid: the fixed mihomo fork has no SO_MARK
-// bypass, so this lets mihomoctl's direct subscription fetches escape the
-// cgroup hook instead of being routed through the currently selected node.
+// Task #020 (v3 stage 2): UID 0 is no longer force-excluded. Root-initiated
+// traffic (ksud / su / KSU manager update downloads) follows the normal UID
+// policy and reaches the proxy. The core's own connections are kept out of
+// interception by its exclusive-cgroup self-bypass socket-cookie mechanism;
+// mihomoctl processes are placed into the bypass cgroup by service.sh and
+// mihomoctl itself (cgroupx).
 func Apply(merged map[string]any, p *Policy) (*Resolution, error) {
 	res, err := Resolve(p)
 	if err != nil {
@@ -713,16 +690,6 @@ func Apply(merged map[string]any, p *Policy) (*Resolution, error) {
 		delete(local, "include-uid")
 	}
 	exclude := append([]uint32{}, res.ExcludeUID...)
-	hasRoot := false
-	for _, uid := range exclude {
-		if uid == 0 {
-			hasRoot = true
-			break
-		}
-	}
-	if !hasRoot {
-		exclude = append(exclude, 0)
-	}
 	sort.Slice(exclude, func(i, j int) bool { return exclude[i] < exclude[j] })
 	res.ExcludeUID = exclude
 	if len(exclude) > 0 {
@@ -733,8 +700,16 @@ func Apply(merged map[string]any, p *Policy) (*Resolution, error) {
 	} else {
 		delete(local, "exclude-uid-range")
 	}
+	// Task #020 addendum: the telephony/controller boundary as package names.
+	// The core resolves these to UIDs at startup (exclude wins over include), so
+	// the boundary holds regardless of editable rows. Android-only field; the
+	// config is only ever validated/started on Android.
+	if len(res.ExcludePackage) > 0 {
+		local["exclude-package"] = stringList(res.ExcludePackage)
+	} else {
+		delete(local, "exclude-package")
+	}
 	res.Applied = true
-	res.Effective = RootEffective(res.Effective)
 	return res, nil
 }
 

@@ -45,6 +45,8 @@ func containsRange(list []string, want string) bool {
 	return false
 }
 
+func containsName(list []string, want string) bool { return containsRange(list, want) }
+
 func TestParseAndResolveMultiUser(t *testing.T) {
 	setupPolicyTestDir(t, map[int]string{
 		0:  "package:com.android.phone uid:1001\npackage:com.example.app uid:10456\n",
@@ -70,14 +72,25 @@ func TestParseAndResolveMultiUser(t *testing.T) {
 	if len(res.IncludeUID) != 1 || res.IncludeUID[0] != 10456 {
 		t.Errorf("include=%v", res.IncludeUID)
 	}
-	if len(res.ExcludeUID) != 2 || res.ExcludeUID[0] != 1001 || res.ExcludeUID[1] != 1010456 {
-		t.Errorf("exclude=%v", res.ExcludeUID)
+	// Task #020: the blanket low-AID range is replaced by the explicit critical
+	// AID set for user 0; the dynamic/fallback telephony UID and the user-policy
+	// bypass row join it. UID 0 is no longer force-excluded.
+	for _, aid := range CriticalSystemAIDs {
+		if !containsUID(res.ExcludeUID, aid) {
+			t.Errorf("critical AID %d missing from exclude: %v", aid, res.ExcludeUID)
+		}
+	}
+	if !containsUID(res.ExcludeUID, 1010456) {
+		t.Errorf("user-policy UID missing: %v", res.ExcludeUID)
+	}
+	if containsUID(res.ExcludeUID, 0) {
+		t.Errorf("uid 0 must not be force-excluded anymore: %v", res.ExcludeUID)
 	}
 	if len(res.Unresolved) != 0 {
 		t.Errorf("unresolved=%v", res.Unresolved)
 	}
-	if !containsRange(res.ExcludeUIDRange, "0:9999") || !containsRange(res.ExcludeUIDRange, "1000000:1009999") {
-		t.Errorf("low-aid ranges=%v", res.ExcludeUIDRange)
+	if len(res.ExcludeUIDRange) != 0 {
+		t.Errorf("low-aid ranges must be gone, got %v", res.ExcludeUIDRange)
 	}
 
 	merged := map[string]any{
@@ -118,16 +131,29 @@ func TestParseAndResolveMultiUser(t *testing.T) {
 	}
 	inc, _ := local["include-uid"].([]any)
 	exc, _ := local["exclude-uid"].([]any)
-	if len(inc) != 1 || inc[0] != 10456 || len(exc) != 3 || exc[0] != 0 || exc[1] != 1001 || exc[2] != 1010456 {
+	// Task #020: exclude-uid carries the critical AID set + the user-policy UID,
+	// never UID 0; the low-AID ranges are gone.
+	if len(inc) != 1 || inc[0] != 10456 || len(exc) != 11 {
 		t.Fatalf("injected local=%v", local)
 	}
-	rangeList, _ := local["exclude-uid-range"].([]any)
-	if len(rangeList) != 2 || rangeList[0] != "0:9999" || rangeList[1] != "1000000:1009999" {
-		t.Fatalf("injected ranges=%v", local)
+	for i, aid := range []int{1000, 1001, 1002, 1013, 1014, 1021, 1027, 1041, 1047, 1051} {
+		if exc[i] != aid {
+			t.Fatalf("injected local exclude-uid=%v, critical AID %d at position %d", local, aid, i)
+		}
+	}
+	if exc[10] != 1010456 {
+		t.Fatalf("injected local exclude-uid=%v, user-policy UID missing", local)
+	}
+	if rangeList, present := local["exclude-uid-range"]; present {
+		t.Fatalf("low-AID ranges must be gone from runtime config: %v (%v)", rangeList, local)
 	}
 }
 
-func TestApplyAlwaysExcludesRootUIDForDirectCLI(t *testing.T) {
+// Task #020 (v3 stage 2): UID 0 is no longer force-excluded. Root-initiated
+// traffic follows the normal UID policy (reaches the proxy); the core's own
+// connections are isolated by its exclusive-cgroup self-bypass instead. The
+// platform critical AID set and the telephony boundary still apply.
+func TestApplyDoesNotForceExcludeRootUID(t *testing.T) {
 	setupPolicyTestDir(t, map[int]string{0: "package:com.android.phone uid:1001\n"})
 	merged := map[string]any{
 		"listeners": []any{
@@ -140,16 +166,23 @@ func TestApplyAlwaysExcludesRootUIDForDirectCLI(t *testing.T) {
 	}
 	local := merged["listeners"].([]any)[0].(map[string]any)["local"].(map[string]any)
 	exc, _ := local["exclude-uid"].([]any)
-	// UID 0 plus the static phone fallback (phone/telephony share 1001).
-	if len(exc) != 2 || exc[0] != 0 || exc[1] != 1001 {
-		t.Fatalf("root UID 0 and fixed protection must be excluded even for an empty policy: %v", local)
+	// Empty policy: only the critical AID set + telephony fallback (phone=1001,
+	// already in the critical set) remain. UID 0 must not appear.
+	if len(exc) != len(CriticalSystemAIDs) {
+		t.Fatalf("exclude-uid = %v, want exactly the %d critical AIDs", exc, len(CriticalSystemAIDs))
 	}
-	if len(applied.ExcludeUID) != 2 || applied.ExcludeUID[0] != 0 || applied.ExcludeUID[1] != 1001 {
-		t.Fatalf("resolution does not report UID0 + fixed protection after Apply: %+v", applied.ExcludeUID)
+	for i, aid := range CriticalSystemAIDs {
+		if exc[i] != int(aid) {
+			t.Fatalf("exclude-uid = %v, want sorted critical AIDs", exc)
+		}
 	}
-	rangeList, _ := local["exclude-uid-range"].([]any)
-	if len(rangeList) != 1 || rangeList[0] != "0:9999" {
-		t.Fatalf("platform AID range missing: %v", local)
+	for _, uid := range applied.ExcludeUID {
+		if uid == 0 {
+			t.Fatalf("uid 0 must not be force-excluded anymore: %v", applied.ExcludeUID)
+		}
+	}
+	if _, present := local["exclude-uid-range"]; present {
+		t.Fatalf("low-AID range must be gone: %v", local)
 	}
 }
 
@@ -163,8 +196,13 @@ func TestBlacklistModeAndUnknownPackage(t *testing.T) {
 	if res.Mode != "blacklist" {
 		t.Errorf("mode=%s", res.Mode)
 	}
-	if len(res.IncludeUID) != 0 || len(res.ExcludeUID) != 1 || res.ExcludeUID[0] != 1001 {
+	// Task #020: the critical AID set is always present; the bypass row for the
+	// installed phone package dedups into it (1001). UID 0 is not excluded.
+	if len(res.IncludeUID) != 0 || len(res.ExcludeUID) != len(CriticalSystemAIDs) {
 		t.Errorf("include=%v exclude=%v", res.IncludeUID, res.ExcludeUID)
+	}
+	if !containsUID(res.ExcludeUID, 1001) || containsUID(res.ExcludeUID, 0) {
+		t.Errorf("critical phone UID must be excluded and uid 0 must not: %v", res.ExcludeUID)
 	}
 	if len(res.Unresolved) != 1 || res.Unresolved[0] != "0:not.installed" {
 		t.Errorf("unresolved=%v", res.Unresolved)
@@ -213,8 +251,13 @@ func TestExplicitModesAndLegacyInference(t *testing.T) {
 			t.Fatalf("off mode must not apply editable entries: exclude=%v", ro.ExcludeUID)
 		}
 	}
-	if !containsRange(ro.ExcludeUIDRange, "0:9999") {
-		t.Fatalf("off mode must still exclude platform AIDs: %+v", ro.ExcludeUIDRange)
+	// Task #020: off mode still keeps the platform critical AID set (the low-AID
+	// range layer is gone).
+	if !containsUID(ro.ExcludeUID, 1001) {
+		t.Fatalf("off mode must still exclude platform critical AIDs: %+v", ro.ExcludeUID)
+	}
+	if len(ro.ExcludeUIDRange) != 0 {
+		t.Fatalf("off mode must not emit low-AID ranges: %+v", ro.ExcludeUIDRange)
 	}
 
 	black, err := Parse("# app-policy-mode: blacklist\n0:com.example.a bypass\n")
@@ -309,8 +352,13 @@ func TestOverlayProtectsControllerOnlyAndKSUProxiable(t *testing.T) {
 	if containsUID(res.IncludeUID, 10311) {
 		t.Fatalf("protected controller must never be included: %v", res.IncludeUID)
 	}
-	if !containsUID(res.ExcludeUID, 10311) {
-		t.Fatalf("protected controller must be excluded: %v", res.ExcludeUID)
+	// Task #020 addendum: protection is name-based — the core excludes the
+	// controller via exclude-package; mihomoctl no longer projects its UID.
+	if !containsName(res.ExcludePackage, "com.miobpf.manager") {
+		t.Fatalf("protected controller must be in exclude-package: %v", res.ExcludePackage)
+	}
+	if containsUID(res.ExcludeUID, 10311) {
+		t.Fatalf("protected controller must not be projected into exclude-uid (name-based): %v", res.ExcludeUID)
 	}
 	protectedSeen := false
 	for _, e := range res.Entries {
@@ -429,7 +477,6 @@ func TestDynamicTelephonySafetyAllModes(t *testing.T) {
 	os.WriteFile(filepath.Join(roleDir, "services-0-CarrierService.txt"), []byte(
 		"1 service found:\n  Service #0:\n    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n    com.example.carrier/.CarrierService\n"), 0o644)
 
-	safetyUIDs := []uint32{10150, 10151, 10152, 10153}
 	safetyPkgs := []string{"com.example.dialer", "com.example.sms", "com.example.ims", "com.example.carrier"}
 	cases := []struct {
 		name string
@@ -446,29 +493,28 @@ func TestDynamicTelephonySafetyAllModes(t *testing.T) {
 				t.Fatal(err)
 			}
 			res := mustResolve(t, pol)
-			for _, uid := range safetyUIDs {
+			// Task #020 addendum: the telephony boundary is package names
+			// (exclude-package, resolved by the core), never projected UIDs.
+			for _, pkg := range safetyPkgs {
+				if !containsName(res.ExcludePackage, pkg) {
+					t.Fatalf("safety package %s missing from exclude-package: %v", pkg, res.ExcludePackage)
+				}
+			}
+			for _, uid := range []uint32{10150, 10151, 10152, 10153} {
 				if containsUID(res.IncludeUID, uid) {
 					t.Fatalf("safety UID %d entered include: %v", uid, res.IncludeUID)
 				}
-				if !containsUID(res.ExcludeUID, uid) {
-					t.Fatalf("safety UID %d missing from exclude: %v", uid, res.ExcludeUID)
+				if containsUID(res.ExcludeUID, uid) {
+					t.Fatalf("safety UID %d must not be projected into exclude-uid (core excludes it by name): %v", uid, res.ExcludeUID)
 				}
 			}
-			for _, pkg := range safetyPkgs {
-				found := false
-				for _, got := range res.SafetyPackages {
-					if got == pkg {
-						found = true
-					}
-				}
-				if !found {
-					t.Fatalf("safety package %s missing from %v", pkg, res.SafetyPackages)
-				}
+			// Task #020: platform critical AIDs stay excluded by UID (1001 = phone);
+			// the low-AID range layer is gone.
+			if !containsUID(res.ExcludeUID, 1001) {
+				t.Fatalf("platform critical AID 1001 missing: %v", res.ExcludeUID)
 			}
-			// Task #019: the AOSP phone components are no longer overlay-protected;
-			// platform UIDs stay safe through the low-appId exclude range instead.
-			if !containsRange(res.ExcludeUIDRange, "0:9999") {
-				t.Fatalf("platform AID range missing: %v", res.ExcludeUIDRange)
+			if len(res.ExcludeUIDRange) != 0 {
+				t.Fatalf("low-AID range must be gone: %v", res.ExcludeUIDRange)
 			}
 			if res.DynamicFallback {
 				t.Fatalf("successful dynamic discovery must not trigger the static fallback: %+v", res.DynamicQueries)
@@ -513,9 +559,20 @@ func TestDynamicQueryFailureFallsBackToStaticPackages(t *testing.T) {
 	if !res.DynamicFallback {
 		t.Fatal("dynamic fallback must trigger after a failed query")
 	}
-	for _, uid := range []uint32{1001, 10500, 10501} {
-		if !containsUID(res.ExcludeUID, uid) {
-			t.Fatalf("static fallback UID %d missing from exclude: %v", uid, res.ExcludeUID)
+	// Task #020 addendum: the static fallback is a package-name list projected
+	// into exclude-package (the core resolves UIDs at startup). The platform
+	// critical AID 1001 (phone) stays excluded by UID regardless.
+	if !containsUID(res.ExcludeUID, 1001) {
+		t.Fatalf("platform critical AID 1001 missing: %v", res.ExcludeUID)
+	}
+	for _, pkg := range StaticPhoneFallbackPackages {
+		if !containsName(res.ExcludePackage, pkg) {
+			t.Fatalf("static fallback package %s missing from exclude-package: %v", pkg, res.ExcludePackage)
+		}
+	}
+	for _, uid := range []uint32{10500, 10501} {
+		if containsUID(res.ExcludeUID, uid) {
+			t.Fatalf("fallback UID %d must not be projected (the core excludes it by name): %v", uid, res.ExcludeUID)
 		}
 	}
 	var dialer *DynamicQueryTelemetry
@@ -547,22 +604,6 @@ func TestDynamicQueryFailureFallsBackToStaticPackages(t *testing.T) {
 	if !okSMS {
 		t.Fatalf("SMS telemetry missing or failed: %+v", res.DynamicQueries)
 	}
-	// effective_excludes must attribute the fallback UIDs to the dynamic layer.
-	fallbackSeen := false
-	for _, e := range res.Effective {
-		if e.Kind == "uid" && e.UID == 10500 {
-			if e.Layer != LayerDynamicTelephony {
-				t.Fatalf("fallback UID layer = %q, want dynamic_telephony: %+v", e.Layer, e)
-			}
-			if !strings.Contains(e.Reason, "static phone fallback") {
-				t.Fatalf("fallback UID reason lacks fallback marker: %+v", e)
-			}
-			fallbackSeen = true
-		}
-	}
-	if !fallbackSeen {
-		t.Fatalf("fallback UID missing from effective_excludes: %+v", res.Effective)
-	}
 }
 
 // A wholly empty dynamic result (all queries valid but discovering nothing)
@@ -581,8 +622,15 @@ func TestDynamicEmptyUnionFallsBackToStaticPackages(t *testing.T) {
 			t.Fatalf("fixture query should be a valid empty result: %+v", q)
 		}
 	}
-	if !containsUID(res.ExcludeUID, 10500) || !containsUID(res.ExcludeUID, 1001) {
-		t.Fatalf("fallback UIDs missing: %v", res.ExcludeUID)
+	// Task #020 addendum: the fallback is a package-name list (exclude-package);
+	// the platform critical AID 1001 (phone) stays excluded by UID regardless.
+	if !containsUID(res.ExcludeUID, 1001) {
+		t.Fatalf("critical AID 1001 missing: %v", res.ExcludeUID)
+	}
+	for _, pkg := range StaticPhoneFallbackPackages {
+		if !containsName(res.ExcludePackage, pkg) {
+			t.Fatalf("fallback package %s missing from exclude-package: %v", pkg, res.ExcludePackage)
+		}
 	}
 }
 
@@ -600,8 +648,15 @@ func TestDynamicSuccessDoesNotFallBack(t *testing.T) {
 	if res.DynamicFallback {
 		t.Fatalf("successful dynamic discovery must not trigger the fallback: %+v", res.DynamicQueries)
 	}
-	if !containsUID(res.ExcludeUID, 10150) || !containsUID(res.ExcludeUID, 10500) {
-		t.Fatalf("dynamic participant UIDs missing: %v", res.ExcludeUID)
+	// Task #020 addendum: dynamic participants are package names (core resolves
+	// them at startup), never projected UIDs.
+	for _, pkg := range []string{"com.example.dialer", "com.example.mms"} {
+		if !containsName(res.ExcludePackage, pkg) {
+			t.Fatalf("dynamic participant package %s missing from exclude-package: %v", pkg, res.ExcludePackage)
+		}
+	}
+	if containsUID(res.ExcludeUID, 10150) || containsUID(res.ExcludeUID, 10500) {
+		t.Fatalf("dynamic participant UIDs must not be projected: %v", res.ExcludeUID)
 	}
 	for _, q := range res.DynamicQueries {
 		if !q.OK {
@@ -681,7 +736,8 @@ func TestParseRoleHolders(t *testing.T) {
 
 // Task #019 observability: every final exclude UID/range is attributed to a
 // layer with a reason, and the attribution covers the runtime set exactly
-// (Apply adds uid 0).
+// (task #020: uid 0 and the low-AID range are gone; the name-based
+// telephony/controller boundary is reported separately in exclude_packages).
 func TestEffectiveExcludesStructureAndAttribution(t *testing.T) {
 	dir := setupPolicyTestDir(t, map[int]string{
 		0: "package:com.android.phone uid:1001\n" +
@@ -704,7 +760,7 @@ func TestEffectiveExcludesStructureAndAttribution(t *testing.T) {
 	if err != nil || !applied.Applied {
 		t.Fatalf("apply err=%v applied=%v", err, applied)
 	}
-	allowed := map[string]bool{LayerLowAID: true, LayerDynamicTelephony: true, LayerOverlay: true, LayerUserPolicy: true}
+	allowed := map[string]bool{LayerCriticalAID: true, LayerOverlay: true, LayerUserPolicy: true}
 	byUID := map[uint32]EffectiveExclude{}
 	byRange := map[string]EffectiveExclude{}
 	for _, e := range applied.Effective {
@@ -729,23 +785,42 @@ func TestEffectiveExcludesStructureAndAttribution(t *testing.T) {
 	if len(byUID) != len(applied.ExcludeUID) || len(byRange) != len(applied.ExcludeUIDRange) {
 		t.Fatalf("effective coverage %d uid/%d range != exclude %d/%d", len(byUID), len(byRange), len(applied.ExcludeUID), len(applied.ExcludeUIDRange))
 	}
-	if byUID[0].Layer != LayerOverlay {
-		t.Fatalf("uid 0 must be overlay: %+v", byUID[0])
+	// Task #020: uid 0 is no longer excluded; the platform critical AID set is
+	// attributed to critical_aid.
+	if _, ok := byUID[0]; ok {
+		t.Fatalf("uid 0 must not be excluded anymore: %+v", byUID[0])
 	}
-	if byUID[10311].Layer != LayerOverlay || !strings.Contains(byUID[10311].Reason, "com.miobpf.manager") {
-		t.Fatalf("controller uid must be overlay: %+v", byUID[10311])
-	}
-	if byUID[10150].Layer != LayerDynamicTelephony {
-		t.Fatalf("dynamic dialer uid must be dynamic_telephony: %+v", byUID[10150])
+	if byUID[1001].Layer != LayerCriticalAID {
+		t.Fatalf("critical AID 1001 must be critical_aid: %+v", byUID[1001])
 	}
 	if byUID[10124].Layer != LayerUserPolicy {
 		t.Fatalf("user bypass uid must be user_policy: %+v", byUID[10124])
 	}
+	// Task #020 addendum: the telephony boundary and the controller are package
+	// names (exclude-package, resolved by the core), never projected UIDs.
+	if !containsName(applied.ExcludePackage, "com.miobpf.manager") {
+		t.Fatalf("controller missing from exclude-package: %v", applied.ExcludePackage)
+	}
+	if !containsName(applied.ExcludePackage, "com.example.dialer") {
+		t.Fatalf("dynamic dialer missing from exclude-package: %v", applied.ExcludePackage)
+	}
+	if containsUID(applied.ExcludeUID, 10311) {
+		t.Fatalf("controller must not be projected into exclude-uid (name-based): %v", applied.ExcludeUID)
+	}
+	if containsUID(applied.ExcludeUID, 10150) {
+		t.Fatalf("dialer must not be projected into exclude-uid (name-based): %v", applied.ExcludeUID)
+	}
 	if containsUID(applied.ExcludeUID, 10323) {
 		t.Fatalf("KSU manager must not be excluded: %v", applied.ExcludeUID)
 	}
-	if byRange["0:9999"].Layer != LayerLowAID {
-		t.Fatalf("platform range must be low_aid: %+v", byRange["0:9999"])
+	if len(applied.ExcludeUIDRange) != 0 {
+		t.Fatalf("low-AID range must be gone: %v", applied.ExcludeUIDRange)
+	}
+	// The runtime config must carry the package-name boundary.
+	local := merged["listeners"].([]any)[0].(map[string]any)["local"].(map[string]any)
+	pkgs, _ := local["exclude-package"].([]any)
+	if len(pkgs) == 0 {
+		t.Fatalf("runtime config missing exclude-package: %v", local)
 	}
 }
 
