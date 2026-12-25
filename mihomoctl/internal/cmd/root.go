@@ -27,6 +27,7 @@ import (
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
 	"mihomoctl/internal/redact"
+	"mihomoctl/internal/rescuex"
 	"mihomoctl/internal/rulesx"
 	"mihomoctl/internal/store"
 	"mihomoctl/internal/subx"
@@ -124,6 +125,12 @@ Circuit breaker (task #021, v3 stage 3):
                           append synthetic signal events (verification/diagnostics)
                           signals: dns-timeout|dns-ok|portal-detected|portal-ok|core-restart|core-disconnect
 
+TTL rescue (task #022a, v3 stage 3-2a):
+  rescue on [--ttl 10m]   temporary full-exclusion rescue (uid 0 + 0:9999 overlay on the
+                          critical set); auto-revokes when the TTL passes (1m..60m, default 10m)
+  rescue off              end the rescue window now (the circuit breaker stays untouched)
+  rescue status           enabled/expires_at/remaining_sec/source of the rescue window
+
 Runtime API (core must be running):
   delay proxy <name> [--url URL] [--timeout ms]
   delay group <group> [--url URL] [--timeout ms]
@@ -219,6 +226,8 @@ func Dispatch(args []string, stdin io.Reader) (any, error) {
 		return cmdCore(rest)
 	case "breaker":
 		return cmdBreaker(rest)
+	case "rescue":
+		return cmdRescue(rest)
 	case "delay":
 		return cmdDelay(rest)
 	case "smart":
@@ -767,6 +776,18 @@ func cmdStatus(args []string) (any, error) {
 		configured["circuit_breaker"] = map[string]any{
 			"state": "unreadable",
 			"note":  redact.String(berr.Error()),
+		}
+	}
+	// TTL rescue visibility (task #022a): the persisted rescue window. A
+	// corrupt state degrades visibly; remaining_sec counts down to the auto-
+	// revocation, after which the next build (and the daemon watch) restores
+	// the critical exclude set.
+	if rst, rerr := rescuex.LoadState(p.RescueState()); rerr == nil {
+		configured["ttl_rescue"] = rst.Summary(time.Now())
+	} else {
+		configured["ttl_rescue"] = map[string]any{
+			"state": "unreadable",
+			"note":  redact.String(rerr.Error()),
 		}
 	}
 

@@ -71,6 +71,10 @@ func runDaemonCLI(args []string) int {
 	// once per storm (full-exclusion fallback + cooldown lock + no automatic
 	// recovery). Observations are best-effort; see monitor.go.
 	startBreakerMonitor(ctx)
+	// Task #022a (v3 stage 3-2a): the lightweight TTL-rescue expiry watch runs
+	// alongside it and revokes an expired rescue window with one rebuild + hot
+	// reload, without depending on any user action.
+	startRescueWatch(ctx)
 	srv := NewServer(ServerOptions{Socket: *sock, PackagesList: *pl})
 	if err := srv.Serve(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "daemon: %v\n", err)

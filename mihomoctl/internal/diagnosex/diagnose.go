@@ -25,6 +25,7 @@ import (
 	"mihomoctl/internal/probex"
 	"mihomoctl/internal/proc"
 	"mihomoctl/internal/redact"
+	"mihomoctl/internal/rescuex"
 )
 
 type FileDiag struct {
@@ -465,6 +466,18 @@ func Build(p paths.Paths) *Bundle {
 		b.Process["circuit_breaker"] = map[string]any{
 			"state": "unreadable",
 			"note":  redact.String(berr.Error()),
+		}
+	}
+	// TTL rescue visibility (task #022a): the persisted rescue window (enabled/
+	// expires_at/remaining_sec/source) so the bundle explains a temporary
+	// full-exclusion overlay next to the breaker state. A corrupt state
+	// degrades visibly.
+	if rst, rerr := rescuex.LoadState(p.RescueState()); rerr == nil {
+		b.Process["ttl_rescue"] = rst.Summary(time.Now())
+	} else {
+		b.Process["ttl_rescue"] = map[string]any{
+			"state": "unreadable",
+			"note":  redact.String(rerr.Error()),
 		}
 	}
 	b.EBPF = collectEBPF(p, running)

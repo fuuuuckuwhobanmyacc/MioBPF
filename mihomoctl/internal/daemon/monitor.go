@@ -15,6 +15,7 @@ import (
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
 	"mihomoctl/internal/redact"
+	"mihomoctl/internal/rescuex"
 )
 
 // Task #021 (v3 stage 3): the protection circuit breaker monitor runs inside
@@ -65,6 +66,47 @@ func startBreakerMonitor(ctx context.Context) {
 		},
 	})
 	go mon.Run(ctx)
+}
+
+// rescueWatchTick is the independent lightweight expiry-check interval (task
+// #022a): the watch reads one small JSON file per tick — no probes, no core
+// API calls.
+const rescueWatchTick = 10 * time.Second
+
+// startRescueWatch runs the TTL-rescue expiry check inside the daemon (task
+// #022a, v3 stage 3-2a). It is deliberately independent of the breaker monitor
+// tick: the breaker's cooldown lock must never block the rescue revocation,
+// and vice versa. Every rescueWatchTick it reads cache/rescue-state.json; once
+// an enabled window has passed its expiry it triggers exactly one rebuild +
+// hot reload through cmd.RescueExpire (idempotent under the CLI lock), so the
+// critical exclude set comes back without any user action.
+func startRescueWatch(ctx context.Context) {
+	p := paths.Load()
+	logf := func(format string, args ...any) {
+		_ = logx.AppendLine(p.ServiceLog(), redact.String(logx.Event("rescue", format, args...)), 4<<20, 3)
+	}
+	go func() {
+		t := time.NewTicker(rescueWatchTick)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				st, err := rescuex.LoadState(p.RescueState())
+				if err != nil {
+					logf("rescue watch: state file unreadable (%v)", err)
+					continue
+				}
+				if st == nil || !st.Enabled || st.Active(time.Now()) {
+					continue
+				}
+				if _, err := cmd.RescueExpire(p); err != nil {
+					logf("rescue watch: expiry recovery failed: %v", err)
+				}
+			}
+		}
+	}()
 }
 
 func observeCore(p paths.Paths) func() (int, bool, bool, bool) {
