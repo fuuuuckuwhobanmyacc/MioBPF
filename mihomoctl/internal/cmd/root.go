@@ -462,8 +462,8 @@ func cmdInitLocked(p paths.Paths) (any, error) {
 	}
 	// Rebuild on every install/init when a runtime already exists. This is how
 	// config-generation changes without a meta schema bump (for example the
-	// UID 0 eBPF exclusion needed by direct subscription fetches) reach
-	// upgraded installations.
+	// platform critical-AID exclude set and the captive-portal/NTP DIRECT
+	// rules introduced by task #020) reach upgraded installations.
 	if fsx.Exists(p.RuntimeConfig()) || fsx.Exists(p.NodesIndex()) {
 		b, berr := configx.Build(p)
 		if berr != nil {
