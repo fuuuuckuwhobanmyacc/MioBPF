@@ -277,12 +277,18 @@ func TestExplicitModesAndLegacyInference(t *testing.T) {
 	}
 }
 
-func TestProtectedOverridesEditableProxyAndAddsOverlay(t *testing.T) {
+// Task #019 overlay split: the overlay keeps only the controller. The KSU
+// manager (the #017 root cause) becomes proxiable like any editable package,
+// while the controller stays protected even against an editable proxy row.
+func TestOverlayProtectsControllerOnlyAndKSUProxiable(t *testing.T) {
 	setupPolicyTestDir(t, map[int]string{
-		0: "package:com.android.phone uid:1001\npackage:com.example.a uid:10123\n",
+		0: "package:com.android.phone uid:1001\n" +
+			"package:com.miobpf.manager uid:10311\n" +
+			"package:me.weishu.kernelsu uid:10323\n" +
+			"package:com.example.a uid:10123\n",
 	})
 
-	pol, err := Parse("0:com.android.phone proxy\n0:com.example.a proxy\n")
+	pol, err := Parse("0:me.weishu.kernelsu proxy\n0:com.miobpf.manager proxy\n0:com.example.a proxy\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,23 +296,56 @@ func TestProtectedOverridesEditableProxyAndAddsOverlay(t *testing.T) {
 	if res.Mode != ModeWhitelist {
 		t.Fatalf("legacy mode=%s", res.Mode)
 	}
-	if containsUID(res.IncludeUID, 1001) {
-		t.Fatalf("protected phone must never be included: %v", res.IncludeUID)
+	// #017 root-cause fix: the KSU manager is no longer force-excluded, so its
+	// GitHub update downloads can reach the proxy.
+	if !containsUID(res.IncludeUID, 10323) {
+		t.Fatalf("KSU manager must be proxiable now: include=%v", res.IncludeUID)
 	}
-	if !containsUID(res.ExcludeUID, 1001) {
-		t.Fatalf("protected phone must be excluded: %v", res.ExcludeUID)
+	if containsUID(res.ExcludeUID, 10323) {
+		t.Fatalf("KSU manager must not be excluded: exclude=%v", res.ExcludeUID)
+	}
+	// The controller stays protected: even a proxy row cannot include it.
+	if containsUID(res.IncludeUID, 10311) {
+		t.Fatalf("protected controller must never be included: %v", res.IncludeUID)
+	}
+	if !containsUID(res.ExcludeUID, 10311) {
+		t.Fatalf("protected controller must be excluded: %v", res.ExcludeUID)
 	}
 	protectedSeen := false
 	for _, e := range res.Entries {
-		if e.UserID == 0 && e.Package == "com.android.phone" {
-			if !e.Protected {
-				t.Fatalf("phone entry not marked protected: %+v", e)
-			}
-			protectedSeen = true
+		if !e.Protected {
+			continue
 		}
+		if e.UserID == 0 && e.Package == "com.miobpf.manager" {
+			protectedSeen = true
+			continue
+		}
+		t.Fatalf("unexpected protected entry: %+v", e)
 	}
 	if !protectedSeen {
-		t.Fatal("phone entry missing from resolution")
+		t.Fatal("controller entry missing from resolution")
+	}
+}
+
+func TestProtectedPackagesIsControllerOnly(t *testing.T) {
+	if len(ProtectedPackages) != 1 || ProtectedPackages[0] != "com.miobpf.manager" {
+		t.Fatalf("ProtectedPackages = %v, want only the controller", ProtectedPackages)
+	}
+	if !IsProtectedPackage("com.miobpf.manager") {
+		t.Fatal("controller must stay protected")
+	}
+	for _, pkg := range []string{
+		"com.android.phone",
+		"com.android.providers.telephony",
+		"com.android.mms",
+		"com.android.messaging",
+		"com.topjohnwu.magisk",
+		"me.weishu.kernelsu",
+		"me.bmax.apatch",
+	} {
+		if IsProtectedPackage(pkg) {
+			t.Fatalf("%s must no longer be an overlay-protected package", pkg)
+		}
 	}
 }
 

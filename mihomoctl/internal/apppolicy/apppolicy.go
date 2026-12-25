@@ -334,15 +334,17 @@ type Resolution struct {
 // They are resolved for user 0 and for every user referenced by the policy;
 // packages not installed for a user are skipped silently (unlike user-authored
 // entries, which produce unresolved warnings).
+//
+// Task #019 overlay split: the overlay keeps ONLY the controller. The
+// telephony packages (com.android.phone / com.android.providers.telephony /
+// com.android.mms / com.android.messaging) are delegated to the dynamic
+// telephony layer (role/service queries, backed by StaticPhoneFallbackPackages
+// so the boundary is never fail-open). The root-tool overlays
+// (com.topjohnwu.magisk / me.weishu.kernelsu / me.bmax.apatch) are no longer
+// force-excluded: task #017 proved the fixed exclusion of the KSU manager
+// (uid 10323) sent its GitHub update downloads direct, where they timed out.
 var ProtectedPackages = []string{
-	"com.android.phone",
-	"com.android.providers.telephony",
-	"com.android.mms",
-	"com.android.messaging",
 	"com.miobpf.manager",
-	"com.topjohnwu.magisk",
-	"me.weishu.kernelsu",
-	"me.bmax.apatch",
 }
 
 var protectedSet = func() map[string]bool {

@@ -28,7 +28,7 @@ func TestRenderAppsSpecRejectsBadDrafts(t *testing.T) {
 	cases := []appsApplySpec{
 		{Mode: "whitelist", Entries: []appsApplyEntry{{UserID: 0, Package: "com.example.a", Mode: "proxy"}, {UserID: 0, Package: "com.example.a", Mode: "proxy"}}},
 		{Mode: "whitelist", Entries: []appsApplyEntry{{UserID: 0, Package: "com.example.a", Mode: "proxy"}, {UserID: 0, Package: "com.example.a", Mode: "bypass"}, {UserID: 0, Package: "com.example.a", Mode: "bypass"}}},
-		{Mode: "whitelist", Entries: []appsApplyEntry{{UserID: 0, Package: "com.android.phone", Mode: "proxy"}}},
+		{Mode: "whitelist", Entries: []appsApplyEntry{{UserID: 0, Package: "com.miobpf.manager", Mode: "proxy"}}},
 		{Mode: "bogus"},
 		{Mode: "whitelist", Entries: []appsApplyEntry{{UserID: -1, Package: "com.example.a", Mode: "proxy"}}},
 		{Mode: "whitelist", Entries: []appsApplyEntry{{UserID: 0, Package: "bad package!", Mode: "proxy"}}},
