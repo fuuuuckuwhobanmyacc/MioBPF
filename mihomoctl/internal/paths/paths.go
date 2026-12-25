@@ -107,6 +107,12 @@ func (p Paths) BreakerEvents() string {
 func (p Paths) BreakerEventsLock() string {
 	return filepath.Join(p.CacheDir(), "breaker-events.lock")
 }
+
+// TTL rescue state (task #022a, v3 stage 3-2a): the persisted rescue window
+// (enabled/enabled_at/ttl/expires_at/source) that re-applies the full-
+// exclusion overlay until the TTL passes. Separate file from the breaker
+// state so neither side can clear the other.
+func (p Paths) RescueState() string { return filepath.Join(p.CacheDir(), "rescue-state.json") }
 func (p Paths) ConfigFragment(name string) string {
 	return filepath.Join(p.ConfigDir(), name)
 }

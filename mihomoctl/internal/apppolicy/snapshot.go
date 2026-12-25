@@ -35,6 +35,11 @@ type Snapshot struct {
 	// the 0:9999 range are excluded again on top of the critical set. status
 	// and diagnose report it so support can tell why the full exclusion is back.
 	BreakerReason string `json:"breaker_reason,omitempty"`
+	// RescueReason is "ttl_rescue" when the snapshot was committed while the TTL
+	// rescue overlay was active (task #022a). It coexists with BreakerReason
+	// when both are active; status/diagnose report both so each overlay is
+	// individually explainable.
+	RescueReason string `json:"rescue_reason,omitempty"`
 }
 
 // SnapshotFrom builds the snapshot for a resolved (post-Apply) policy.
@@ -51,6 +56,7 @@ func SnapshotFrom(res *Resolution, runtimeSHA string) *Snapshot {
 		DynamicQueries:  res.DynamicQueries,
 		Effective:       res.Effective,
 		BreakerReason:   res.BreakerReason,
+		RescueReason:    res.RescueReason,
 	}
 }
 

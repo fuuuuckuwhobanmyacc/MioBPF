@@ -23,6 +23,7 @@ import (
 	"mihomoctl/internal/nodesx"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/redact"
+	"mihomoctl/internal/rescuex"
 	"mihomoctl/internal/store"
 	"mihomoctl/internal/submeta"
 	"mihomoctl/internal/txn"
@@ -263,6 +264,9 @@ func build(p paths.Paths, validate bool) (*BuildResult, error) {
 	if w := applyBreakerFallback(p, merged, appRes); w != "" {
 		res.Warnings = append(res.Warnings, w)
 	}
+	if w := applyRescueFallback(p, merged, appRes); w != "" {
+		res.Warnings = append(res.Warnings, w)
+	}
 	customWarnings, customErr := injectCustomRules(merged, p)
 	if customErr != nil {
 		return nil, customErr
@@ -473,4 +477,22 @@ func applyBreakerFallback(p paths.Paths, merged map[string]any, appRes *apppolic
 	}
 	apppolicy.ApplyCircuitBreakerFallback(appRes, merged)
 	return "circuit breaker active: full-exclusion fallback (uid 0 + 0:9999) applied"
+}
+
+// applyRescueFallback applies the same full-exclusion overlay while the TTL
+// rescue window is active (task #022a, v3 stage 3-2a): every build re-applies
+// it so later merges cannot silently switch back, and once the TTL passes the
+// next build simply stops applying it (automatic revocation; the daemon watch
+// triggers the rebuild + hot reload actively). A corrupt rescue state degrades
+// to "not applied" with a warning instead of fabricating state.
+func applyRescueFallback(p paths.Paths, merged map[string]any, appRes *apppolicy.Resolution) string {
+	rst, rerr := rescuex.LoadState(p.RescueState())
+	if rerr != nil {
+		return "ttl rescue state unreadable; rescue overlay not applied: " + rerr.Error()
+	}
+	if rst == nil || !rst.Active(time.Now()) {
+		return ""
+	}
+	apppolicy.ApplyTTLRescueFallback(appRes, merged)
+	return "ttl rescue active until " + rst.ExpiresAt + ": full-exclusion overlay (uid 0 + 0:9999) applied"
 }

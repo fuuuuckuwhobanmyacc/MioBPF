@@ -358,6 +358,9 @@ const (
 	// entries (uid 0 + the 0:9999 range) re-applied while the protection
 	// circuit breaker is tripped (task #021, v3 stage 3).
 	LayerCircuitBreaker = "circuit_breaker"
+	// LayerTTLRescue attributes the temporary full-exclusion overlay re-applied
+	// while the TTL rescue window is active (task #022a, v3 stage 3-2a).
+	LayerTTLRescue = "ttl_rescue"
 )
 
 // EffectiveExclude is one entry of the effective exclude set with the layer
@@ -442,6 +445,11 @@ type Resolution struct {
 	// active (task #021). The committed snapshot carries it so status and the
 	// diagnostic bundle can explain why uid 0 / 0:9999 are excluded again.
 	BreakerReason string `json:"breaker_reason,omitempty"`
+	// RescueReason is "ttl_rescue" when the TTL rescue overlay is active (task
+	// #022a). Both reasons coexist when the breaker is tripped and a rescue
+	// window is open; the snapshot records both so status/diagnose can explain
+	// each one separately.
+	RescueReason string `json:"rescue_reason,omitempty"`
 }
 
 // ProtectedPackages are always bypassed, independent of the editable policy.
@@ -771,23 +779,50 @@ func ApplyCircuitBreakerFallback(res *Resolution, merged map[string]any) {
 	if res == nil {
 		return
 	}
+	applyFullExclusion(res, merged, LayerCircuitBreaker,
+		"circuit breaker fallback: uid 0 direct (pre-stage-2 full exclusion)",
+		"circuit breaker fallback: platform AIDs below 10000 direct (pre-stage-2 full exclusion)")
+	res.BreakerReason = "circuit_breaker"
+}
+
+// ApplyTTLRescueFallback applies the same full-exclusion overlay while the TTL
+// rescue window is active (task #022a, v3 stage 3-2a): uid 0 + the 0:9999 range
+// on top of the critical set, package-name boundary kept, entries attributed
+// to the ttl_rescue layer, rescue_reason marked on the resolution so the
+// committed snapshot records why the overlay is back. When the circuit breaker
+// is tripped as well, both reasons are recorded and the overlay is applied
+// exactly once (the first overlay's entries win attribution; this call is
+// idempotent on top of it). Idempotent: applying it twice changes nothing.
+func ApplyTTLRescueFallback(res *Resolution, merged map[string]any) {
+	if res == nil {
+		return
+	}
+	applyFullExclusion(res, merged, LayerTTLRescue,
+		"ttl rescue overlay: uid 0 direct (temporary full exclusion)",
+		"ttl rescue overlay: platform AIDs below 10000 direct (temporary full exclusion)")
+	res.RescueReason = "ttl_rescue"
+}
+
+// applyFullExclusion re-applies the pre-stage-2 full-exclusion set (uid 0 +
+// the 0:9999 range) on top of an already resolved policy, attributing the
+// added entries to layer with the given reasons and syncing the ebpf listener
+// exclude fields. Entries already present are never duplicated, so the breaker
+// and rescue overlays compose without drifting.
+func applyFullExclusion(res *Resolution, merged map[string]any, layer, uidReason, rangeReason string) {
 	if !hasUID(res.ExcludeUID, 0) {
 		res.ExcludeUID = append(res.ExcludeUID, 0)
 		sort.Slice(res.ExcludeUID, func(i, j int) bool { return res.ExcludeUID[i] < res.ExcludeUID[j] })
 		res.Effective = append(res.Effective, EffectiveExclude{
-			Kind: "uid", UID: 0, Layer: LayerCircuitBreaker,
-			Reason: "circuit breaker fallback: uid 0 direct (pre-stage-2 full exclusion)",
+			Kind: "uid", UID: 0, Layer: layer, Reason: uidReason,
 		})
 	}
 	if !hasRange(res.ExcludeUIDRange, "0:9999") {
 		res.ExcludeUIDRange = append(res.ExcludeUIDRange, "0:9999")
 		sort.Strings(res.ExcludeUIDRange)
 		res.Effective = append(res.Effective, EffectiveExclude{
-			Kind: "range", Range: "0:9999", Layer: LayerCircuitBreaker,
-			Reason: "circuit breaker fallback: platform AIDs below 10000 direct (pre-stage-2 full exclusion)",
+			Kind: "range", Range: "0:9999", Layer: layer, Reason: rangeReason,
 		})
 	}
-	res.BreakerReason = "circuit_breaker"
 	sortEffectiveExcludes(res.Effective)
 	for _, local := range ebpfLocalMaps(merged) {
 		syncEBPFExcludeFields(local, res)
