@@ -52,6 +52,20 @@ run_logged() {
   return "$rc"
 }
 
+# ---- cgroup isolation (task #020, v3 stage 2) -------------------------------
+# The mihomo core runs in an exclusive sub-cgroup so its self-bypass
+# socket-cookie mechanism activates (the core's own upstream connections stay
+# out of the interception hook — no redirect loop). mihomoctl processes (daemon,
+# CLI, rules-watch helpers) run in a separate bypass cgroup. Best-effort: when
+# the cgroup v2 hierarchy is unavailable the system keeps working exactly as
+# before (the core falls back to userspace socket registration).
+CGROUP_ROOT="/sys/fs/cgroup/miobpf"
+setup_cgroups() {
+  mkdir -p "$CGROUP_ROOT/core" "$CGROUP_ROOT/bypass" 2>/dev/null || return 1
+  [ -w "$CGROUP_ROOT/core/cgroup.procs" ] && [ -w "$CGROUP_ROOT/bypass/cgroup.procs" ] || return 1
+  return 0
+}
+
 # PID-reuse-safe liveness check for the watch locks below. kill -0 alone cannot
 # tell the original watcher from an unrelated process that inherited its PID
 # after the watcher exited. On Linux the identity is confirmed via
@@ -155,6 +169,10 @@ ensure_daemon() {
 
 # Must happen before the autostart.conf check below: off only means "do not
 # start the core", never "do not run the daemon".
+# Early best-effort cgroup setup: if cgroup v2 is already mounted (common on
+# manual re-runs), the daemon gets placed at startup; otherwise the retry after
+# the cgroup2 wait below covers it (dispatched requests also retry placement).
+setup_cgroups 2>/dev/null
 ensure_daemon
 
 # --rules-watch: lightweight scheduler spawned by `mihomoctl start/restart`
@@ -283,6 +301,14 @@ while [ ! -f /sys/fs/cgroup/cgroup.controllers ]; do
   fi
   sleep 1
 done
+
+# 2b) cgroup 隔离结构（task #020）：此时 cgroup v2 已就绪，重试创建并记录结果。
+# 核心经 __core-launch 放入 core 独占子 cgroup；mihomoctl 进程放入 bypass 旁路 cgroup。
+if setup_cgroups; then
+  log "cgroup isolation ready: $CGROUP_ROOT (core=exclusive, mihomoctl=bypass)"
+else
+  log "cgroup isolation unavailable; core/mihomoctl run without isolation cgroups"
+fi
 
 # 让 netd / 网络接口稳定后再接管
 sleep 3

@@ -10,6 +10,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"mihomoctl/internal/cgroupx"
 )
 
 func envSocket() string {
@@ -57,6 +59,11 @@ func runDaemonCLI(args []string) int {
 		fmt.Fprintln(os.Stderr, "usage: mihomoctl daemon run [--socket ADDR] [--packages-list PATH]")
 		return 2
 	}
+	// Task #020 (v3 stage 2): the daemon is a mihomoctl process and belongs in
+	// the bypass isolation cgroup. At an early boot the cgroup v2 hierarchy may
+	// not be ready yet; dispatched exec requests retry placement (see
+	// cmd.Dispatch), so a miss here is not fatal.
+	cgroupx.PlaceSelfBypass()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	srv := NewServer(ServerOptions{Socket: *sock, PackagesList: *pl})

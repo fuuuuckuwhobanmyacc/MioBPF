@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"mihomoctl/internal/apix"
+	"mihomoctl/internal/cgroupx"
 	"mihomoctl/internal/configx"
 	"mihomoctl/internal/errs"
 	"mihomoctl/internal/fsx"
@@ -173,7 +174,22 @@ func startOnce(p paths.Paths, timeout time.Duration) (int, string, error) {
 	go func() { _ = logger.Wait() }()
 	_ = readEnd.Close()
 	defer writeEnd.Close()
-	cmd := exec.Command(p.CoreBin, "-d", p.DataDir, "-f", p.RuntimeConfig())
+	// Task #020 (v3 stage 2): when the core isolation cgroup exists, launch the
+	// core through the __core-launch helper so the helper places its PID into
+	// the exclusive cgroup before exec'ing the core (exec preserves the PID).
+	// The core then observes its own exclusive cgroup at startup, which
+	// activates the self-bypass socket-cookie mode (no interception loop on the
+	// core's own upstream connections). Without the cgroup the core is exec'd
+	// directly, exactly as before.
+	bin := p.CoreBin
+	args := []string{"-d", p.DataDir, "-f", p.RuntimeConfig()}
+	if cgroupx.CoreReady() {
+		if self, serr := os.Executable(); serr == nil {
+			bin = self
+			args = append([]string{"__core-launch", cgroupx.CoreDir(), "--", p.CoreBin}, args...)
+		}
+	}
+	cmd := exec.Command(bin, args...)
 	cmd.Dir = p.DataDir
 	cmd.Stdout = writeEnd
 	cmd.Stderr = writeEnd
@@ -243,6 +259,11 @@ func startLocked(p paths.Paths, opts StartOptions) (*StartResult, error) {
 	}
 	_ = os.Remove(p.StoppedMarker())
 	_ = os.Remove(p.CircuitMarker())
+
+	// Task #020 (v3 stage 2): best-effort isolation structure. service.sh
+	// creates it at boot; creating it here too keeps manual starts (no reboot)
+	// isolated as well. A failure only means isolation is unavailable.
+	_ = cgroupx.EnsureStructure()
 
 	pid, version, serr := startOnce(p, opts.Timeout)
 	if serr == nil {

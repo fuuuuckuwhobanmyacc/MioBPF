@@ -15,6 +15,7 @@ import (
 
 	"mihomoctl/internal/apppolicy"
 	"mihomoctl/internal/buildinfo"
+	"mihomoctl/internal/cgroupx"
 	"mihomoctl/internal/configx"
 	"mihomoctl/internal/diagnosex"
 	"mihomoctl/internal/errs"
@@ -155,10 +156,18 @@ type HelpResult struct {
 // connections) never read each other's bytes from global os.Stdin; only
 // `sub add/edit --headers-stdin` consumes it. The CLI-only streaming helper
 // __logpipe is handled by Run, not here.
+//
+// Task #020 (v3 stage 2): every dispatched mihomoctl command best-effort
+// places its process into the module's bypass cgroup. This covers the CLI, the
+// daemon's in-process exec requests, and the rules-watch-spawned helpers; a
+// daemon that missed placement at an early boot (cgroup v2 not ready yet)
+// retries on its first dispatched request. Placement is a no-op when the
+// isolation structure does not exist.
 func Dispatch(args []string, stdin io.Reader) (any, error) {
 	if len(args) == 0 {
 		return nil, errs.New(errs.CodeUsage, "missing command; run `mihomoctl help`")
 	}
+	cgroupx.PlaceSelfBypass()
 	cmd := args[0]
 	rest := args[1:]
 	switch cmd {
@@ -226,6 +235,9 @@ func Run(args []string) int {
 	}
 	if args[0] == "__logpipe" {
 		return runLogPipe(args[1:])
+	}
+	if args[0] == "__core-launch" {
+		return runCoreLaunch(args[1:])
 	}
 	val, err := Dispatch(args, os.Stdin)
 	return printResult(os.Stdout, val, err)
