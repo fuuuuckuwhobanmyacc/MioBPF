@@ -41,6 +41,13 @@ type Policy struct {
 	Entries      []Entry
 	Mode         string // explicit value when ModeExplicit is true
 	ModeExplicit bool
+	// Schema is the declared "# app-policy-schema" version (task #022b).
+	// 0 means the file declares no version: legacy schema 1. Values above
+	// SchemaVersion are rejected by Parse and never guessed.
+	Schema int
+	// schemaSeen distinguishes an explicit "# app-policy-schema: 1" from a
+	// missing directive (duplicate directives are parse errors).
+	schemaSeen bool
 }
 
 type ParseError struct {
@@ -94,6 +101,9 @@ func EffectiveMode(p *Policy) string {
 
 var modeDirectiveRe = regexp.MustCompile(`(?i)^#\s*app-policy-mode\s*:\s*([a-z]+)\s*$`)
 
+// schemaDirectiveRe is defined in migration.go (task #022b): the version
+// directive "# app-policy-schema: N" that makes schema 2 self-declaring.
+
 func ValidateKey(userID int, pkg string) error {
 	if userID < 0 || userID > 21474 {
 		return fmt.Errorf("invalid user id %d", userID)
@@ -134,6 +144,23 @@ func Parse(text string) (*Policy, error) {
 				}
 				p.Mode = mode
 				p.ModeExplicit = true
+			}
+			// Task #022b: the version directive. A future schema (> SchemaVersion)
+			// is rejected with an explicit error instead of being guessed; a
+			// duplicate or non-positive value is a parse error.
+			if m := schemaDirectiveRe.FindStringSubmatch(trimmed); m != nil {
+				if p.schemaSeen {
+					return nil, &ParseError{Line: lineNo, Msg: "duplicate app-policy-schema directive"}
+				}
+				n, cerr := strconv.Atoi(m[1])
+				if cerr != nil || n <= 0 {
+					return nil, &ParseError{Line: lineNo, Msg: "app-policy-schema must be a positive integer"}
+				}
+				if n > SchemaVersion {
+					return nil, &ParseError{Line: lineNo, Msg: fmt.Sprintf("app-policy-schema %d is not supported (this mihomoctl understands schemas up to %d); refusing to parse, upgrade mihomoctl instead", n, SchemaVersion)}
+				}
+				p.Schema = n
+				p.schemaSeen = true
 			}
 		}
 		// Strip full-line and trailing comments.

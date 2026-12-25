@@ -251,6 +251,16 @@ func build(p paths.Paths, validate bool) (*BuildResult, error) {
 	res.DefaultSelected = defaultSelected
 	res.Warnings = append(res.Warnings, overlayWarnings...)
 
+	// Task #022b: migrate a schema-1 app-policy.conf to schema 2 before every
+	// build. Idempotent: a schema-2 file (or a missing file) is a no-op; a
+	// future-schema file is rejected with a clear error instead of guessed. The
+	// migration record lands in cache/app-policy-migration.json and one
+	// service.log line, so dropped legacy exclusion fields are never silent.
+	migRec, merr := apppolicy.MigrateFile(p.ConfigFragment("app-policy.conf"), p.AppPolicyMigration(), p.ServiceLog())
+	if merr != nil {
+		return nil, errs.Wrap(errs.CodeValidate, merr, "migrate config/app-policy.conf")
+	}
+
 	policy, err := apppolicy.ParseFile(p.ConfigFragment("app-policy.conf"))
 	if err != nil {
 		return nil, errs.Wrap(errs.CodeValidate, err, "invalid config/app-policy.conf")
@@ -261,6 +271,10 @@ func build(p paths.Paths, validate bool) (*BuildResult, error) {
 	}
 	res.AppPolicy = appRes
 	res.Warnings = append(res.Warnings, appRes.Warnings...)
+	if migRec != nil {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("app-policy.conf migrated to schema %d: dropped %d legacy exclusion entries (%s); evidence in cache/app-policy-migration.json",
+			migRec.ToSchema, len(migRec.DroppedEntries), strings.Join(migRec.DroppedEntries, ", ")))
+	}
 	if w := applyBreakerFallback(p, merged, appRes); w != "" {
 		res.Warnings = append(res.Warnings, w)
 	}

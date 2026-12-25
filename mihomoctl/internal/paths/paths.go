@@ -71,6 +71,14 @@ func (p Paths) LockFile() string      { return filepath.Join(p.CacheDir(), "miho
 func (p Paths) AppPolicySnapshot() string {
 	return filepath.Join(p.CacheDir(), "app-policy-snapshot.json")
 }
+
+// AppPolicyMigration is the persisted evidence of the last app-policy.conf
+// schema migration (task #022b): from/to schema, dropped legacy exclusion
+// entries, mode and timestamp. status/diagnose/init report it so a migration
+// is never silent. A missing file means this install never migrated.
+func (p Paths) AppPolicyMigration() string {
+	return filepath.Join(p.CacheDir(), "app-policy-migration.json")
+}
 func (p Paths) DataInfoDir() string { return filepath.Join(p.DataDir, "data") }
 func (p Paths) LogsDir() string     { return filepath.Join(p.DataDir, "data", "logs") }
 func (p Paths) CoreLog() string     { return filepath.Join(p.DataDir, "data", "logs", "mihomo.log") }
