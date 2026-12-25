@@ -406,26 +406,37 @@ func Resolve(p *Policy) (*Resolution, error) {
 	}
 
 	// Telephony safety, layer 2: only Android's standard role registrations and
-	// the standard IMS / carrier service declarations are queried. Any command
-	// or output error aborts resolution (fail-closed) instead of silently
-	// leaving an unknown IMS UID inside the default-capture set.
-	dynamicByUser, err := collectDynamicSafetyPackages(listedUsers)
-	if err != nil {
-		return nil, fmt.Errorf("resolve telephony safety packages: %w", err)
-	}
+	// the standard IMS / carrier service declarations are queried. A failed,
+	// timed-out, or wholly empty dynamic result degrades to the minimal static
+	// phone fallback (StaticPhoneFallbackPackages) instead of aborting: the
+	// boundary is never fail-open (task #019). A dynamic package that cannot be
+	// resolved to a UID still fails closed, because that means the package
+	// manager data itself is broken.
+	dynamicByUser, fallbackByUser, _ := collectDynamicSafetyPackages(listedUsers)
 	for _, user := range listedUsers {
-		for _, pkg := range dynamicByUser[user] {
+		for _, dp := range dynamicByUser[user] {
+			uid, ok := packageMaps[user][dp.Pkg]
+			if !ok {
+				return nil, fmt.Errorf("telephony safety package %d:%s could not be resolved to a UID", user, dp.Pkg)
+			}
+			safetyUIDs[uid] = true
+			safetyPackages[dp.Pkg] = true
+		}
+		if !fallbackByUser[user] {
+			continue
+		}
+		for _, pkg := range StaticPhoneFallbackPackages {
 			uid, ok := packageMaps[user][pkg]
 			if !ok {
-				return nil, fmt.Errorf("telephony safety package %d:%s could not be resolved to a UID", user, pkg)
+				continue // not installed for this user; nothing to pin
 			}
 			safetyUIDs[uid] = true
 			safetyPackages[pkg] = true
 		}
 	}
 
-	// The existing fixed self-protection list remains a package-name overlay
-	// (manager, root tools, and the AOSP phone/provider components).
+	// The fixed self-protection overlay is a package-name layer; after the task
+	// #019 split it contains only the controller.
 	for _, user := range users {
 		for _, pkg := range ProtectedPackages {
 			if uid, ok := packageMaps[user][pkg]; ok {

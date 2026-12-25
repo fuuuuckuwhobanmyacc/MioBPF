@@ -3,6 +3,7 @@ package apppolicy
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -25,6 +26,66 @@ var telephonyRoles = []string{
 var telephonyServices = []string{
 	"android.telephony.ims.ImsService",
 	"android.service.carrier.CarrierService",
+}
+
+// StaticPhoneFallbackPackages is the minimal telephony safety net used when the
+// dynamic role/service queries fail, time out, or return nothing at all
+// (task #019). The boundary is never fail-open: a degraded static boundary is
+// strictly safer than an unknown one. Packages not installed for a user are
+// skipped silently, like the overlay loop.
+var StaticPhoneFallbackPackages = []string{
+	"com.android.phone",
+	"com.android.providers.telephony",
+	"com.android.mms",
+	"com.android.messaging",
+}
+
+// DynamicQueryTelemetry records one dynamic safety query attempt with its
+// duration and failure classification, for exclude_snapshot.json diagnostics.
+type DynamicQueryTelemetry struct {
+	User       int    `json:"user"`
+	Kind       string `json:"kind"` // role | service
+	Name       string `json:"name"` // DIALER | SMS | ImsService | CarrierService
+	DurationMS int64  `json:"duration_ms"`
+	OK         bool   `json:"ok"`
+	ErrorCode  string `json:"error_code,omitempty"` // timeout | command | parse
+	Error      string `json:"error,omitempty"`
+	Packages   int    `json:"packages"`
+}
+
+// DynamicPkg is a dynamically discovered telephony participant together with
+// the query that discovered it (e.g. "role DIALER", "service ImsService").
+type DynamicPkg struct {
+	Pkg    string
+	Origin string
+}
+
+// queryFailure classifies a dynamic query failure for telemetry error codes.
+type queryFailure struct {
+	code string
+	err  error
+}
+
+func (q *queryFailure) Error() string { return q.err.Error() }
+func (q *queryFailure) Unwrap() error { return q.err }
+
+func classifySystemCommandError(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "timed out") {
+		return "timeout"
+	}
+	return "command"
+}
+
+// queryErrorCode maps a query error to its telemetry code.
+func queryErrorCode(err error) string {
+	var qf *queryFailure
+	if errors.As(err, &qf) && qf.code != "" {
+		return qf.code
+	}
+	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "timed out") {
+		return "timeout"
+	}
+	return "command"
 }
 
 var (
@@ -164,10 +225,14 @@ func queryRoleHolders(userID int, role string) ([]string, error) {
 		var err error
 		out, err = systemCommand("cmd", "role", "get-role-holders", "--user", strconv.Itoa(userID), role)
 		if err != nil {
-			return nil, fmt.Errorf("query role %s for user %d: %w", role, userID, err)
+			return nil, &queryFailure{code: classifySystemCommandError(err), err: fmt.Errorf("query role %s for user %d: %w", role, userID, err)}
 		}
 	}
-	return parseRoleHolders(out)
+	names, err := parseRoleHolders(out)
+	if err != nil {
+		return nil, &queryFailure{code: "parse", err: fmt.Errorf("query role %s for user %d: %w", role, userID, err)}
+	}
+	return names, nil
 }
 
 func parseRoleHolders(out string) ([]string, error) {
@@ -200,10 +265,14 @@ func queryServicePackages(userID int, action string) ([]string, error) {
 		var err error
 		out, err = systemCommand("cmd", "package", "query-services", "--user", strconv.Itoa(userID), "-a", action, "--brief")
 		if err != nil {
-			return nil, fmt.Errorf("query services %s for user %d: %w", action, userID, err)
+			return nil, &queryFailure{code: classifySystemCommandError(err), err: fmt.Errorf("query services %s for user %d: %w", action, userID, err)}
 		}
 	}
-	return parseServicePackages(out)
+	names, err := parseServicePackages(out)
+	if err != nil {
+		return nil, &queryFailure{code: "parse", err: fmt.Errorf("query services %s for user %d: %w", action, userID, err)}
+	}
+	return names, nil
 }
 
 // parseServicePackages parses `cmd package query-services --brief`.
@@ -285,36 +354,78 @@ func parseServicePackages(out string) ([]string, error) {
 	return result, nil
 }
 
-func collectDynamicSafetyPackages(users []int) (map[int][]string, error) {
-	byUser := make(map[int][]string, len(users))
+// collectDynamicSafetyPackages queries the standard telephony registration
+// points for every user and reports, per user: the discovered packages (with
+// their originating query), whether the static phone fallback must cover the
+// user, and per-query telemetry.
+//
+// Fallback triggers (never fail-open): any query fails or times out, or all
+// queries succeed but return nothing at all. A query that legitimately comes
+// back empty while others succeed (e.g. "No services found" for CarrierService)
+// does not trigger the fallback.
+func collectDynamicSafetyPackages(users []int) (map[int][]DynamicPkg, map[int]bool, []DynamicQueryTelemetry) {
+	byUser := make(map[int][]DynamicPkg, len(users))
+	fallbackByUser := make(map[int]bool, len(users))
+	var telemetry []DynamicQueryTelemetry
 	for _, user := range users {
 		seen := map[string]bool{}
+		discovered := 0
+		record := func(names []string, kind, name string) {
+			for _, n := range names {
+				if seen[n] {
+					continue
+				}
+				seen[n] = true
+				discovered++
+				byUser[user] = append(byUser[user], DynamicPkg{Pkg: n, Origin: kind + " " + name})
+			}
+		}
 		for _, role := range telephonyRoles {
-			names, err := queryRoleHolders(user, role)
-			if err != nil {
-				return nil, err
+			names, tel := timedQuery(user, "role", roleShortName(role), func() ([]string, error) {
+				return queryRoleHolders(user, role)
+			})
+			telemetry = append(telemetry, tel)
+			if !tel.OK {
+				fallbackByUser[user] = true
+				continue
 			}
-			for _, name := range names {
-				seen[name] = true
-			}
+			record(names, "role", roleShortName(role))
 		}
 		for _, action := range telephonyServices {
-			names, err := queryServicePackages(user, action)
-			if err != nil {
-				return nil, err
+			names, tel := timedQuery(user, "service", roleShortName(action), func() ([]string, error) {
+				return queryServicePackages(user, action)
+			})
+			telemetry = append(telemetry, tel)
+			if !tel.OK {
+				fallbackByUser[user] = true
+				continue
 			}
-			for _, name := range names {
-				seen[name] = true
-			}
+			record(names, "service", roleShortName(action))
 		}
-		values := make([]string, 0, len(seen))
-		for name := range seen {
-			values = append(values, name)
+		if discovered == 0 && !fallbackByUser[user] {
+			// All queries succeeded but discovered nothing: treat the dynamic
+			// layer as blind and cover the user with the static fallback.
+			fallbackByUser[user] = true
 		}
-		sort.Strings(values)
-		byUser[user] = values
 	}
-	return byUser, nil
+	return byUser, fallbackByUser, telemetry
+}
+
+// timedQuery runs one dynamic query and records its telemetry.
+func timedQuery(user int, kind, name string, fn func() ([]string, error)) ([]string, DynamicQueryTelemetry) {
+	tel := DynamicQueryTelemetry{User: user, Kind: kind, Name: name}
+	start := time.Now()
+	names, err := fn()
+	tel.DurationMS = time.Since(start).Milliseconds()
+	if err != nil {
+		tel.OK = false
+		tel.ErrorCode = queryErrorCode(err)
+		tel.Error = err.Error()
+		return nil, tel
+	}
+	tel.OK = true
+	tel.Packages = len(names)
+	return names, tel
 }
 
 func lowAppIDRange(userID int) (string, uint32, uint32) {
