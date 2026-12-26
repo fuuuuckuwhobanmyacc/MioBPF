@@ -1,5 +1,7 @@
 # MioBPF
 
+[English](README.en.md) | 中文
+
 **Android Root 设备上的 mihomo eBPF 透明代理模块**，配套 NetProxy 风格控制器 App。
 
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
