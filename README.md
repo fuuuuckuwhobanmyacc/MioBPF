@@ -4,6 +4,9 @@
 
 **Android Root 设备上的 mihomo eBPF 透明代理模块**，配套 NetProxy 风格控制器 App。
 
+[![Release](https://img.shields.io/github/v/release/fuuuuckuwhobanmyacc/MioBPF)](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest)
+[![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue)](LICENSE)
+
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
@@ -11,6 +14,16 @@
 - 许可证：**GPL-3.0-only**（GNU General Public License v3.0，仅限第 3 版；见 [LICENSE](LICENSE)）
 - 适用：**Android 11+ / API 30+** · arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
+
+## 功能对比：MioBPF vs VPN/TUN 类代理模块
+
+| 能力 | MioBPF（eBPF） | 传统 VPN/TUN 类模块 |
+|---|---|---|
+| **无 VPN** | 不需系统 VPN、无 TUN 设备、无 VPN 图标 | 占用系统 VPN，易与其他 VPN/应用冲突 |
+| **eBPF 接管** | 内核层 cgroup/BPF hook 接管 TCP/UDP/DNS，国内 IP 自动旁路 | TUN 虚拟网卡全量接管，分流依赖路由规则 |
+| **热点共享** | 代理范围三档（仅本机 / 仅热点 / 两者），后出现的热点网卡自动挂载 | 多数 ROM 限制热点客户端流量走 VPN，支持不稳 |
+| **分应用排除** | 三层 UID 策略 + 动态 DIALER/SMS/IMS 边界，fail-closed；Google Play 已修复 | 分应用路由名单，通话/短信边界依赖系统默认 |
+| **熔断救援** | breaker 滑动窗口失败率自动 trip → 回退全排除 + 冷却锁；`rescue --ttl` 一键临时全排除窗口 | 无对应机制，异常靠手动排查 |
 
 ## v3.0.0 更新说明
 
@@ -171,33 +184,29 @@
 
 状态栏磁贴：点击启停代理，图标随状态变为开启/关闭；长按打开 App。
 
+真机截图（OnePlus Ace 5 · 控制器 v3.0.0；节点名、订阅名与内网 IP 已脱敏）：
+
+| ![仪表盘](docs/assets/dashboard.png) | ![节点](docs/assets/nodes.png) | ![订阅](docs/assets/subscriptions.png) |
+|---|---|---|
+| **仪表盘**：服务状态 / eBPF 徽标 / CPU 内存 / 出站模式 | **节点**：订阅切换、Smart 组与节点延迟 | **订阅**：卡片管理、更新与操作面板 |
+
 更多截图与细节见 [docs/controller.md](docs/controller.md)。
 
 ---
 
 ## 快速开始
 
-1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v3.0.0.zip`。
+### 前置条件（三项，刷入前必读）
 
-2. **刷入模块**  
-   用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
-   控制器 App 已内置在模块包中，刷入时自动安装/升级，无需单独下载 APK。
+1. **Root 与内核**：arm64-v8a、Android 11+；Magisk / KernelSU / APatch 可用，且内核提供 eBPF / cgroup v2 能力（**只有 Root 不等于支持**，详见「使用要求」）。
+2. **私人 DNS 关闭**：系统设置 → 网络 → 私人 DNS → **关闭**（不要选“自动”）；改完建议开关一次 Wi-Fi。
+3. **无冲突模块**：NetProxy、FlClash 模块、其他 eBPF 接管或 TUN/VPN 代理不可同时运行（含占用 `127.0.0.1:9090` 等模块端口），请先停用或卸载对方。
 
-3. **打开 App**  
-   启动 **MioBPF**。日常使用无需给 App 授 Root（控制操作由模块的常驻 UDS daemon 代理）；仅当 daemon 不可达回退 RootShell 时，才需要在 Root 管理器中允许 App 取得 Root。
+### 三步开始使用
 
-4. **关闭私人 DNS**  
-   系统设置 → 网络 → 私人 DNS → **关闭**（不要选“自动”）。改完建议开关一次 Wi-Fi。
-
-5. **添加订阅**  
-   进入「订阅」→ `+`，粘贴订阅链接；名称可留空（自动使用机场名）→ 点底部「保存并更新」。所有已导入订阅默认挂载，无需启用。
-   到「节点」页顶部选择订阅或具体节点即可切换。
-
-6. **开始使用**  
-   仪表盘可查看状态与速率；点磁贴或开关即可启停代理。
-
-> **冲突提示**：NetProxy 等同样占用 `127.0.0.1:9090` 或使用 eBPF 接管的模块不能同时运行，请先停用对方。
+1. **下载刷入**：[Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 下载 `MioBPF-v3.0.0.zip`，用 Magisk / KernelSU / APatch 刷入并重启；控制器 App 已内置在模块包中，刷入时自动安装/升级，无需单独下载 APK。
+2. **添加订阅**：启动 **MioBPF** →「订阅」→ `+`，粘贴订阅链接（名称可留空，自动使用机场名）→「保存并更新」；所有已导入订阅默认挂载，无需启用。
+3. **开始使用**：「节点」页顶部选择订阅或具体节点；仪表盘或状态栏磁贴启停代理。日常使用无需给 App 授 Root（控制操作由模块的常驻 UDS daemon 代理）；仅当 daemon 不可达回退 RootShell 时，才需要在 Root 管理器中允许 App 取得 Root。
 
 ### 覆盖升级与卸载
 
@@ -327,14 +336,31 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 项目 | 说明 |
 |---|---|
+| Root 管理器 | **KernelSU / Magisk / APatch** 均支持（刷模块与核心需 Root）；控制器 App 日常无需授权，仅 daemon 回退 RootShell 时需要 |
 | 架构 | 仅 **arm64-v8a** |
-| Root | 模块必需（Magisk / KernelSU / APatch）；控制器 App 日常无需授权，仅 daemon 回退 RootShell 时需要 |
+| 已验证机型 | vivo V2217A（Android 16，KernelSU，内核 `5.10.246-gki-g02b2e21da816`）；OnePlus Ace 5 PKG110（ColorOS 17 / Android 17，KernelSU，内核 `6.1.157-android14-11`） |
 | 私人 DNS | 须设为「关闭」，否则 DNS 可能绕过接管 |
 | 同类模块 | 不可与 NetProxy、FlClash 模块等 eBPF/TUN 方案同时开启 |
 | 核心 | 固定 liuran001/mihomo eBPF 构建，请勿混用官方主线 |
 | WebUI | 已移除（v1.0.8+），请用控制器 App |
 | 磁贴 | 部分 ROM 的 `cmd statusbar click-tile` 不触发点击，需实体点按 |
 | 自动更新 | v2.0.0 起订阅自动更新由 `service.sh --rules-watch` 仅在核心运行时、按 `auto_update` / `update_interval_hours` 调度；离线规则集仍按各自的 24 小时自动更新开关调度，核心停止时不触发 |
+
+---
+
+## 常见问题（FAQ）
+
+**Q：核心日志出现 `connectivitycheck.gstatic.com` 等 DIRECT 超时警告？**
+A：Android 系统连接性检查域名，直连 Google 被阻断必然超时；警告级、无功能影响，非模块回归（v3 规则与 v2.1.1 逐字节一致）。可忽略；介意时可为该域名添加直连规则。
+
+**Q：订阅更新失败 / 节点不更新？**
+A：更新方式三档 `auto` / `direct` / `proxy`：`auto` 先直连，仅网络/TLS/超时错误且核心运行时经本机 mixed-port 重试一次；失败保留旧节点、不丢配置。自动更新由 `service.sh --rules-watch` 仅在核心运行时按 `auto_update` / `update_interval_hours` 调度；手动更新用订阅页 `↻` 或顶栏刷新图标。
+
+**Q：如何回滚到旧版本？**
+A：v2.0.0+ 已移除运行时核心更新/回滚，模块级回滚 = 刷回旧版 zip 并重启。注意 App versionCode 单调递增：刷回旧 zip 后可能需手动卸载当前 App 再重装对应旧版 APK（旧模块会跳过安装已有更高 versionCode 的 App）；升级前请备份 `/data/adb/mihomo-ebpf/`。
+
+**Q：如何排查问题？**
+A：`mihomoctl status` 看状态与 eBPF 概要；`mihomoctl diagnose` 生成诊断包（含 core / ebpf / cli 与 low-AID 快照段，脱敏、仅落本地）；设置页可「导出诊断包」；ColorOS/Oplus GMS 限制用 `mihomoctl oplus-gms status | clear`。详见 [docs/development.md](docs/development.md)。
 
 ---
 
