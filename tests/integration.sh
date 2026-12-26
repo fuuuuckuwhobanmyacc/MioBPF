@@ -40,6 +40,15 @@ EOF
 export MIHOMO_DEV_ROOT="$(cd "$IT" && pwd)"
 export MIHOMO_CORE_BIN="$(cd "$(dirname "$CORE")" && pwd)/$(basename "$CORE")"
 export MIHOMO_PM_DIR="$(cd "$IT/pm" && pwd)"
+# Task #023: captured /proc tree for the low-AID snapshot comm scan (same
+# host-test hook pattern as MIHOMO_PM_DIR). PID 4242 runs as uid 1001 (low
+# platform AID); PID 5678 runs as uid 10123 (above the platform bound).
+mkdir -p "$IT/proc/4242" "$IT/proc/5678"
+printf 'Name:\tsystem_server\nUid:\t1001\t1001\t1001\t1001\n' > "$IT/proc/4242/status"
+printf 'system_server\n' > "$IT/proc/4242/comm"
+printf 'Uid:\t10123\t10123\t10123\t10123\n' > "$IT/proc/5678/status"
+printf 'mm\n' > "$IT/proc/5678/comm"
+export MIHOMO_PROC_DIR="$IT/proc"
 DATA="$MIHOMO_DEV_ROOT/data"
 
 python tests/http_server.py "$PORT" > "$IT/http.log" 2>&1 &
@@ -682,6 +691,36 @@ txt=open(os.path.join(data,"config","app-policy.conf"),encoding="utf-8").read()
 assert "# app-policy-schema: 2" in txt, txt
 d=json.load(open(sys.argv[1]))
 assert d["ok"] and d["app_policy"]["mode"]=="off", d
+'
+
+echo "== 13. low AID diagnostic snapshot (task #023) =="
+run diag diagnose; assert_ok "diagnose succeeds with low-AID snapshot"
+assert_py "low_aid_snapshot.json written locally with complete fields" '
+import sys,json,os
+d=json.load(open(sys.argv[1])); ref=d["low_aid_snapshot"]
+assert d["ok"] and ref["status"]=="ok" and ref["path"], ref
+snap=json.load(open(ref["path"],encoding="utf-8"))
+assert snap["status"]=="ok" and snap["generated_at"] and snap["definition"], snap
+assert "10000" in snap["definition"], snap["definition"]
+dev=snap["device"]
+for k in ("brand","rom","kernel"):
+    assert dev[k]["status"] in ("ok","missing"), (k,dev[k])
+    if dev[k]["status"]=="missing": assert dev[k].get("reason"), (k,dev[k])
+uids=[e["uid"] for e in snap["low_aids"]]
+assert 1001 in uids, uids
+assert 10123 not in uids and 10456 not in uids, uids
+e=[x for x in snap["low_aids"] if x["uid"]==1001][0]
+assert "com.android.phone" in e["pkgs"] and "com.android.providers.telephony" in e["pkgs"], e
+assert e["comms"]==["system_server"], e
+assert not e.get("pkg_missing_reason") and not e.get("comm_missing_reason"), e
+'
+assert_py "low-AID snapshot stays local and redacts fixture secret" '
+import sys,json,os
+d=json.load(open(sys.argv[1])); ref=d["low_aid_snapshot"]
+raw=open(ref["path"],encoding="utf-8").read()
+assert "tok-value" not in raw, "fixture secret leaked into low-AID snapshot"
+logs=os.path.join(sys.argv[2],"data","logs")
+assert "low_aid_snapshot.json" in os.listdir(logs), os.listdir(logs)
 '
 
 echo

@@ -79,6 +79,15 @@ func (p Paths) AppPolicySnapshot() string {
 func (p Paths) AppPolicyMigration() string {
 	return filepath.Join(p.CacheDir(), "app-policy-migration.json")
 }
+
+// LowAIDSnapshot is the diagnostic low-AID snapshot (task #023): the platform
+// AIDs (<10000) that actually exist on the device, with uid→pkg/comm mapping.
+// It lives in the logs directory next to the rotating diagnose-*.json bundles
+// under a fixed name (atomic overwrite, never accumulated) and is written by
+// `mihomoctl diagnose` only — local file, no upload path.
+func (p Paths) LowAIDSnapshot() string {
+	return filepath.Join(p.LogsDir(), "low_aid_snapshot.json")
+}
 func (p Paths) DataInfoDir() string { return filepath.Join(p.DataDir, "data") }
 func (p Paths) LogsDir() string     { return filepath.Join(p.DataDir, "data", "logs") }
 func (p Paths) CoreLog() string     { return filepath.Join(p.DataDir, "data", "logs", "mihomo.log") }

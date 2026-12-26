@@ -40,16 +40,30 @@ func cmdDiagnose(args []string) (any, error) {
 	}
 	p := paths.Load()
 	b := diagnosex.Build(p)
+	// Task #023: the low-AID snapshot (platform AIDs <10000 that exist on the
+	// device) is written next to the bundle. A snapshot failure never blocks
+	// the diagnose main flow: it degrades to a visible error reference in both
+	// the bundle and the command output.
+	snap := diagnosex.BuildLowAID()
+	ref := &diagnosex.LowAIDSnapshotRef{Status: "ok"}
+	if snapPath, serr := diagnosex.WriteLowAID(p, snap); serr != nil {
+		ref.Status = "error"
+		ref.Error = redact.String(serr.Error())
+	} else {
+		ref.Path = snapPath
+	}
+	b.LowAID = ref
 	path, data, werr := diagnosex.Write(p, b, a.Get("out", ""))
 	if werr != nil {
 		return nil, werr
 	}
 	return obj(map[string]any{
-		"bundle_path": path,
-		"bytes":       len(data),
-		"files":       len(b.Files),
-		"redacted":    true,
-		"note":        b.RedactionNote,
+		"bundle_path":      path,
+		"low_aid_snapshot": ref,
+		"bytes":            len(data),
+		"files":            len(b.Files),
+		"redacted":         true,
+		"note":             b.RedactionNote,
 	}), nil
 }
 

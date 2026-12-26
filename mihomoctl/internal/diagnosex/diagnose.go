@@ -60,16 +60,20 @@ type EBPFDiag struct {
 }
 
 type Bundle struct {
-	GeneratedAt     string            `json:"generated_at"`
-	CLI             *CLIInfo          `json:"cli"`
-	Probe           *probex.Result    `json:"probe"`
-	Core            *corex.Status     `json:"core"`
-	Process         map[string]any    `json:"process"`
-	EBPF            *EBPFDiag         `json:"ebpf"`
-	ExcludeSnapshot *ExcludeSnapshot  `json:"exclude_snapshot"`
-	Files           []FileDiag        `json:"files"`
-	Logs            map[string]string `json:"logs"`
-	RedactionNote   string            `json:"redaction_note"`
+	GeneratedAt     string           `json:"generated_at"`
+	CLI             *CLIInfo         `json:"cli"`
+	Probe           *probex.Result   `json:"probe"`
+	Core            *corex.Status    `json:"core"`
+	Process         map[string]any   `json:"process"`
+	EBPF            *EBPFDiag        `json:"ebpf"`
+	ExcludeSnapshot *ExcludeSnapshot `json:"exclude_snapshot"`
+	// LowAID points at the low-AID snapshot file written next to this bundle
+	// (task #023). status=error means the snapshot write failed; the bundle
+	// itself still succeeds.
+	LowAID        *LowAIDSnapshotRef `json:"low_aid_snapshot,omitempty"`
+	Files         []FileDiag         `json:"files"`
+	Logs          map[string]string  `json:"logs"`
+	RedactionNote string             `json:"redaction_note"`
 }
 
 const ebpfDiagnoseTimeout = 2 * time.Second

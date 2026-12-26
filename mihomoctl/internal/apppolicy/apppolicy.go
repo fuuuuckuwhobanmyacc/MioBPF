@@ -285,18 +285,44 @@ func (r *resolver) userMap(userID int) map[string]uint32 {
 	return m
 }
 
+// UserPackageUIDs returns the package→UID map for one Android user using the
+// same sources as policy resolution (captured-pm hook, live `pm list`, then
+// packages.list) plus the known-system fill, and reports whether any real
+// source produced data. The diagnostic low-AID snapshot (task #023) reuses
+// this so the snapshot and the policy resolver can never disagree about what
+// is installed, and so a missing package manager is stated, not guessed.
+func UserPackageUIDs(userID int) (map[string]uint32, bool) {
+	return loadUserPackagesWithStatus(userID)
+}
+
 func loadUserPackages(userID int) map[string]uint32 {
+	m, _ := loadUserPackagesWithStatus(userID)
+	return m
+}
+
+// loadUserPackagesWithStatus is loadUserPackages plus a report of whether any
+// real package source produced data. The knownSystemPackages fill below is not
+// a source: a map containing only the fill means both the package manager and
+// packages.list were unavailable. The diagnostic low-AID snapshot uses this so
+// it can state degraded honestly instead of pretending the table is complete.
+func loadUserPackagesWithStatus(userID int) (map[string]uint32, bool) {
 	m := map[string]uint32{}
+	available := false
 	// Host-test hook: a directory of captured `pm list packages -U --user N` outputs.
 	if dir := strings.TrimSpace(os.Getenv("MIHOMO_PM_DIR")); dir != "" {
 		path := filepath.Join(dir, fmt.Sprintf("user-%d.txt", userID))
 		if data, err := os.ReadFile(path); err == nil {
 			parsePMList(string(data), m)
+			available = true
 		}
 	} else {
 		out, err := exec.Command("pm", "list", "packages", "-U", "--user", strconv.Itoa(userID)).Output()
 		if err == nil {
 			parsePMList(string(out), m)
+			available = true
+		}
+		if _, serr := os.Stat(packagesListPath()); serr == nil {
+			available = true
 		}
 	}
 	if len(m) == 0 {
@@ -312,7 +338,7 @@ func loadUserPackages(userID int) map[string]uint32 {
 			m[pkg] = uint32(uid)
 		}
 	}
-	return m
+	return m, available
 }
 
 func parsePMList(text string, out map[string]uint32) {
