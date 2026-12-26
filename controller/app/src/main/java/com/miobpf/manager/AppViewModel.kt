@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.miobpf.manager.core.AppsPolicy
 import com.miobpf.manager.core.AppsPolicyDraft
+import com.miobpf.manager.core.ColdStartSnapshot
 import com.miobpf.manager.core.CoreStatus
 import com.miobpf.manager.core.CustomRule
 import com.miobpf.manager.core.DaemonClient
@@ -154,6 +155,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var appsMutationJob: Job? = null
     private val appsMutationMutex = Mutex()
 
+    // ---- cold-start snapshot ----
+    /** Persisted snapshot parts; seeded from disk in [init], updated on successful live loads. */
+    private var snapSubs: List<SubInfo> = emptyList()
+    private var snapNodes: NodesData = NodesData()
+    private var snapProxyNow: String = ""
+    private val snapshotMutex = Mutex()
+    /** Startup prefetch fires once per process; guards duplicate loads. */
+    private var prefetchDone = false
+
+    init {
+        // Seed the UI from the locally persisted snapshot BEFORE the first frame:
+        // the nodes / subscriptions screens open in the data state instead of
+        // flashing the empty hint while the first live CLI load is in flight.
+        // A corrupt or missing snapshot is simply ignored (prefetch still runs).
+        val snap = runCatching { Graph.snapshots.load() }.getOrNull()
+        if (snap != null && snap.hasData) {
+            snapSubs = snap.subs
+            snapNodes = snap.nodes
+            snapProxyNow = snap.proxyNow
+            update { it.copy(subs = snap.subs, nodes = snap.nodes, proxyNow = snap.proxyNow) }
+        }
+    }
+
     private fun update(block: (UiState) -> UiState) {
         _state.value = block(_state.value)
     }
@@ -213,8 +237,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (probe.module) {
                     runCatching { doRefresh(true) }
-                    loadSubscriptions(true)
-                    loadNodes()
+                    // doRefresh already prefetches on success; this covers the
+                    // case where it bailed out before the module was ready.
+                    prefetchOnce()
                     notify("已获得 Root 权限")
                 } else {
                     notify("已获得 Root 权限，但未检测到 MioBPF 模块：请刷入模块并重启")
@@ -262,6 +287,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** True when root-dependent reads should run without touching su. */
     private fun ready(): Boolean = _state.value.rootGranted && _state.value.moduleReady
 
+    /**
+     * Startup prefetch: load subscriptions and nodes once, right after the
+     * first successful root/module probe. The two loads launch independent
+     * coroutines, so they run in parallel and the UI never waits on them —
+     * the screens already render from the local snapshot. When the live data
+     * lands, state and the persisted snapshot are refreshed together.
+     */
+    private fun prefetchOnce() {
+        if (prefetchDone) return
+        prefetchDone = true
+        loadSubscriptions(true)
+        loadNodes()
+    }
+
     fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = viewModelScope.launch {
@@ -298,8 +337,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun doRefresh(silent: Boolean) {
         if (!silent) update { it.copy(loading = it.status.pid == 0 && !it.moduleReady) }
-        val wasChecked = _state.value.rootChecked
-        val wasRootGranted = _state.value.rootGranted
         val probe = if (!silent || !_state.value.rootGranted || !_state.value.moduleReady) {
             repo.probeRoot()
         } else {
@@ -418,13 +455,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     moduleVersion = modVer,
                 )
             }
-            // Came back from "unauthorized" to "granted" (e.g. user enabled MioBPF
-            // in KernelSU / APatch and returned to the app). Pull the other screens
-            // in so subscriptions / nodes are not left empty.
-            if (wasChecked && !wasRootGranted) {
-                loadSubscriptions(true)
-                loadNodes()
-            }
+            // Cold start / re-grant: prefetch subscriptions and nodes once, in
+            // parallel, in the background. The screens already render from the
+            // local snapshot; this refreshes them from live data. Also covers
+            // coming back from "unauthorized" to "granted" (e.g. the user
+            // enabled MioBPF in KernelSU / APatch and returned to the app), so
+            // the screens are never left empty after the first successful probe.
+            prefetchOnce()
         } catch (e: Exception) {
             update { it.copy(loading = false) }
             if (!silent) notify(e.message ?: "刷新失败")
@@ -555,6 +592,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (!running) confirmedProxyNow = resolved
                 update { it.copy(nodes = nodes, proxyNow = resolved) }
+                persistNodes(nodes, resolved)
                 onDone?.invoke()
             } catch (e: CancellationException) {
                 throw e
@@ -789,10 +827,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val subs = repo.subList()
                 update { it.copy(subs = subs) }
+                persistSubs(subs)
             } catch (e: Exception) {
                 if (!silent) notify(e.message ?: "读取订阅失败")
             }
         }
+    }
+
+    /**
+     * Persist the subscription list into the cold-start snapshot (IO thread,
+     * serialized with the other snapshot writers). Best effort: a failed write
+     * only delays the next instant-open, it never blocks or errors the UI.
+     */
+    private suspend fun persistSubs(subs: List<SubInfo>) {
+        withContext(Dispatchers.IO) {
+            snapshotMutex.withLock {
+                snapSubs = subs
+                runCatching { writeSnapshotLocked() }
+            }
+        }
+    }
+
+    /** Persist the node index + confirmed selection; mirrors [persistSubs]. */
+    private suspend fun persistNodes(nodes: NodesData, proxyNow: String) {
+        withContext(Dispatchers.IO) {
+            snapshotMutex.withLock {
+                snapNodes = nodes
+                snapProxyNow = proxyNow
+                runCatching { writeSnapshotLocked() }
+            }
+        }
+    }
+
+    /** Keeps a deletion in the snapshot even if the follow-up reload fails. */
+    private suspend fun removeSubFromSnapshot(name: String) {
+        withContext(Dispatchers.IO) {
+            snapshotMutex.withLock {
+                snapSubs = snapSubs.filterNot { it.name == name }
+                runCatching { writeSnapshotLocked() }
+            }
+        }
+    }
+
+    /** Caller must hold [snapshotMutex]. */
+    private fun writeSnapshotLocked() {
+        Graph.snapshots.save(
+            ColdStartSnapshot(snapSubs, snapNodes, snapProxyNow, System.currentTimeMillis()),
+        )
     }
 
     fun loadSubscriptionForEdit(name: String, onLoaded: (SubInfo?) -> Unit) {
@@ -932,6 +1013,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Refresh this card's data (node count / traffic / time / lastError)
             // and clear its spinner; errors surface in the card's red lastError.
             loadSubscriptions(true)
+            // Also pull the node index so the persisted snapshot's node part
+            // stays in sync with the just-updated subscription (cold start then
+            // opens with the refreshed node list, not the pre-update one).
+            loadNodes()
             update { it.copy(updatingIds = it.updatingIds - nameOrAll) }
             if (error == null) {
                 notify("订阅 $nameOrAll 已更新")
@@ -950,6 +1035,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 flushPendingSelection()
                 repo.subRemove(name)
+                removeSubFromSnapshot(name)
                 update { it.copy(busy = false) }
                 notify("已删除订阅 $name")
                 runCatching { doRefresh(true) }
