@@ -66,6 +66,48 @@ func TestClientDialContextIsUnmarkWrapped(t *testing.T) {
 	}
 }
 
+// TestDirectRouteWithoutResolverDialContextIsUnmarkWrapped pins the task #030
+// round-3 gap closure: httpc.New without DirectResolver — the fetchx rule-set
+// direct route — must also hand out unmark-wrapped conns through the
+// self-bypass dialer, instead of falling back to the unmarked default
+// transport dialer (whose sockets stay intercepted while the core runs).
+func TestDirectRouteWithoutResolverDialContextIsUnmarkWrapped(t *testing.T) {
+	ln := listenLocal(t)
+	client := New(Options{Timeout: 2 * time.Second})
+	tr, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport = %T, want *http.Transport", client.Transport)
+	}
+	conn := dialVia(t, tr.DialContext, ln.Addr().String())
+	defer conn.Close()
+	if _, ok := conn.(*unmarkConn); !ok {
+		t.Fatalf("direct conn = %T, want *unmarkConn", conn)
+	}
+}
+
+// TestProxyRouteDialContextStaysUnmarked pins the boundary of the fix: the
+// explicit-proxy route keeps the clone's default dialer (no Control hook), so
+// its conns are NOT unmark-wrapped. A loopback dial to the local mixed-port
+// is served by the core as an explicit proxy and is never intercepted —
+// marking it would be pointless, so New must not route it through the
+// self-bypass dialer.
+func TestProxyRouteDialContextStaysUnmarked(t *testing.T) {
+	ln := listenLocal(t)
+	client := New(Options{Timeout: 2 * time.Second, ProxyURL: ProxyURL(7890)})
+	tr, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport = %T, want *http.Transport", client.Transport)
+	}
+	if tr.DialContext == nil {
+		return // nil DialContext = transport-internal default dialer: unmarked by definition
+	}
+	conn := dialVia(t, tr.DialContext, ln.Addr().String())
+	defer conn.Close()
+	if _, ok := conn.(*unmarkConn); ok {
+		t.Fatal("proxy route conn must not be unmark-wrapped (no self-bypass marking)")
+	}
+}
+
 // TestUnmarkConnCloseWithoutBackend pins host behavior: Close must succeed
 // even where the self-bypass backend is unavailable (host tests, core
 // stopped) — the Unmark step is always best-effort.

@@ -178,7 +178,12 @@ type Options struct {
 
 // New builds the fetch client for one subscription route (direct or via the
 // local proxy) and applies the checkRedirect policy (hop cap, no https->http
-// downgrade, no custom-header leak across hosts).
+// downgrade, no custom-header leak across hosts). Every direct route — with
+// or without DirectResolver — dials through the self-bypass dialer, so its
+// sockets are registered in the running core's self-bypass map before connect
+// (task #030). The proxy route keeps the default dialer: a loopback dial to
+// the local mixed-port is served by the core as an explicit proxy and is
+// never intercepted, so it needs no marking.
 func New(opts Options) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = nil
@@ -191,6 +196,14 @@ func New(opts Options) *http.Client {
 		} else {
 			tr.DialContext = withUnmarkOnClose(newDirectDialer(opts.DirectResolver, dialer.DialContext))
 		}
+	} else {
+		// Direct route without a resolver (fetchx rule-set downloads): still
+		// route through the self-bypass dialer so the socket is registered in
+		// the running core's self-bypass map before connect. Before task #030
+		// round 3 these sockets fell back to the unmarked default dialer and
+		// were intercepted while the core ran (silent proxy detour recorded
+		// as a direct fetch).
+		tr.DialContext = withUnmarkOnClose(selfBypassDialer().DialContext)
 	}
 	if opts.ProbeTimeout > 0 {
 		tr.TLSHandshakeTimeout = opts.ProbeTimeout
