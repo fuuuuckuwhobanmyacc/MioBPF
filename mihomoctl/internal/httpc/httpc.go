@@ -9,6 +9,7 @@
 package httpc
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -21,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"mihomoctl/internal/sbypass"
 )
 
 // androidCertDirs are the Android system CA stores, newest location first.
@@ -110,10 +113,50 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 // checkRedirect policy (hop cap, no https->http downgrade, no custom-header
 // leak across hosts). A non-positive timeout means no client-level timeout
 // (the request context still applies).
+//
+// The dialer is the shared self-bypass one (task #030): sockets used by the
+// shared Client path — rule-set and core-binary downloads — are registered in
+// the running core's self-bypass map like subscription fetches. Proxy handling
+// is untouched: tr.Proxy keeps http.ProxyFromEnvironment from the clone.
 func Client(timeout time.Duration) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{RootCAs: loadCertPool()}
+	tr.DialContext = withUnmarkOnClose(selfBypassDialer().DialContext)
 	return &http.Client{Transport: tr, Timeout: timeout, CheckRedirect: checkRedirect}
+}
+
+// selfBypassDialer builds the direct-egress dialer shared by New and Client:
+// the same timeout/keep-alive as http.DefaultTransport, plus a best-effort
+// self-bypass Control hook so mihomoctl's own sockets are marked in the
+// running core's sb_self_sockets map before connect and are not intercepted.
+// Every degradation inside sbypass is a silent no-op.
+func selfBypassDialer() *net.Dialer {
+	return &net.Dialer{
+		Timeout:   30 * time.Second,
+		KeepAlive: 30 * time.Second,
+		Control:   sbypass.DialControl,
+	}
+}
+
+// withUnmarkOnClose wraps a dial function so every conn it returns removes its
+// socket from the self-bypass map when closed (best-effort). Pooled conns are
+// unmarked when the transport finally closes them; entries that outlive the
+// process are bounded by the map's LRU capacity and are harmless on reuse.
+func withUnmarkOnClose(dial func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return &unmarkConn{Conn: conn}, nil
+	}
+}
+
+type unmarkConn struct{ net.Conn }
+
+func (c *unmarkConn) Close() error {
+	sbypass.UnmarkConn(c.Conn)
+	return c.Conn.Close()
 }
 
 // Options describes a subscription fetch route. ProxyURL nil means direct:
@@ -142,11 +185,11 @@ func New(opts Options) *http.Client {
 	if opts.ProxyURL != nil {
 		tr.Proxy = http.ProxyURL(opts.ProxyURL)
 	} else if opts.DirectResolver != nil {
-		dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+		dialer := selfBypassDialer()
 		if opts.ProbeTimeout > 0 {
-			tr.DialContext = newDirectDialerWithTimeout(opts.DirectResolver, dialer.DialContext, opts.ProbeTimeout)
+			tr.DialContext = withUnmarkOnClose(newDirectDialerWithTimeout(opts.DirectResolver, dialer.DialContext, opts.ProbeTimeout))
 		} else {
-			tr.DialContext = newDirectDialer(opts.DirectResolver, dialer.DialContext)
+			tr.DialContext = withUnmarkOnClose(newDirectDialer(opts.DirectResolver, dialer.DialContext))
 		}
 	}
 	if opts.ProbeTimeout > 0 {
