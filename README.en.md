@@ -9,23 +9,21 @@ English | [中文](README.md)
 
 No VPN, no TUN device: MioBPF uses eBPF to take over TCP/UDP and DNS traffic at the kernel level. Domestic (Chinese) traffic goes direct, overseas traffic goes through your proxy. Subscription management, smart routing, per-app policies and a status-bar quick tile are built in.
 
-- Module display name: `MioBPF` · Magisk module id: `mihomo-ebpf`
-- Current version: **module v3.0.0** (bundled controller app v3.0.0, versionCode 20261282, release-signed)
+- Module display name: `MioBPF` · Magisk module id: `mihomo-ebpf` (compatible with existing installs)
+- Current version: **module v3.0.0** (bundled controller v3.0.0, versionCode 20261282, same version number as the module; release-signed, same certificate as v2.1.1) · [version history](CHANGELOG.md) (Chinese)
 - License: **GPL-3.0-only** — see [LICENSE](LICENSE)
 - Requirements: **Android 11+ / API 30+** · arm64-v8a · rooted device (**Magisk / KernelSU / APatch**) · kernel with eBPF and cgroup v2 support
-- Core: [`liuran001/mihomo`](https://github.com/liuran001/mihomo) smart + eBPF build
+- Core: [`liuran001/mihomo`](https://github.com/liuran001/mihomo) smart + eBPF fixed build
 
-## Highlights
+## Screenshots
 
-- **No VPN required** — an eBPF transparent proxy intercepts traffic in the kernel; there is no VPN icon and no TUN device. Domestic IP ranges are bypassed automatically.
-- **Works with Magisk, KernelSU and APatch** — flash the module ZIP like any other root module. The controller app is bundled inside the module and is installed/upgraded automatically, so no separate APK download is needed.
-- **Root-free daily control** — the module runs a resident root daemon over a Unix domain socket; the controller app handles status, start/stop, latency tests, subscriptions and rules without being granted root (it falls back to `su` only when the daemon is unreachable).
-- **Subscription & node management** — import any subscription URL, scheduled auto-updates (auto/direct/proxy), a per-subscription `Smart` auto-routing group, unified RTT latency tests, and filtering of fake/placeholder nodes.
-- **Per-app proxy policies** — choose proxy or direct per app (including multi-user and cloned apps); calls, SMS and IMS are protected by fail-closed safety boundaries.
-- **Custom routing rules** — proxy/direct/block rules by domain, domain keyword, IP/CIDR (IPv4/IPv6) or port; DNS name-server policies are kept in sync automatically.
-- **Hotspot & USB tethering sharing** — optionally proxy the phone itself, tethered clients, or both.
-- **Status-bar tile** — one-tap proxy start/stop from the quick-settings panel.
-- **ColorOS / Oplus GMS fix** — automatically clears Oplus netd pinned-UID network restrictions for Google Play services when detected.
+Real-device screenshots (OnePlus Ace 5 · controller v3.0.0; node names, subscription names and local IPs are masked):
+
+| ![Dashboard](docs/assets/dashboard.png) | ![Nodes](docs/assets/nodes.png) | ![Subscriptions](docs/assets/subscriptions.png) |
+|---|---|---|
+| **Dashboard**: service state / eBPF badge / CPU & memory / outbound mode | **Nodes**: subscription tabs, Smart group and node latency | **Subscriptions**: card management, update & action panel |
+
+Detailed descriptions of the four pages (Dashboard / Nodes / Subscriptions / Settings) and the status-bar tile: [docs/controller.md](docs/controller.md) (Chinese).
 
 ## Feature comparison: MioBPF vs VPN/TUN-style modules
 
@@ -37,61 +35,39 @@ No VPN, no TUN device: MioBPF uses eBPF to take over TCP/UDP and DNS traffic at 
 | **Per-app exclusion** | Three-tier UID policies + dynamic DIALER/SMS/IMS boundaries, fail-closed; Google Play downloads fixed | Per-app routing lists; call/SMS boundaries rely on system defaults |
 | **Circuit-breaker rescue** | breaker sliding-window failure-rate auto-trip → fall back to full-exclusion overlay + cooldown lock; `rescue --ttl` one-tap temporary full-exclusion window | No equivalent mechanism; anomalies require manual investigation |
 
-## Screenshots
-
-Real-device screenshots (OnePlus Ace 5 · controller v3.0.0; node names, subscription names and local IPs are masked):
-
-| ![Dashboard](docs/assets/dashboard.png) | ![Nodes](docs/assets/nodes.png) | ![Subscriptions](docs/assets/subscriptions.png) |
-|---|---|---|
-| **Dashboard**: service state / eBPF badge / CPU & memory / outbound mode | **Nodes**: subscription tabs, Smart group and node latency | **Subscriptions**: card management, update & action panel |
-
-## Requirements
-
-| Requirement | Detail |
-|---|---|
-| Architecture | **arm64-v8a (AArch64)** only |
-| Android version | **Android 11 / API 30** or newer |
-| Root | **Magisk / KernelSU / APatch** (module and core need root; the controller app does not need a root grant in daily use) |
-| Kernel eBPF | cgroup v2, BPF syscall and cgroup BPF hooks enabled (e.g. `CONFIG_BPF_SYSCALL`, `CONFIG_CGROUP_BPF`); vendor-trimmed kernels may not work — the module does not modify the kernel |
-| Private DNS | Must be set to **Off** (not "Automatic"), otherwise DNS may bypass the eBPF hijack |
-| Conflicts | Do not run NetProxy, FlClash module, other eBPF/TUN takeover tools or VPN proxies at the same time |
-
-Verified devices: vivo V2217A (Android 16, KernelSU, kernel `5.10.246-gki-g02b2e21da816`) and OnePlus Ace 5 PKG110 (ColorOS 17 / Android 17, KernelSU, kernel `6.1.157-android14-11`). Other ROMs/kernels must confirm their own eBPF support.
-
 ## Quick start
 
 ### Prerequisites (three items, read before flashing)
 
-1. **Root & kernel**: arm64-v8a, Android 11+; Magisk / KernelSU / APatch working, and a kernel with eBPF / cgroup v2 support (having root alone does not guarantee support — see Requirements).
+1. **Root & kernel**: arm64-v8a, Android 11+; Magisk / KernelSU / APatch working, and a kernel with eBPF / cgroup v2 support (having root alone does not guarantee support — see Compatibility below).
 2. **Private DNS off**: Settings → Network → Private DNS → **Off** (not "Automatic"); toggle Wi-Fi once after changing.
-3. **No conflicting modules**: NetProxy, FlClash module, other eBPF takeover or TUN/VPN proxies must not run at the same time (including anything occupying module ports such as `127.0.0.1:9090`).
+3. **No conflicting modules**: NetProxy, FlClash module, other eBPF takeover or TUN/VPN proxies must not run at the same time (including anything occupying module ports such as `127.0.0.1:9090`); disable or remove the other side first.
 
 ### Three steps to go
 
-1. **Download & flash**: get `MioBPF-v3.0.0.zip` from the [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) page, flash with Magisk / KernelSU / APatch and reboot; the controller app ships inside the module and installs/upgrades automatically.
+1. **Download & flash**: get `MioBPF-v3.0.0.zip` (29,917,886 bytes, SHA-256 `7c4831…bb61`, full checksums in the [release notes](docs/release-notes-v3.0.0.md), Chinese) from the [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) page, flash with Magisk / KernelSU / APatch and reboot; the controller app ships inside the module and installs/upgrades automatically — no separate APK download.
 2. **Add a subscription**: open **MioBPF** → Subscriptions → `+`, paste the subscription URL (the name may stay empty — the airport name is detected automatically) → "Save & update"; all imported subscriptions are mounted by default.
 3. **Go**: pick a subscription or node on the Nodes page; start/stop from the dashboard or the status-bar tile. No root grant needed for daily use (the resident UDS daemon proxies control operations); allow app root in the root manager only when the daemon is unreachable and falls back to RootShell.
 
-## Download
+> **Upgrade & uninstall**: with the same release signature you can upgrade by overlay — just flash the new ZIP; configuration, subscriptions, rules and the app's local data are preserved (**v3.0.0 contains breaking behavioral changes** — read [docs/upgrade-v3.md](docs/upgrade-v3.md) (Chinese) first, then verify with `mihomoctl status` / `diagnose`). A real uninstall stops the core, clears BPF / TC state and deletes all persistent data under `/data/adb/mihomo-ebpf/` (config, subscriptions, rules and logs — back up anything you want to keep); uninstalling the module does not uninstall the controller app. Directory layout and uninstall details: [docs/development.md](docs/development.md) (Chinese); rollback: FAQ below.
 
-| Artifact | Detail |
+## Compatibility (read before flashing)
+
+| Item | Detail |
 |---|---|
-| [MioBPF-v3.0.0.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | Module package (core, CLI, rules, bundled controller APK); the only release asset; 29,917,886 bytes |
+| **Architecture / minimum Android** | **arm64-v8a (AArch64)** only, **Android 11 / API 30** or newer; no armeabi-v7a, x86 or pure 32-bit systems (old Android 8/9 fallback removed) |
+| **Root & root manager** | **Magisk / KernelSU / APatch** all supported (module and core need root); the controller app's daily operations and dashboard run through the resident UDS daemon, so **no root grant for the app** is needed — only when the daemon is unreachable or the protocol mismatches and it falls back to RootShell |
+| **Kernel eBPF** | The kernel must enable cgroup v2, the BPF syscall and cgroup BPF hooks (typically `CONFIG_BPF`, `CONFIG_BPF_SYSCALL`, `CONFIG_CGROUP_BPF`) and be able to load the hooks, maps and helpers mihomo eBPF needs; the root process must load BPF and adjust cgroup/network configuration (`CAP_BPF` or `CAP_SYS_ADMIN`, `CAP_NET_ADMIN`, etc.). **Root alone does not guarantee support**: vendor-trimmed kernels, missing cgroup v2 or missing hooks/helpers may fail to start the core — the module does not modify the kernel |
+| **Hotspot / USB tethering** | Basic on-device proxying uses `local.data-plane: cgroup`; shared mode additionally needs available downstream interfaces and the netns / TC / `bpf_sk_assign` capabilities the chosen shared data plane requires — without them, only the phone-only scope works |
+| **Private DNS** | Must be set to **Off** (not "Automatic"), otherwise DNS may bypass the eBPF hijack; toggle Wi-Fi once after changing |
+| **Conflicting software** | Do not run NetProxy, the FlClash module, other eBPF takeover or TUN/VPN proxies at the same time, and do not occupy module ports such as `127.0.0.1:9090`; disable or remove the other side first |
+| **Verified devices** | vivo V2217A (ARM64, Android 16, kernel `5.10.246-gki-g02b2e21da816`, KernelSU); OnePlus Ace 5 PKG110 (ColorOS 17 / Android 17, kernel `6.1.157-android14-11`, KernelSU). Other ROMs/kernels must confirm their own eBPF support even on the same architecture; unverified devices are not guaranteed to work |
+| **Core** | Fixed liuran001/mihomo eBPF build — do not mix with the official mainline |
+| **WebUI** | Removed (v1.0.8+); use the controller app |
+| **Tile** | On some ROMs `cmd statusbar click-tile` does not trigger a click — tap the tile physically |
+| **Auto-update** | Since v2.0.0, subscription auto-updates are scheduled by `service.sh --rules-watch` only while the core is running, per `auto_update` / `update_interval_hours`; offline rule sets keep their own 24-hour auto-update switches and are not triggered while the core is stopped |
 
-Checksum (current version):
-
-- `MioBPF-v3.0.0.zip`: `7c483100ca12e3923c1a2517458d737b004cac98336dd88f9a83597c85e3bb61`
-
-Older versions are on the [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) page.
-
-## Documentation
-
-Full documentation is maintained in Chinese — see the [中文 README](README.md) for detailed usage, upgrade notes, the compatibility matrix and the CLI reference. Key documents:
-
-- [docs/controller.md](docs/controller.md) — controller app guide (中文)
-- [docs/development.md](docs/development.md) — architecture, CLI, build & tests (中文)
-- [docs/upgrade-v3.md](docs/upgrade-v3.md) — v3 upgrade notes and breaking changes (中文)
-- [docs/release-notes-v3.0.0.md](docs/release-notes-v3.0.0.md) — v3.0.0 release notes (中文)
+> This module targets advanced users: you flash the ZIP yourself, grant root, confirm kernel capabilities and troubleshoot proxy rules. For a first use, read Quick start and this table completely.
 
 ## FAQ
 
@@ -105,17 +81,28 @@ A: Update modes are `auto` / `direct` / `proxy`: `auto` dials direct first and, 
 A: Runtime core update/rollback was removed in v2.0.0+; a module-level rollback means flashing the older ZIP and rebooting. Note app versionCode only increases: after flashing an older ZIP you may need to uninstall the current app and reinstall the matching older APK (the old module skips installing an app with a higher versionCode). Back up `/data/adb/mihomo-ebpf/` before upgrading.
 
 **Q: How do I troubleshoot?**
-A: `mihomoctl status` for status and the eBPF summary; `mihomoctl diagnose` to generate a diagnostic bundle (core / ebpf / cli sections and a low-AID snapshot; sanitized, local-only); the settings page can export a diagnostic bundle; for ColorOS/Oplus GMS restrictions use `mihomoctl oplus-gms status | clear`. Details: [docs/development.md](docs/development.md).
+A: `mihomoctl status` for status and the eBPF summary; `mihomoctl diagnose` to generate a diagnostic bundle (core / ebpf / cli sections and a low-AID snapshot; sanitized, local-only); the settings page can export a diagnostic bundle; for ColorOS/Oplus GMS restrictions use `mihomoctl oplus-gms status | clear`. Details: [docs/development.md](docs/development.md) (Chinese).
+
+## Documentation
+
+| Document | Content |
+|---|---|
+| [CHANGELOG.md](CHANGELOG.md) | Full version history (v3.0.0 → v1.1.1, upgrade notes and checksum links per version; Chinese) |
+| [docs/controller.md](docs/controller.md) | Controller app guide: pages, status-bar tile, install & known limits (Chinese) |
+| [docs/development.md](docs/development.md) | Architecture, full CLI reference, build & tests, engineering details, directories & uninstall (Chinese) |
+| [docs/release-signing.md](docs/release-signing.md) | Official release signing, keystore backup/restore & release notes (Chinese) |
+| [docs/upgrade-v3.md](docs/upgrade-v3.md) | v3 upgrade notes: breaking changes & recovery paths (Chinese) |
+| [docs/release-notes-v3.0.0.md](docs/release-notes-v3.0.0.md) | v3.0.0 release notes: changes, verification & download checksums (Chinese) |
+| [docs/real-device-test-2026-12-18.md](docs/real-device-test-2026-12-18.md) | Real-device test coverage matrix (Chinese) |
+| [docs/handover.md](docs/handover.md) | Project handover document (Chinese) |
+
+Release notes for older versions (v2.1.1 … v1.1.1) are linked inside each entry of [CHANGELOG.md](CHANGELOG.md) (Chinese).
 
 ## License
 
-**GPL-3.0-only** (GNU General Public License v3.0, version 3 only, no "or later" option). See [LICENSE](LICENSE). Bundled third-party components (mihomo core, Go dependencies, Android components) keep their upstream licenses.
+**GPL-3.0-only** (GNU General Public License v3.0, version 3 only, no "or later" option) — see [LICENSE](LICENSE). Bundled third-party components (mihomo core, Go dependencies, Android components) keep their upstream licenses.
 
-## Credits
-
-- Core: [liuran001/mihomo](https://github.com/liuran001/mihomo) (smart + eBPF)
-- UI style inspired by: NetProxy
-- Component library: Miuix
+Core: [liuran001/mihomo](https://github.com/liuran001/mihomo) (smart + eBPF) · UI style inspired by: NetProxy · Component library: Miuix.
 
 ---
 
