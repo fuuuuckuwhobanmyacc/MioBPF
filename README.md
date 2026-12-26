@@ -5,12 +5,28 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v2.1.1**（内置控制器 v2.1.1，与模块同版本号；正式发布签名）
+- 当前版本：**模块 v3.0.0**（内置控制器 v3.0.0，versionCode 20261282，与模块同版本号；正式发布签名，证书与 v2.1.1 一致）
 - 许可证：**GPL-3.0-only**（GNU General Public License v3.0，仅限第 3 版；见 [LICENSE](LICENSE)）
 - 适用：**Android 11+ / API 30+** · arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
 
-## v2.1.1 更新说明
+## v3.0.0 更新说明
+
+> **升级前必读**：v3.0.0 与 v2.1.1 使用同一正式发布签名。从 v2.1.1 可直接刷入 v3.0.0 ZIP，配置、订阅、规则与 App 本地数据保留，内置控制器自动升级到 3.0.0（versionCode 20261282）。**本版含破坏性行为变更**（见下与 docs/upgrade-v3.md）：固定保护 overlay 拆分、critical AID 集替代 0:9999 全排除、uid 0 不再强制排除。刷入后建议用 `mihomoctl status` / `diagnose` 核对分应用策略与电话边界；首次 init/merge 自动迁移 app-policy（schema 2，丢弃旧冗余排除行并留记录）。
+
+- **保护重构（破坏性）**：固定保护 overlay 拆分——控制器（com.miobpf.manager）保留强制排除；电话/短信包改由动态发现层（DIALER/SMS 角色 + ImsService/CarrierService 查询）+ 静态四包兜底（永不 fail-open）；root 工具（Magisk/KernelSU/APatch）不再强制排除，其流量按正常 UID 策略经代理（修复 KSU 管理器更新下载走直连超时）。
+- **critical AID 集替代 0:9999 blanket 排除（破坏性）**：uid 0 不再强制排除（root 流量按策略走代理）；固定关键集 {1000, 1001, 1002, 1013, 1014, 1021, 1027, 1041, 1047, 1051} + DRM/OTA 包名动态匹配（AID<10000，不钉死厂商 AID）；其余 1:9999 按正常 UID 策略。
+- **cgroup / socket-cookie 自绕过**：核心自身连接经独占 cgroup + socket-cookie 自绕过保持不被拦截（取代旧「排除 uid 0」）；真机无回环，核心上游连接不入站计数。
+- **app-policy schema 2 迁移**：init/merge（含 daemon 重建/rescue/breaker 全路径）自动迁移；丢弃被自动安全层取代的旧排除行，证据写 cache/app-policy-migration.json + service.log，永不静默；schema>N 明确拒绝；写入失败 txn 回滚。
+- **fail-closed 更严**：包管理器不可用且设有包名边界列表时，核心启动中止（绝不 fail-open）。
+- **保护熔断 + TTL 救援**：breaker 滑动窗口失败率自动 trip → 回退全排除 overlay + 冷却锁 + 状态持久化；rescue on [--ttl 1m..60m] 一键全排除临时窗口（TTL 到期自动撤销，守护 watch 主动重建）；熔断与救援互不解除；breaker inject 为 root-only 诊断 CLI（不在 daemon 白名单）。
+- **low-AID 诊断快照**：diagnose 生成 data/logs/low_aid_snapshot.json（平台 AID 存在性报告，非策略排除集；仅平台包、脱敏、只落本地、无上传）。
+- **订阅拉取自绕过（修复，行为保持）**：mihomoctl 直连 fetch socket（含无 resolver 直连）登记进核心 self-bypass map，核心运行时不再误拦订阅/规则/诊断直连；拉取行为与 direct 语义不变。
+- **保持不变**：核心仍 liuran001/mihomo v1.19.35-baka.1（ELF SHA-256 `a05434f3…2882868`）；DNS hijack+redir-host+sniffer、规则引擎、订阅自动更新调度、Smart 选路、UI 与设置界面不变。
+
+完整变更、验证与下载校验见 [docs/release-notes-v3.0.0.md](docs/release-notes-v3.0.0.md)；破坏性变更与恢复路径见 [docs/upgrade-v3.md](docs/upgrade-v3.md)。
+
+## v2.1.1 更新说明（历史）
 
 > **升级前必读**：v2.1.1 与 v2.1.0、v2.0.0 及 v1.1.1+ 使用同一正式发布签名。从 v2.1.0 可直接刷入 v2.1.1 ZIP，配置、订阅、规则与 App 本地数据保留，内置控制器自动升级到 2.1.1（versionCode 20261281）。无破坏性改动，设置与数据面行为不变。
 
@@ -160,7 +176,7 @@
 ## 快速开始
 
 1. **下载**  
-   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v2.1.0.zip`。
+   [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 页面下载最新 `MioBPF-v3.0.0.zip`。
 
 2. **刷入模块**  
    用 Magisk / KernelSU / APatch 刷入 zip 并重启。  
@@ -184,6 +200,7 @@
 ### 覆盖升级与卸载
 
 - **从 v2.0.0 升级到 v2.1.0**：同一正式签名，直接刷入 v2.1.0 ZIP 并重启；配置、订阅、规则与 App 本地数据保留，内置控制器自动升级。
+- **从 v2.1.1 升级到 v3.0.0**：同一正式签名，直接刷入 v3.0.0 ZIP 并重启；配置、订阅、规则与 App 本地数据保留，内置控制器自动升级。**注意破坏性行为变更**（overlay 拆分 / critical 集 / uid 0 不再排除 / root 工具按策略经代理），app-policy 首次 init/merge 自动迁移并留记录；升级后用 `mihomoctl status` / `diagnose` 核对。详见 [docs/upgrade-v3.md](docs/upgrade-v3.md)。
 - **从 v1.0.x 升级到 v2.1.0**：控制器 App 已改为正式签名，无法直接覆盖旧 debug 签名 App。请先卸载旧版 MioBPF App（只清 App 本地数据），再刷入 v2.1.0 模块；`/data/adb/mihomo-ebpf/` 的配置、订阅、规则继续保留。详见上方「升级前必读」。
 - **回滚到旧版**：v2.1.0 不提供运行时核心更新/回滚。刷回旧 zip 后需手动卸载当前 App 并重装对应旧版 APK；旧模块会跳过安装已有更高 versionCode 的 App。
 - **覆盖升级**：直接刷入新版 ZIP 不会清空 `/data/adb/mihomo-ebpf/`，已有配置、订阅、日志和自定义规则继续保留。
@@ -288,12 +305,15 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v2.1.1.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,829,751 B |
+| [MioBPF-v3.0.0.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；`<SIZE> B` |
 
 校验（当前版本）：
 
-- `MioBPF-v2.1.1.zip`
-  `0f016c3eb0ef09157c9ba443ad506c12805a41a5d920024a2e5c2df09b3192e6`
+- `MioBPF-v3.0.0.zip`
+  `<ZIP-SHA256>`
+- 包内 `bin/mihomoctl`：`<MIHOMOCTL-SHA256>`（`<SIZE> B`，`cli.version=3.0.0`）
+- 包内 `controller/MioBPF-Controller.apk`：`<APK-SHA256>`（`<SIZE> B`，badging 3.0.0 / 20261282，正式签名证书 `dce609…26e9`）
+- 包内 `bin/mihomo`：`a05434f30a0d20f0f7e4f709d5a9756b612d51dbca9b54eb5909b20af2882868`（`<SIZE> B`，与 v2.1.1 一致）
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 
@@ -334,6 +354,8 @@ bash build.sh                       # 产出模块 zip（版本号取自 module/
 | [docs/controller.md](docs/controller.md) | 控制器 App 使用说明 |
 | [docs/development.md](docs/development.md) | 架构、CLI、构建与测试、工程细节 |
 | [docs/release-signing.md](docs/release-signing.md) | 正式 Release 签名、keystore 备份/恢复与发布注意事项 |
+| [docs/upgrade-v3.md](docs/upgrade-v3.md) | v3 升级说明（破坏性变更与恢复路径） |
+| [docs/release-notes-v3.0.0.md](docs/release-notes-v3.0.0.md) | v3.0.0 Release Notes |
 | [docs/release-notes-v2.1.1.md](docs/release-notes-v2.1.1.md) | v2.1.1 Release Notes（错误码边界修复、安全加固与模块可靠性） |
 | [docs/release-notes-v2.1.0.md](docs/release-notes-v2.1.0.md) | v2.1.0 Release Notes（设置页收口、核心只读状态行与写路径收口） |
 | [docs/release-notes-v2.0.0.md](docs/release-notes-v2.0.0.md) | v2.0.0 Release Notes（核心升级、自动更新与精简边界） |
