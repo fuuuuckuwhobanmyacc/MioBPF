@@ -305,15 +305,15 @@ mihomoctl rules update --if-due                 # 离线规则自动更新入口
 
 | 产物 | 说明 |
 |---|---|
-| [MioBPF-v3.0.0.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；`<SIZE> B` |
+| [MioBPF-v3.0.0.zip](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest) | 模块包（含核心、CLI、规则、内置控制器 APK），Release 唯一附件；29,911,988 B |
 
 校验（当前版本）：
 
 - `MioBPF-v3.0.0.zip`
-  `<ZIP-SHA256>`
-- 包内 `bin/mihomoctl`：`<MIHOMOCTL-SHA256>`（`<SIZE> B`，`cli.version=3.0.0`）
-- 包内 `controller/MioBPF-Controller.apk`：`<APK-SHA256>`（`<SIZE> B`，badging 3.0.0 / 20261282，正式签名证书 `dce609…26e9`）
-- 包内 `bin/mihomo`：`a05434f30a0d20f0f7e4f709d5a9756b612d51dbca9b54eb5909b20af2882868`（`<SIZE> B`，与 v2.1.1 一致）
+  `5693869e1c882714e5b42dbb73b90bc033bb8a81f8e8ba76b6c2768f04edb06a`
+- 包内 `bin/mihomoctl`：`ebf72b247c575bc531fd46c74d77dcc43f3b621ec782a16af592e8d93a683586`（8,650,914 B，`cli.version=3.0.0`）
+- 包内 `controller/MioBPF-Controller.apk`：`a31f21452e559c86db55a26f38e5c99a2f93fa09fc4973a3b194a410860a1b4b`（3,209,603 B，badging 3.0.0 / 20261282，正式签名证书 `dce609…26e9`）
+- 包内 `bin/mihomo`：`a05434f30a0d20f0f7e4f709d5a9756b612d51dbca9b54eb5909b20af2882868`（70,166,808 B，与 v2.1.1 一致）
 
 控制器 App 已内置于模块包，不再单独发布 APK。
 
