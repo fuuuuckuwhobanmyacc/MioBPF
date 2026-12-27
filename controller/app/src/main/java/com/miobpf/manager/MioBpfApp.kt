@@ -18,7 +18,7 @@ object Graph {
         private set
 
     fun init(context: Context) {
-        if (!::repo.isInitialized) repo = ModuleRepository()
+        if (!::repo.isInitialized) repo = ModuleRepository(context.applicationContext)
         if (!::prefs.isInitialized) {
             prefs = context.applicationContext.getSharedPreferences("mio_controller", Context.MODE_PRIVATE)
         }

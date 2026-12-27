@@ -218,7 +218,7 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
             IconButton(onClick = { showMenu = true }) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "更多",
+                    contentDescription = stringResource(R.string.common_more),
                     tint = colorScheme.onSurface,
                 )
             }
@@ -247,8 +247,8 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
             }
             item {
                 OverlayDropdownPreference(
-                    title = "代理模式",
-                    items = listOf("关闭", "黑名单", "白名单"),
+                    title = stringResource(R.string.apps_proxy_mode_title),
+                    items = listOf(stringResource(R.string.apps_proxy_mode_off), stringResource(R.string.apps_proxy_mode_blacklist), stringResource(R.string.apps_proxy_mode_whitelist)),
                     selectedIndex = APP_MODE_VALUES.indexOf(draftMode).coerceAtLeast(0),
                     enabled = editable,
                     onSelectedIndexChange = { index ->
@@ -266,7 +266,7 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
             }
             item {
                 Text(
-                    text = "系统底层 UID 及默认拨号、短信、IMS/Carrier 服务始终直连",
+                    text = stringResource(R.string.apps_note_system_direct),
                     style = MiuixTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp),
@@ -274,8 +274,9 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
             }
             if (state.appsPolicyRequiresReload) {
                 item {
+                    val errFallback = stringResource(R.string.err_apps_save_failed)
                     HintCard(
-                        text = state.appsPolicyError.ifBlank { "保存分应用策略失败" } + " · 点击重新加载",
+                        text = stringResource(R.string.apps_policy_error_retry, state.appsPolicyError.ifBlank { errFallback }),
                         error = true,
                         onClick = { viewModel.appsDiscardAndReload() },
                         modifier = Modifier.padding(top = 6.dp),
@@ -285,7 +286,7 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
             if (state.sharedMode == "shared" && draftMode != "off") {
                 item {
                     HintCard(
-                        text = "当前代理范围仅共享，不包含本机，分应用规则暂不生效。",
+                        text = stringResource(R.string.apps_scope_shared_hint),
                         error = true,
                         modifier = Modifier.padding(top = 6.dp),
                     )
@@ -295,7 +296,7 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
                 if (unresolvedInDraft.isNotEmpty()) {
                     item {
                         HintCard(
-                            text = "有 ${unresolvedInDraft.size} 个已失效/未安装的应用 · 点击清理",
+                            text = stringResource(R.string.apps_unresolved_cleanup, unresolvedInDraft.size),
                             error = true,
                             onClick = { if (editable) viewModel.appsRemoveUnresolved() },
                             modifier = Modifier.padding(top = 6.dp),
@@ -305,7 +306,7 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
                 if (filteredApps.isEmpty()) {
                     item {
                         HintCard(
-                            text = if (allApps.isEmpty()) stringResource(R.string.common_loading) else "没有匹配的应用",
+                            text = if (allApps.isEmpty()) stringResource(R.string.common_loading) else stringResource(R.string.apps_no_matching_apps),
                             modifier = Modifier.padding(top = 6.dp),
                         )
                     }
@@ -334,19 +335,19 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
         ) {
             Card(modifier = Modifier.padding(8.dp).width(236.dp)) {
                 Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                    AppsMenuToggle("显示系统应用", showSystem) {
+                    AppsMenuToggle(stringResource(R.string.apps_show_system), showSystem) {
                         showSystem = !showSystem
                         prefs.edit().putBoolean("show_system", showSystem).apply()
                     }
-                    AppsMenuToggle("选中优先", selectedFirst) {
+                    AppsMenuToggle(stringResource(R.string.apps_selected_first), selectedFirst) {
                         selectedFirst = !selectedFirst
                         prefs.edit().putBoolean("selected_first", selectedFirst).apply()
                     }
-                    AppsMenuToggle("逆向排序", reverseSort) {
+                    AppsMenuToggle(stringResource(R.string.apps_reverse_sort), reverseSort) {
                         reverseSort = !reverseSort
                         prefs.edit().putBoolean("reverse_sort", reverseSort).apply()
                     }
-                    AppsMenuToggle("显示包名", showPackage) {
+                    AppsMenuToggle(stringResource(R.string.apps_show_package), showPackage) {
                         showPackage = !showPackage
                         prefs.edit().putBoolean("show_package", showPackage).apply()
                     }
@@ -357,12 +358,12 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
                             .height(1.dp)
                             .background(colorScheme.onSurfaceVariantSummary.copy(alpha = 0.16f)),
                     )
-                    AppsMenuToggle("系统保护（固定 ${protectedNames.size} 项）", false) {
+                    AppsMenuToggle(stringResource(R.string.apps_system_protected_count, protectedNames.size), false) {
                         showMenu = false
                         showProtected = true
                     }
                     if (unresolvedInDraft.isNotEmpty()) {
-                        AppsMenuToggle("清除失效项（${unresolvedInDraft.size}）", false) {
+                        AppsMenuToggle(stringResource(R.string.apps_clear_unresolved_count, unresolvedInDraft.size), false) {
                             showMenu = false
                             if (editable) viewModel.appsRemoveUnresolved()
                         }
@@ -375,12 +376,12 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
     if (showProtected) {
         OverlayDialog(
             show = true,
-            title = "系统保护",
+            title = stringResource(R.string.apps_system_protected_title),
             onDismissRequest = { showProtected = false },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "以下应用始终直连，不可编辑：系统底层 UID（appId < 10000）、默认拨号与短信应用、IMS/Carrier 服务、管理器与 Root 工具。",
+                    text = stringResource(R.string.apps_system_protected_desc),
                     style = MiuixTheme.textStyles.body2,
                     color = colorScheme.onSurface,
                 )
@@ -400,14 +401,14 @@ fun AppsScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
                     }
                     if (protectedNames.isEmpty()) {
                         Text(
-                            text = "当前用户下未发现固定保护项",
+                            text = stringResource(R.string.apps_no_protected_items),
                             style = MiuixTheme.textStyles.footnote2,
                             color = colorScheme.onSurfaceVariantSummary,
                         )
                     }
                 }
                 TextButton(
-                    text = "关闭",
+                    text = stringResource(R.string.common_close),
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     onClick = { showProtected = false },

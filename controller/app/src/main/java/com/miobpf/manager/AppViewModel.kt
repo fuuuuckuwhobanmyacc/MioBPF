@@ -182,6 +182,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = block(_state.value)
     }
 
+    private fun tr(id: Int, vararg args: Any): String =
+        if (args.isEmpty()) getApplication<Application>().getString(id)
+        else getApplication<Application>().getString(id, *args)
+
     private fun notify(message: String?) {
         if (message.isNullOrBlank()) return
         val text = message
@@ -240,9 +244,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // doRefresh already prefetches on success; this covers the
                     // case where it bailed out before the module was ready.
                     prefetchOnce()
-                    notify("已获得 Root 权限")
+                    notify(tr(R.string.notify_root_granted))
                 } else {
-                    notify("已获得 Root 权限，但未检测到 MioBPF 模块：请刷入模块并重启")
+                    notify(tr(R.string.notify_root_granted_no_module))
                 }
             } else {
                 update {
@@ -256,9 +260,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 notify(
                     if (probe.suAvailable) {
-                        "仍未获得 Root 授权：请到 KernelSU / APatch 管理器中为 MioBPF 开启超级用户"
+                        tr(R.string.notify_root_not_granted_kernelsu)
                     } else {
-                        "未检测到 Root 环境（su 不存在）：请先获取 Root 并刷入 MioBPF 模块"
+                        tr(R.string.notify_root_env_missing)
                     }
                 )
             }
@@ -277,8 +281,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s.rootGranted && s.moduleReady) return true
         if (!s.rootChecking) {
             notify(
-                if (!s.rootGranted) "请先授予 MioBPF Root 权限"
-                else "未检测到 MioBPF 模块，请先刷入并重启"
+                if (!s.rootGranted) tr(R.string.notify_need_root)
+                else tr(R.string.notify_need_module)
             )
         }
         return false
@@ -464,7 +468,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             prefetchOnce()
         } catch (e: Exception) {
             update { it.copy(loading = false) }
-            if (!silent) notify(e.message ?: "刷新失败")
+            if (!silent) notify(e.message ?: tr(R.string.err_refresh_failed))
         }
     }
 
@@ -488,7 +492,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 doRefresh(true)
             } catch (e: Exception) {
                 update { it.copy(busy = false, transition = false) }
-                notify(e.message ?: "操作失败")
+                notify(e.message ?: tr(R.string.err_operation_failed))
                 runCatching { doRefresh(true) }
             }
         }
@@ -502,12 +506,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 repo.setMode(mode)
                 update { it.copy(busy = false) }
-                notify("出站模式已切换为 $mode")
+                notify(tr(R.string.notify_mode_switched, mode))
                 lastModeAt = 0
                 doRefresh(true)
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
-                notify(e.message ?: "切换模式失败")
+                notify(e.message ?: tr(R.string.err_mode_switch_failed))
             }
         }
     }
@@ -521,15 +525,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 repo.setSharedMode(mode)
                 update { it.copy(busy = false) }
                 val label = when (mode) {
-                    "shared" -> "仅热点与共享网络"
-                    "both" -> "本机网络与共享网络"
-                    else -> "仅本机网络"
+                    "shared" -> tr(R.string.proxy_scope_shared)
+                    "both" -> tr(R.string.proxy_scope_both)
+                    else -> tr(R.string.proxy_scope_local)
                 }
-                notify("代理范围已切换为 $label")
+                notify(tr(R.string.notify_scope_switched, label))
                 doRefresh(true)
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
-                notify(e.message ?: "切换代理范围失败")
+                notify(e.message ?: tr(R.string.err_scope_switch_failed))
             }
         }
     }
@@ -542,11 +546,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 repo.setAutostart(enabled)
                 update { it.copy(busy = false, status = it.status.copy(autostart = enabled)) }
-                notify(if (enabled) "已开启开机自启动" else "已关闭开机自启动，重启后不会自动启动服务")
+                notify(if (enabled) tr(R.string.notify_boot_on) else tr(R.string.notify_boot_off))
                 runCatching { doRefresh(true) }
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
-                notify(e.message ?: "设置开机自启动失败")
+                notify(e.message ?: tr(R.string.err_boot_set_failed))
             }
         }
     }
@@ -559,11 +563,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
       try {
         repo.setDnsIpv6(enabled)
         update { it.copy(busy = false, status = it.status.copy(dnsIpv6 = enabled)) }
-        notify(if (enabled) "已开启全局双栈：国内与海外均可解析 AAAA" else "已关闭全局双栈：国内双栈，海外仅 IPv4")
+        notify(if (enabled) tr(R.string.notify_dualstack_on) else tr(R.string.notify_dualstack_off))
         runCatching { doRefresh(true) }
       } catch (e: Exception) {
         update { it.copy(busy = false) }
-        notify(e.message ?: "设置 AAAA 解析失败")
+        notify(e.message ?: tr(R.string.err_dualstack_set_failed))
       }
     }
   }
@@ -601,9 +605,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // the failure message and the short-window dedupe is only a backstop.
                 if (seq != nodesRequestSeq) return@launch
                 val text = if (e is RootShell.ModuleCommandException && e.code == NODES_INDEX_MISSING) {
-                    "节点索引尚未生成，请更新一次订阅"
+                    tr(R.string.notify_nodes_index_missing)
                 } else {
-                    e.message ?: "读取节点失败"
+                    e.message ?: tr(R.string.err_nodes_read_failed)
                 }
                 notify(text)
             }
@@ -661,7 +665,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             _state.value.nodes.group("PROXY")?.defaultSelected.orEmpty()
                         }
                         update { it.copy(proxyNow = rollback) }
-                        notify("切换失败，已恢复上一节点")
+                        notify(tr(R.string.notify_node_switch_rolled_back))
                     }
                 }
             } finally {
@@ -712,7 +716,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                notify(e.message ?: "保存选中目标失败")
+                                notify(e.message ?: tr(R.string.err_selection_save_failed))
                             }
                         }
                     }
@@ -744,7 +748,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    notify(e.message ?: "保存选中目标失败")
+                    notify(e.message ?: tr(R.string.err_selection_save_failed))
                 }
             }
         } catch (e: CancellationException) {
@@ -756,7 +760,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.testingGroup != null) return
         if (!readyOrHint()) return
         if (!_state.value.status.running || !_state.value.status.reachable) {
-            notify("核心未运行，请先启动服务再测速")
+            notify(tr(R.string.notify_core_not_running_probe))
             return
         }
         viewModelScope.launch {
@@ -769,10 +773,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         testingGroup = null,
                     )
                 }
-                if (delays.isEmpty()) notify("未获取到延迟数据")
+                if (delays.isEmpty()) notify(tr(R.string.notify_no_latency_data))
             } catch (e: Exception) {
                 update { it.copy(testingGroup = null) }
-                notify(e.message ?: "测速失败")
+                notify(e.message ?: tr(R.string.err_probe_failed))
             }
         }
     }
@@ -783,7 +787,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s.testingNode != null || s.testingGroup != null) return
         if (!readyOrHint()) return
         if (!s.status.running || !s.status.reachable) {
-            notify("核心未运行，请先启动服务再测速")
+            notify(tr(R.string.notify_core_not_running_probe))
             return
         }
         viewModelScope.launch {
@@ -805,7 +809,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                 }
-                if (d == null) notify("$node 测速超时")
+                if (d == null) notify(tr(R.string.notify_probe_timeout, node))
             } catch (e: Exception) {
                 update {
                     it.copy(
@@ -814,7 +818,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         failedDelays = it.failedDelays + node,
                     )
                 }
-                notify(e.message ?: "测速失败")
+                notify(e.message ?: tr(R.string.err_probe_failed))
             }
         }
     }
@@ -829,7 +833,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 update { it.copy(subs = subs) }
                 persistSubs(subs)
             } catch (e: Exception) {
-                if (!silent) notify(e.message ?: "读取订阅失败")
+                if (!silent) notify(e.message ?: tr(R.string.err_subs_read_failed))
             }
         }
     }
@@ -885,7 +889,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 onLoaded(repo.subGet(name))
             } catch (e: Exception) {
-                notify(e.message ?: "读取订阅失败")
+                notify(e.message ?: tr(R.string.err_subs_read_failed))
                 onLoaded(null)
             }
         }
@@ -919,18 +923,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ?: draft.name.trim().takeIf { it.isNotBlank() }
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
-                notify(e.message ?: "保存订阅失败")
+                notify(e.message ?: tr(R.string.err_subs_save_failed))
                 onResult(null, false)
                 return@launch
             }
             if (savedName.isNullOrBlank()) {
                 update { it.copy(busy = false) }
-                notify("保存成功但无法确定订阅名称")
+                notify(tr(R.string.notify_subs_saved_unknown_name))
                 onResult(null, false)
                 return@launch
             }
             update { it.copy(busy = false) }
-            notify(if (isNew) "已添加并更新：$savedName" else "已保存：$savedName")
+            notify(if (isNew) tr(R.string.notify_subs_added, savedName) else tr(R.string.notify_subs_saved, savedName))
             onResult(savedName, true)
             runCatching { doRefresh(true) }
             loadSubscriptions(true)
@@ -987,9 +991,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { doRefresh(true) }
                 loadNodes()
                 val summary = if (failCount.get() == 0) {
-                    "已更新 ${okCount.get()}/${names.size} 个订阅"
+                    tr(R.string.notify_subs_updated_count, okCount.get(), names.size)
                 } else {
-                    "已更新 ${okCount.get()}/${names.size} 个订阅，${failCount.get()} 个失败"
+                    tr(R.string.notify_subs_updated_count_partial, okCount.get(), names.size, failCount.get())
                 }
                 notify(summary)
                 if (failReasons.isNotEmpty()) {
@@ -1008,7 +1012,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 repo.subUpdate(nameOrAll, modeOverride)
             } catch (e: Exception) {
-                error = e.message ?: "更新订阅失败"
+                error = e.message ?: tr(R.string.err_subs_update_failed)
             }
             // Refresh this card's data (node count / traffic / time / lastError)
             // and clear its spinner; errors surface in the card's red lastError.
@@ -1019,9 +1023,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             loadNodes()
             update { it.copy(updatingIds = it.updatingIds - nameOrAll) }
             if (error == null) {
-                notify("订阅 $nameOrAll 已更新")
+                notify(tr(R.string.notify_subs_updated_named, nameOrAll))
             } else {
-                notify("订阅 $nameOrAll 更新失败：$error")
+                notify(tr(R.string.notify_subs_update_failed_named, nameOrAll, error))
             }
             runCatching { doRefresh(true) }
         }
@@ -1037,13 +1041,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 repo.subRemove(name)
                 removeSubFromSnapshot(name)
                 update { it.copy(busy = false) }
-                notify("已删除订阅 $name")
+                notify(tr(R.string.notify_subs_deleted, name))
                 runCatching { doRefresh(true) }
                 loadSubscriptions(true)
                 loadNodes()
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
-                notify(e.message ?: "删除订阅失败")
+                notify(e.message ?: tr(R.string.err_subs_delete_failed))
             }
         }
     }
@@ -1059,7 +1063,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val url = repo.subGet(name).url.trim()
                 if (url.isBlank() || url.contains("***")) {
-                    notify("复制失败")
+                    notify(tr(R.string.err_copy_failed))
                     return@launch
                 }
                 withContext(Dispatchers.Main) {
@@ -1070,11 +1074,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     cm?.setPrimaryClip(clip)
                 }
-                notify("已复制订阅链接")
+                notify(tr(R.string.notify_subs_link_copied))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                notify("复制失败")
+                notify(tr(R.string.err_copy_failed))
             }
         }
     }
@@ -1087,7 +1091,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val (files, _, auto) = repo.rulesList()
                 update { it.copy(rules = files, rulesAuto = auto) }
             } catch (e: Exception) {
-                notify(e.message ?: "读取规则集失败")
+                notify(e.message ?: tr(R.string.err_rules_read_failed))
             }
         }
     }
@@ -1104,10 +1108,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             try {
                 val outcome = repo.rulesUpdate(name)
-                val label = if (name == "all") "规则集" else "规则集 $name"
-                notify(if (outcome == "unchanged") "$label 已是最新" else "$label 已更新")
+                val label = if (name == "all") tr(R.string.notify_ruleset) else tr(R.string.notify_ruleset_named, name)
+                notify(if (outcome == "unchanged") tr(R.string.notify_ruleset_up_to_date, label) else tr(R.string.notify_ruleset_updated, label))
             } catch (e: Exception) {
-                notify(e.message ?: "更新规则集失败")
+                notify(e.message ?: tr(R.string.err_rules_update_failed))
             } finally {
                 if (name == "all") {
                     update { it.copy(rulesUpdatingAll = false) }
@@ -1127,11 +1131,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 repo.rulesSetAutoUpdate(enabled)
                 update { it.copy(busy = false) }
-                notify(if (enabled) "已开启规则集自动更新（每 24 小时，核心运行时检查）" else "已关闭规则集自动更新")
+                notify(if (enabled) tr(R.string.notify_rules_auto_on) else tr(R.string.notify_rules_auto_off))
                 loadRules()
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
-                notify(e.message ?: "设置规则自动更新失败")
+                notify(e.message ?: tr(R.string.err_rules_auto_set_failed))
             }
         }
     }
@@ -1160,7 +1164,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                notify(e.message ?: "读取分应用策略失败")
+                notify(e.message ?: tr(R.string.err_apps_read_failed))
             }
         }
     }
@@ -1173,12 +1177,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 repo.appsSet(spec, mode)
                 update { it.copy(busy = false) }
-                notify("已保存策略 $spec → $mode")
+                notify(tr(R.string.notify_apps_policy_saved, spec, mode))
                 loadAppsPolicy()
                 runCatching { doRefresh(true) }
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
-                notify(e.message ?: "保存策略失败")
+                notify(e.message ?: tr(R.string.err_apps_policy_save_failed))
             }
         }
     }
@@ -1191,12 +1195,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 repo.appsRemove(spec)
                 update { it.copy(busy = false) }
-                notify("已移除策略 $spec")
+                notify(tr(R.string.notify_apps_policy_removed, spec))
                 loadAppsPolicy()
                 runCatching { doRefresh(true) }
             } catch (e: Exception) {
                 update { it.copy(busy = false) }
-                notify(e.message ?: "移除策略失败")
+                notify(e.message ?: tr(R.string.err_apps_policy_remove_failed))
             }
         }
     }
@@ -1267,14 +1271,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val code = (e as? RootShell.ModuleCommandException)?.code.orEmpty()
         val msg = e.message.orEmpty()
         return when {
-            code == "not_allowed" -> "当前模块版本不支持自定义规则，请更新模块"
-            msg.contains("3gppnetwork.org") -> "3gppnetwork.org 由系统自动管理，不能自定义"
-            msg.contains("non-ASCII") -> "暂不支持中文域名，请改用 Punycode（xn--...）"
-            code == "reload_failed" || msg.contains("hot reload") -> "热重载失败，已回滚到修改前"
-            code == "corrupt_data" -> "自定义规则文件已损坏，请检查 config/custom-rules.json"
-            code == "validation_failed" -> "规则格式不正确，请检查后重试"
+            code == "not_allowed" -> tr(R.string.err_rule_not_supported)
+            msg.contains("3gppnetwork.org") -> tr(R.string.route_rules_err_3gpp)
+            msg.contains("non-ASCII") -> tr(R.string.err_rule_non_ascii)
+            code == "reload_failed" || msg.contains("hot reload") -> tr(R.string.err_rule_hot_reload_failed)
+            code == "corrupt_data" -> tr(R.string.err_rule_corrupt)
+            code == "validation_failed" -> tr(R.string.err_rule_invalid_format)
             msg.isNotBlank() -> msg
-            else -> "保存自定义规则失败"
+            else -> tr(R.string.err_rule_save_failed)
         }
     }
 
@@ -1339,10 +1343,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 update {
                     it.copy(
                         appsPolicyRequiresReload = true,
-                        appsPolicyError = e.message ?: "保存分应用策略失败",
+                        appsPolicyError = e.message ?: tr(R.string.err_apps_save_failed),
                     )
                 }
-                notify(e.message ?: "保存分应用策略失败")
+                notify(e.message ?: tr(R.string.err_apps_save_failed))
             } finally {
                 update { it.copy(appsPolicySaving = false) }
             }
@@ -1373,7 +1377,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val items = repo.probe()
                 update { it.copy(probe = items) }
             } catch (e: Exception) {
-                notify(e.message ?: "环境探测失败")
+                notify(e.message ?: tr(R.string.err_probe_env_failed))
             }
         }
     }
@@ -1385,7 +1389,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val core = repo.coreStatus()
                 update { it.copy(core = core) }
             } catch (e: Exception) {
-                notify(e.message ?: "读取核心状态失败")
+                notify(e.message ?: tr(R.string.err_core_status_failed))
             }
         }
     }
@@ -1399,7 +1403,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 update { it.copy(logs = text) }
                 onLoaded(true)
             } catch (e: Exception) {
-                notify(e.message ?: "读取日志失败")
+                notify(e.message ?: tr(R.string.err_logs_read_failed))
                 onLoaded(false)
             }
         }
@@ -1407,7 +1411,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun generateDiagnoseFile(): File? {
         if (!ready()) {
-            notify("请先授予 Root 权限并确认模块已就绪")
+            notify(tr(R.string.notify_need_root_module_ready))
             return null
         }
         return try {
@@ -1424,10 +1428,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     writeText(text)
                 }
             }
-            notify("诊断包已生成（${res.bytes} 字节 / ${res.files} 个文件，已脱敏）")
+            notify(tr(R.string.notify_diag_generated, res.bytes, res.files))
             out
         } catch (e: Exception) {
-            notify(e.message ?: "生成诊断包失败")
+            notify(e.message ?: tr(R.string.err_diag_failed))
             null
         }
     }

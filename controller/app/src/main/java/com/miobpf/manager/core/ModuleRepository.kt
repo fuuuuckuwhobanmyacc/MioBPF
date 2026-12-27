@@ -1,10 +1,12 @@
 package com.miobpf.manager.core
 
+import android.content.Context
+import com.miobpf.manager.R
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** Typed wrapper over mihomoctl + mihomo API used by the controller UI. */
-class ModuleRepository {
+class ModuleRepository(private val app: Context) {
 
     suspend fun probeRoot(timeoutSec: Long = 20): RootShell.RootProbe {
         // A reachable daemon is sufficient for all privileged operations; the
@@ -16,7 +18,7 @@ class ModuleRepository {
     }
 
     private fun cliErr(e: RootShell.CmdResult): Nothing =
-        throw RootShell.ModuleCommandException(e.code.ifBlank { "cmd_failed" }, e.message.ifBlank { "操作失败" })
+        throw RootShell.ModuleCommandException(e.code.ifBlank { "cmd_failed" }, e.message.ifBlank { app.getString(R.string.err_operation_failed) })
 
     /** Daemon first; RootShell only when the daemon is unreachable/unsupported. */
     private suspend fun cli(vararg args: String, timeoutSec: Long = 30, stdin: String? = null): RootShell.CmdResult {
@@ -293,7 +295,7 @@ class ModuleRepository {
         if (arr != null) {
             val failed = (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                if (!o.optBoolean("ok", true)) o.optString("name", "?") + ": " + o.optString("error", "失败") else null
+                if (!o.optBoolean("ok", true)) o.optString("name", "?") + ": " + o.optString("error", app.getString(R.string.err_generic_failed)) else null
             }
             if (failed.isNotEmpty()) {
                 throw RootShell.ModuleCommandException("partial_failure", failed.joinToString("\n"))
@@ -535,14 +537,14 @@ class ModuleRepository {
         val j = cli("probe").requireOk()
         val r = j.optJSONObject("result") ?: JSONObject()
         val labels = linkedMapOf(
-            "kernel" to "内核",
+            "kernel" to app.getString(R.string.probe_label_kernel),
             "root" to "Root",
             "cgroup2" to "cgroup2",
-            "bpffs" to "BPF 文件系统",
-            "tc" to "TC 工具",
+            "bpffs" to app.getString(R.string.probe_label_bpffs),
+            "tc" to app.getString(R.string.probe_label_tc),
             "selinux" to "SELinux",
-            "private_dns_mode" to "私人 DNS",
-            "default_route" to "默认路由",
+            "private_dns_mode" to app.getString(R.string.probe_label_private_dns),
+            "default_route" to app.getString(R.string.probe_label_default_route),
         )
         val out = mutableListOf<ProbeItem>()
         for ((k, label) in labels) {
@@ -564,7 +566,7 @@ class ModuleRepository {
         out.add(
             ProbeItem(
                 key = "architecture",
-                label = "架构支持",
+                label = app.getString(R.string.probe_label_architecture),
                 status = if (r.optBoolean("supported", false)) "ok" else "warn",
                 value = r.optString("architecture_support", if (r.optBoolean("supported", false)) "supported" else "unsupported"),
             )

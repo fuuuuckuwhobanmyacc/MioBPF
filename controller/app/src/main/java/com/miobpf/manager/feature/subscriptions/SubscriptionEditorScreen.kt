@@ -135,7 +135,8 @@ fun SubscriptionEditorScreen(
     val intervalOptions = remember(form.updateIntervalHours) {
         (intervalPresets + form.updateIntervalHours).distinct().sorted()
     }
-    val intervalLabels = remember(intervalOptions) { intervalOptions.map { "$it 小时" } }
+    val intervalLabels = mutableListOf<String>()
+    for (hours in intervalOptions) intervalLabels += stringResource(R.string.subs_interval_hours, hours)
 
     // Match the neutral card surface; keep the placeholder clearly lighter
     // than real input text so an empty field never reads as pre-filled.
