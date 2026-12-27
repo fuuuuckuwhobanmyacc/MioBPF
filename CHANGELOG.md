@@ -2,9 +2,22 @@
 
 [English](CHANGELOG.en.md) | 中文
 
-> 版本历史全量自 README.md 移入（2026-12-27，任务包 #038 README 瘦身）。当前版本 **v3.0.0**；各版本完整变更、验证与下载校验见条目内链接的 docs/release-notes-*.md，发布包见 [GitHub Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases)。
+> 版本历史全量自 README.md 移入（2026-12-27，任务包 #038 README 瘦身）。当前版本 **v3.1.0**；各版本完整变更、验证与下载校验见条目内链接的 docs/release-notes-*.md 或 GitHub Release，发布包见 [GitHub Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases)。
 
-## v3.0.0 更新说明
+## v3.1.0 更新说明
+
+> **升级前必读**：v3.1.0 与 v3.0.0、v2.1.1 使用同一正式发布签名。从 v3.0.0 可直接刷入 v3.1.0 ZIP，配置、订阅、规则与 App 本地数据保留，内置控制器自动升级到 3.1.0（versionCode 20261283）。无破坏性改动；数据面与设置行为不变。
+
+- **新增俄语 locale（values-ru）**：332 条全量俄语翻译；中/英/俄三语键集合与占位符一致性单测（LocaleStringsConsistencyTest）；应用跟随系统语言，无应用内语言切换器。
+- **新增英语 locale（values-en）**：硬编码中文字符串外置并全量英译（任务 #045）。
+- **多区域直连旁路规则集**：安装时按 volume-key 选区域；页面仅展示当前区域规则集；ru 规则集 3 小时循环自动更新、其余 24 小时（任务 #047）。
+- **Root 权限文案**：对齐 daemon-first 设计（任务 #046）。
+- **构建护栏**：build.sh 增加 arm64 ELF magic/e_machine 校验，防 GOOS/GOARCH 误构建进包。
+- **保持不变**：核心仍 `liuran001/mihomo` v1.19.35-baka.1（ELF SHA-256 `a05434f3…2882868`）；DNS hijack+redir-host+sniffer、规则引擎、订阅自动更新调度、Smart 选路、保护与熔断机制不变。
+
+完整变更、验证与下载校验见 [GitHub Release v3.1.0](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v3.1.0)（中/英/俄三语说明）；真机验收：vivo V2217A / Android 16 / KernelSU 刷入 + 重启，模块/App/守护/核心全链路通过，0 崩溃。
+
+## v3.0.0 更新说明（历史）
 
 > **升级前必读**：v3.0.0 与 v2.1.1 使用同一正式发布签名。从 v2.1.1 可直接刷入 v3.0.0 ZIP，配置、订阅、规则与 App 本地数据保留，内置控制器自动升级到 3.0.0（versionCode 20261282）。**本版含破坏性行为变更**（见下与 docs/upgrade-v3.md）：固定保护 overlay 拆分、critical AID 集替代 0:9999 全排除、uid 0 不再强制排除。刷入后建议用 `mihomoctl status` / `diagnose` 核对分应用策略与电话边界；首次 init/merge 自动迁移 app-policy（schema 2，丢弃旧冗余排除行并留记录）。
 

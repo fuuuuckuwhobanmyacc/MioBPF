@@ -1,6 +1,6 @@
 # MioBPF
 
-English | [中文](README.md)
+English | [中文](README.md) | [Русский](README.ru.md)
 
 **mihomo eBPF transparent proxy module for rooted Android devices**, with a NetProxy-style controller app.
 
@@ -10,7 +10,7 @@ English | [中文](README.md)
 No VPN, no TUN device: MioBPF uses eBPF to take over TCP/UDP and DNS traffic at the kernel level. Domestic (Chinese) traffic goes direct, overseas traffic goes through your proxy. Subscription management, smart routing, per-app policies and a status-bar quick tile are built in.
 
 - Module display name: `MioBPF` · Magisk module id: `mihomo-ebpf` (compatible with existing installs)
-- Current version: **module v3.0.0** (bundled controller v3.0.0, versionCode 20261282, same version number as the module; release-signed, same certificate as v2.1.1) · [version history](CHANGELOG.en.md)
+- Current version: **module v3.1.0** (bundled controller v3.1.0, versionCode 20261283, same version number as the module; release-signed, same certificate as v2.1.1) · [version history](CHANGELOG.en.md)
 - License: **GPL-3.0-only** — see [LICENSE](LICENSE)
 - Requirements: **Android 11+ / API 30+** · arm64-v8a · rooted device (**Magisk / KernelSU / APatch**) · kernel with eBPF and cgroup v2 support
 - Core: [`liuran001/mihomo`](https://github.com/liuran001/mihomo) smart + eBPF fixed build
@@ -45,7 +45,7 @@ Detailed descriptions of the four pages (Dashboard / Nodes / Subscriptions / Set
 
 ### Three steps to go
 
-1. **Download & flash**: get `MioBPF-v3.0.0.zip` (29,917,886 bytes, SHA-256 `7c4831…bb61`, full checksums in the [release notes](docs/release-notes-v3.0.0.md), Chinese) from the [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) page, flash with Magisk / KernelSU / APatch and reboot; the controller app ships inside the module and installs/upgrades automatically — no separate APK download.
+1. **Download & flash**: get `MioBPF-v3.1.0.zip` (29,951,905 bytes, SHA-256 `B89512…3EF9`, full checksums in the [GitHub Release v3.1.0](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v3.1.0), trilingual notes) from the [Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) page, flash with Magisk / KernelSU / APatch and reboot; the controller app ships inside the module and installs/upgrades automatically — no separate APK download.
 2. **Add a subscription**: open **MioBPF** → Subscriptions → `+`, paste the subscription URL (the name may stay empty — the airport name is detected automatically) → "Save & update"; all imported subscriptions are mounted by default.
 3. **Go**: pick a subscription or node on the Nodes page; start/stop from the dashboard or the status-bar tile. No root grant needed for daily use (the resident UDS daemon proxies control operations); allow app root in the root manager only when the daemon is unreachable and falls back to RootShell.
 
@@ -87,7 +87,7 @@ A: `mihomoctl status` for status and the eBPF summary; `mihomoctl diagnose` to g
 
 | Document | Content |
 |---|---|
-| [CHANGELOG.en.md](CHANGELOG.en.md) | Full version history (v3.0.0 → v1.1.1, upgrade notes and checksum links per version) |
+| [CHANGELOG.en.md](CHANGELOG.en.md) | Full version history (v3.1.0 → v1.1.1, upgrade notes and checksum links per version) |
 | [docs/controller.md](docs/controller.md) | Controller app guide: pages, status-bar tile, install & known limits (Chinese) |
 | [docs/development.md](docs/development.md) | Architecture, full CLI reference, build & tests, engineering details, directories & uninstall (Chinese) |
 | [docs/release-signing.md](docs/release-signing.md) | Official release signing, keystore backup/restore & release notes (Chinese) |

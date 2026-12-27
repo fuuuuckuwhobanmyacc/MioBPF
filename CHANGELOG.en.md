@@ -2,9 +2,22 @@
 
 English | [中文](CHANGELOG.md)
 
-> Full version history moved from README.md (2026-12-27, task packet #038 README slimming). Current version **v3.0.0**; for each version's full changes, verification and download checksums see the docs/release-notes-*.md linked inside each entry; release packages at [GitHub Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases).
+> Full version history moved from README.md (2026-12-27, task packet #038 README slimming). Current version **v3.1.0**; for each version's full changes, verification and download checksums see the docs/release-notes-*.md or GitHub Release linked inside each entry; release packages at [GitHub Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases).
 
-## v3.0.0 Release Notes
+## v3.1.0 Release Notes
+
+> **Read before upgrading**: v3.1.0 shares the same official release signature as v3.0.0 and v2.1.1. You can flash the v3.1.0 ZIP directly over v3.0.0; configuration, subscriptions, rules and the app's local data are preserved, and the bundled controller auto-upgrades to 3.1.0 (versionCode 20261283). No breaking changes; data-plane and settings behavior unchanged.
+
+- **New Russian locale (values-ru)**: full 332-string Russian translation; tri-locale (zh/en/ru) key-set and placeholder consistency unit test (LocaleStringsConsistencyTest); the app follows the system language, no in-app language switcher.
+- **New English locale (values-en)**: hardcoded Chinese strings externalized and fully translated (task #045).
+- **Multi-region direct-connect bypass rule-sets**: region picked at install via volume-key; pages show only the active region's rule-sets; the ru rule-set auto-updates every 3 h, the others every 24 h (task #047).
+- **Root-permission copy**: aligned with the daemon-first design (task #046).
+- **Build guard**: build.sh verifies arm64 ELF magic/e_machine so a GOOS/GOARCH misbuild can never reach the zip.
+- **Unchanged**: the core remains liuran001/mihomo v1.19.35-baka.1 (ELF SHA-256 `a05434f3…2882868`); DNS hijack+redir-host+sniffer, the rule engine, subscription auto-update scheduling, Smart routing, and the protection/circuit-breaker mechanisms are unchanged.
+
+Full changes, verification and download checksums: [GitHub Release v3.1.0](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v3.1.0) (Chinese/English/Russian notes); device acceptance: vivo V2217A / Android 16 / KernelSU flash + reboot, module/App/daemon/core end-to-end OK, 0 crashes.
+
+## v3.0.0 Release Notes (historical)
 
 > **Read before upgrading**: v3.0.0 and v2.1.1 share the same official release signature. You can flash the v3.0.0 ZIP directly over v2.1.1; configuration, subscriptions, rules and the app's local data are preserved, and the bundled controller auto-upgrades to 3.0.0 (versionCode 20261282). **This version contains breaking behavioral changes** (see below and docs/upgrade-v3.md): the fixed-protection overlay is split, a critical AID set replaces the 0:9999 blanket exclusion, and uid 0 is no longer force-excluded. After flashing, verify per-app policies and call boundaries with `mihomoctl status` / `diagnose`; the first init/merge auto-migrates app-policy (schema 2, drops old redundant exclusion rows and leaves a record).
 
