@@ -291,6 +291,13 @@ func build(p paths.Paths, validate bool) (*BuildResult, error) {
 	// last so the infrastructure rules sit at the very front of the chain.
 	res.Warnings = append(res.Warnings, injectInfraRules(merged)...)
 	res.Warnings = append(res.Warnings, injectSystemDNSPolicy(merged, p)...)
+	// Task #047: multi-region bypass overlay. No-op unless rules/region.json
+	// selects a non-cn region, so the default cn behavior is unchanged.
+	regionWarnings, regionErr := injectRegionRules(merged, p)
+	if regionErr != nil {
+		return nil, regionErr
+	}
+	res.Warnings = append(res.Warnings, regionWarnings...)
 
 	sharedInfo, err := iface.ApplyMerge(merged)
 	if err != nil {

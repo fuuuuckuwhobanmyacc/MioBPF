@@ -191,6 +191,26 @@ data class RulesAutoStatus(
     val lastError: String = "",
 )
 
+/**
+ * The active direct-connect bypass region (task #047). `selected` is false when
+ * no region was ever chosen (the static cn default stays in effect); the region
+ * is set at install time or via `mihomoctl rules region set`, never in the UI.
+ */
+data class BypassRegion(
+    val code: String = "",
+    val selected: Boolean = false,
+    val ipProvider: String = "",
+    val providerNames: List<String> = emptyList(),
+)
+
+/** Result of `rules list`: rule files, configured sources, auto-update status and the active region. */
+data class RulesListResult(
+    val files: List<RuleFileInfo> = emptyList(),
+    val sources: Map<String, String> = emptyMap(),
+    val auto: RulesAutoStatus = RulesAutoStatus(),
+    val region: BypassRegion = BypassRegion(),
+)
+
 data class AppPolicyEntry(
     val line: Int = 0,
     val userId: Int = 0,

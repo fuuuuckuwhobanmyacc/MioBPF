@@ -335,7 +335,7 @@ class ModuleRepository(private val app: Context) {
 
     // ---- rules ----
 
-    suspend fun rulesList(): Triple<List<RuleFileInfo>, Map<String, String>, RulesAutoStatus> {
+    suspend fun rulesList(): RulesListResult {
         val j = cli("rules", "list").requireOk()
         val files = mutableListOf<RuleFileInfo>()
         val fa = j.optJSONArray("files")
@@ -380,7 +380,24 @@ class ModuleRepository(private val app: Context) {
             failCount = autoObj?.optInt("fail_count", 0) ?: 0,
             lastError = autoObj?.optString("last_error", "") ?: "",
         )
-        return Triple(files, sources, auto)
+        // Task #047: the active direct-connect region (set at install time or via
+        // CLI; the UI only displays it, never selects).
+        val regionObj = j.optJSONObject("region")
+        val providerNames = mutableListOf<String>()
+        regionObj?.optJSONArray("providers")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val p = arr.optJSONObject(i) ?: continue
+                val n = p.optString("name", "")
+                if (n.isNotEmpty()) providerNames.add(n)
+            }
+        }
+        val region = BypassRegion(
+            code = regionObj?.optString("code", "") ?: "",
+            selected = regionObj?.optBoolean("selected", false) ?: false,
+            ipProvider = regionObj?.optString("ip_provider", "") ?: "",
+            providerNames = providerNames,
+        )
+        return RulesListResult(files, sources, auto, region)
     }
 
     suspend fun rulesSetAutoUpdate(enabled: Boolean) {

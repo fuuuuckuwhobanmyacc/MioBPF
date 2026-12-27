@@ -12,6 +12,7 @@ import (
 	"mihomoctl/internal/nest"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/redact"
+	"mihomoctl/internal/regionx"
 	"mihomoctl/internal/rulesx"
 )
 
@@ -21,12 +22,14 @@ func cmdRules(args []string) (any, error) {
 
 func cmdRulesWithStdin(args []string, stdin io.Reader) (any, error) {
 	if len(args) == 0 {
-		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl rules update <name|all> [--if-due] [--url URL] [--sha256 HEX] | rules list | rules auto-update [on|off] | rules custom list | rules custom apply --stdin"))
+		return fail(errs.New(errs.CodeUsage, "usage: mihomoctl rules update <name|all> [--if-due] [--url URL] [--sha256 HEX] | rules list | rules auto-update [on|off] | rules region list|set <cc> | rules custom list | rules custom apply --stdin"))
 	}
 	p := paths.Load()
 	switch args[0] {
 	case "custom":
 		return cmdRulesCustom(p, args[1:], stdin)
+	case "region":
+		return cmdRulesRegion(p, args[1:])
 	case "list":
 		if _, err := nest.Parse(args[1:], "quiet"); err != nil {
 			return fail(errs.Wrap(errs.CodeUsage, err, "rules list"))
@@ -89,7 +92,28 @@ func cmdRulesWithStdin(args []string, stdin io.Reader) (any, error) {
 				"missing": true,
 			})
 		}
-		return obj(map[string]any{"sources": srcOut, "files": fileOut, "auto_update": rulesx.AutoUpdateStatus(p)}), nil
+		// Task #047: surface the active direct-connect region so the controller can
+		// dynamically show the selected region's rule-sets (no region selector in
+		// the UI; the region is chosen at install time or via `rules region set`).
+		region, rerr := regionx.LoadRegion(p)
+		if rerr != nil {
+			return nil, rerr
+		}
+		regionInfo := map[string]any{"code": region, "selected": region != "", "providers": []any{}}
+		if region != "" {
+			provs := []any{}
+			for _, s := range regionx.Providers(region) {
+				provs = append(provs, map[string]any{
+					"name":     s.Name,
+					"url":      redact.String(s.URL),
+					"behavior": s.Behavior,
+					"present":  fsx.Exists(p.RuleFile(s.Name)),
+				})
+			}
+			regionInfo["providers"] = provs
+			regionInfo["ip_provider"] = regionx.IPProvider(region)
+		}
+		return obj(map[string]any{"sources": srcOut, "files": fileOut, "auto_update": rulesx.AutoUpdateStatus(p), "region": regionInfo}), nil
 	case "auto-update":
 		a, err := nest.Parse(args[1:], "quiet")
 		if err != nil {

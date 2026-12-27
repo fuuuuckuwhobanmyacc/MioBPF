@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.miobpf.manager.core.AppsPolicy
 import com.miobpf.manager.core.AppsPolicyDraft
+import com.miobpf.manager.core.BypassRegion
 import com.miobpf.manager.core.ColdStartSnapshot
 import com.miobpf.manager.core.CoreStatus
 import com.miobpf.manager.core.CustomRule
@@ -21,6 +22,7 @@ import com.miobpf.manager.core.MihomoApi
 import com.miobpf.manager.core.ModuleRepository
 import com.miobpf.manager.core.NodesData
 import com.miobpf.manager.core.ProbeItem
+import com.miobpf.manager.core.RegionDetector
 import com.miobpf.manager.core.RootShell
 import com.miobpf.manager.core.RuleFileInfo
 import com.miobpf.manager.core.RulesAutoStatus
@@ -95,6 +97,10 @@ data class UiState(
     val core: CoreStatus = CoreStatus(),
     val rules: List<RuleFileInfo> = emptyList(),
     val rulesAuto: RulesAutoStatus = RulesAutoStatus(),
+    /** Task #047: the active direct-connect bypass region (display only). */
+    val rulesRegion: BypassRegion = BypassRegion(),
+    /** Best-effort detected region shown as a hint when none is selected. */
+    val detectedRegion: String = "",
     val rulesUpdating: Set<String> = emptySet(),
     val rulesUpdatingAll: Boolean = false,
     val appsPolicy: AppsPolicy = AppsPolicy(),
@@ -1088,8 +1094,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!ready()) return
         viewModelScope.launch {
             try {
-                val (files, _, auto) = repo.rulesList()
-                update { it.copy(rules = files, rulesAuto = auto) }
+                val res = repo.rulesList()
+                // Task #047: surface the active region; when none is selected,
+                // best-effort detect one (SIM/locale) as an informational hint.
+                val detected = if (!res.region.selected) RegionDetector.detect(getApplication()) else ""
+                update {
+                    it.copy(
+                        rules = res.files,
+                        rulesAuto = res.auto,
+                        rulesRegion = res.region,
+                        detectedRegion = detected,
+                    )
+                }
             } catch (e: Exception) {
                 notify(e.message ?: tr(R.string.err_rules_read_failed))
             }

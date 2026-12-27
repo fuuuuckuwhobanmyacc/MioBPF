@@ -16,6 +16,7 @@ import (
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
 	"mihomoctl/internal/redact"
+	"mihomoctl/internal/regionx"
 )
 
 const (
@@ -142,16 +143,18 @@ func SaveAutoState(p paths.Paths, st *AutoState) error {
 	return fsx.AtomicWriteFile(p.RulesAutoUpdateNext(), []byte(next), 0o600)
 }
 
-// EnsureAutoBaseline writes a fresh state with next_attempt = now + 24h when
-// no valid state exists (first install/upgrade). Existing state is preserved.
+// EnsureAutoBaseline writes a fresh state with next_attempt = now + the active
+// region's cycle (task #047: ru=3h, others=24h) when no valid state exists
+// (first install/upgrade). Existing state is preserved.
 func EnsureAutoBaseline(p paths.Paths) (created bool, err error) {
 	if _, exists, lerr := LoadAutoState(p); lerr == nil && exists {
 		return false, nil
 	}
 	now := autoNow()
+	region, _ := regionx.LoadRegion(p)
 	st := &AutoState{
 		Schema:      AutoUpdateSchema,
-		NextAttempt: now.Add(AutoUpdateInterval).Unix(),
+		NextAttempt: now.Add(regionx.AutoUpdateInterval(region)).Unix(),
 		Rules:       map[string]RuleAutoState{},
 	}
 	if err := SaveAutoState(p, st); err != nil {
@@ -162,11 +165,13 @@ func EnsureAutoBaseline(p paths.Paths) (created bool, err error) {
 
 func AutoUpdateStatus(p paths.Paths) map[string]any {
 	enabled, persisted, cerr := ReadAutoUpdateEnabled(p)
+	region, _ := regionx.LoadRegion(p)
 	out := map[string]any{
 		"enabled":        enabled,
 		"persisted":      persisted,
 		"conf":           p.RulesAutoUpdateConf(),
-		"interval_hours": int(AutoUpdateInterval / time.Hour),
+		"region":         region,
+		"interval_hours": int(regionx.AutoUpdateInterval(region) / time.Hour),
 		"backoff_hours":  AutoUpdateBackoffHours,
 	}
 	if cerr != nil {
@@ -261,7 +266,9 @@ func updateDue(p paths.Paths, now time.Time, ops runtimeOps) (*DueOutcome, error
 	}
 	defer autoLock.Release()
 
-	sources, serr := LoadSources(p)
+	// Task #047: auto-update is limited to the active region (ru providers when a
+	// non-cn region is selected, default cn sources otherwise).
+	sources, serr := ActiveSources(p)
 	if serr != nil {
 		return nil, serr
 	}
@@ -408,7 +415,8 @@ func updateDue(p paths.Paths, now time.Time, ops runtimeOps) (*DueOutcome, error
 	st.LastAttempt = nowISO
 	if ok {
 		st.LastUpdated = nowISO
-		st.NextAttempt = now.Add(AutoUpdateInterval).Unix()
+		region, _ := regionx.LoadRegion(p)
+		st.NextAttempt = now.Add(regionx.AutoUpdateInterval(region)).Unix()
 		st.FailCount = 0
 		st.LastError = ""
 	} else {

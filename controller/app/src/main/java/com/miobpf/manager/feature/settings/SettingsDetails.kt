@@ -557,6 +557,49 @@ fun RulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit) {
             ),
             overscrollEffect = null,
         ) {
+            // Task #047: active direct-connect region (display only — no selector;
+            // the region is chosen at install time or overridden via CLI).
+            item {
+                AppCard(modifier = Modifier.padding(top = 4.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(
+                            text = stringResource(R.string.rules_region_title),
+                            style = MiuixTheme.textStyles.body1,
+                            color = colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        val region = state.rulesRegion
+                        if (region.selected && region.code.isNotBlank()) {
+                            Text(
+                                text = stringResource(R.string.rules_region_selected, region.code.uppercase()),
+                                style = MiuixTheme.textStyles.body1,
+                                color = colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(R.string.rules_region_default),
+                                style = MiuixTheme.textStyles.body1,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        if (!region.selected && state.detectedRegion.isNotBlank() && state.detectedRegion != "cn") {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.rules_region_detected, state.detectedRegion.uppercase()),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.rules_region_hint),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+            }
             item {
                 AppCard(modifier = Modifier.padding(top = 4.dp)) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {

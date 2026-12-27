@@ -127,5 +127,34 @@ else
 fi
 chmod 600 "$DATA/config/base.yaml" 2>/dev/null
 
+# 5) 任务 #047：直连旁路地区选择（安装期）。
+#    有 TTY 时交互选择，否则默认 cn；只下载/落盘所选地区（cn 为内置默认，无需下载）。
+#    说明：Magisk/KernelSU/APatch 安装 shell 无音量键输入通道，交互路径用 TTY 提示实现；
+#    非交互（常见安装器）直接默认 cn。也可用 MIHOMO_BYPASS_REGION 环境变量预置。
+if [ -x "$MODDIR/bin/mihomoctl" ]; then
+  REGION="${MIHOMO_BYPASS_REGION:-}"
+  if [ -z "$REGION" ] && [ -t 0 ]; then
+    ui_print "- 选择直连旁路地区（默认 cn）:"
+    ui_print "  1) cn  2) ru  3) ir  4) mm  5) tm  6) by  7) pk"
+    CHOSEN=""
+    if read -r -t 15 CHOSEN; then
+      case "$CHOSEN" in
+        1|cn) REGION="cn" ;; 2|ru) REGION="ru" ;; 3|ir) REGION="ir" ;;
+        4|mm) REGION="mm" ;; 5|tm) REGION="tm" ;; 6|by) REGION="by" ;; 7|pk) REGION="pk" ;;
+      esac
+    fi
+  fi
+  [ -z "$REGION" ] && REGION="cn"
+  case "$REGION" in cn|ru|ir|mm|tm|by|pk) ;; *) REGION="cn" ;; esac
+  if [ "$REGION" != "cn" ]; then
+    ui_print "- 设置旁路地区: $REGION（下载规则集）"
+    "$MODDIR/bin/mihomoctl" rules region set "$REGION" >>"$INSTALL_LOG" 2>&1 ||
+      ui_print "! 地区 $REGION 设置失败，保持默认 cn（详见 $INSTALL_LOG）"
+  else
+    ui_print "- 旁路地区: cn（默认，规则集已内置）"
+  fi
+  printf 'region=%s @ %s\n' "$REGION" "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" >>"$INSTALL_LOG" 2>/dev/null || true
+fi
+
 ui_print "- 持久数据目录: $DATA（覆盖升级不会清空）"
 ui_print "- 安装完成：重启后模块会等待 sys.boot_completed 与 cgroup2 就绪再拉起核心"

@@ -60,6 +60,16 @@ func (p Paths) HeaderFile(name string) string {
 }
 func (p Paths) RulesDir() string      { return filepath.Join(p.DataDir, "rules") }
 func (p Paths) RulesSources() string  { return filepath.Join(p.DataDir, "rules", "sources.json") }
+
+// RulesRegionState stores the selected direct-connect bypass region
+// (task #047): {"schema":1,"region":"<cc>","updated_at":"..."}. A missing file
+// means no region was ever selected and the static cn defaults stay in effect
+// (zero behavior change on upgrade). Written by `mihomoctl rules region set`
+// and the module installer's region selection; read by configx merge-time
+// injection and the rules auto-updater.
+func (p Paths) RulesRegionState() string {
+	return filepath.Join(p.DataDir, "rules", "region.json")
+}
 func (p Paths) CacheDir() string      { return filepath.Join(p.DataDir, "cache") }
 func (p Paths) RevisionsFile() string { return filepath.Join(p.CacheDir(), "revisions.json") }
 func (p Paths) NodesIndex() string    { return filepath.Join(p.CacheDir(), "nodes-index.json") }
