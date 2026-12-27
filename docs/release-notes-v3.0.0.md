@@ -1,5 +1,7 @@
 # MioBPF v3.0.0 Release Notes
 
+中文 | [English](#english)
+
 > 基线：**v2.1.1**。本版是大版本：保护重构（固定保护 overlay 拆分、critical AID 集替代 `0:9999` 全排除、cgroup/socket-cookie 自绕过）、app-policy schema 2 迁移、保护熔断与 TTL 救援、低 AID 诊断快照、控制器冷启动快照。**本版含破坏性行为变更**，升级前必读下文「破坏性变更与升级注意」与 `docs/upgrade-v3.md`。
 > 模块 / 控制器：**v3.0.0**，`versionCode=20261282`。
 
@@ -68,3 +70,76 @@ level=warning msg="[TCP] dial DIRECT (match Domain/connectivitycheck.gstatic.com
 - 包内 `controller/MioBPF-Controller.apk`：`712121c9c5e06ab7116a5dd61a564c8f38b85e3c93e35277726914c5b1d7bd6a`（3,225,987 B，badging 3.0.0 / 20261282，正式签名证书 `dce609…26e9`；本地归档 `dist/MioBPF-Controller-v3.0.0.apk`，不单独作为 Release 附件）
 - 包内 `bin/mihomo`：`a05434f30a0d20f0f7e4f709d5a9756b612d51dbca9b54eb5909b20af2882868`（70,166,808 B，`liuran001/mihomo v1.19.35-baka.1`，与 v2.1.1 一致）
 - `module.prop`：`version=v3.0.0` / `versionCode=20261282`。
+
+---
+
+## English
+
+> Baseline: **v2.1.1**. This is a major version: protection rework (fixed-protection overlay split, critical AID set replacing the `0:9999` blanket exclusion, cgroup/socket-cookie self-bypass), app-policy schema 2 migration, protection circuit breaker and TTL rescue, low-AID diagnostic snapshot, controller cold-start snapshot. **This version contains breaking behavioral changes** — read "Breaking changes & upgrade notes" below and `docs/upgrade-v3.md` (Chinese) before upgrading.
+> Module / controller: **v3.0.0**, `versionCode=20261282`.
+
+### Changes
+
+#### Protection rework (tasks #017–#023)
+
+- **Fixed-protection overlay split** (`77e7646`, #019): the v2 8-package `ProtectedPackages` is split — the controller `com.miobpf.manager` is the only remaining member (still force-excluded); the four phone/SMS packages (`com.android.phone` / `com.android.providers.telephony` / `com.android.mms` / `com.android.messaging`) move out of the overlay, handled by the dynamic phone discovery layer (role/service queries) + static four-package fallback (enabled on query failure/timeout/empty, never fail-open); boundaries enter `exclude-package` by package name and are resolved to UIDs at core startup; root tools (`com.topjohnwu.magisk` / `me.weishu.kernelsu` / `me.bmax.apatch`) are **no longer force-excluded** and go through the proxy under normal UID policy (#017 root cause: the defect of force-excluding the KSU manager, which made its update downloads time out on direct connections, is thereby eliminated).
+- **Dynamic phone query degradation** (`21e683d`): on dynamic phone discovery failure/timeout/empty, degrade to the static four-package fallback.
+- **Critical AID set replaces the `0:9999` blanket exclusion** (#020 stage 2): uid 0 is no longer force-excluded (root-initiated traffic goes through the proxy under normal UID policy); fixed critical set `{1000, 1001, 1002, 1013, 1014, 1021, 1027, 1041, 1047, 1051}` (system_server, phone/radio, Bluetooth, media, keystore, DRM-adjacent platform services); DRM/OTA dynamic matching (user-0 packages whose name contains `drm`/`ota` and AID < 10000); the remaining `1:9999` are no longer blanket-excluded.
+- **Core-dedicated cgroup + self-bypass** (`e82d109`, #020): the core's own connections stay unblocked via a dedicated cgroup + socket-cookie self-bypass (replacing the old "exclude uid 0" approach). Device caveat: kernel 5.10.246 does not export `/proc/<pid>/ns/pid` → owner resolution fails → falls back to `self_bypass=userspace_socket_cookie` (loop safety guaranteed by userspace socket-cookie registration); on kernels that export ns/pid, `cgroup_socket_cookie` takes effect automatically with no code change.
+- **Atomic exclusion-table replacement + package-name phone boundaries** (`0064e32`); **effective-exclusion layered attribution visible** (`391c26e`): `status`/`diagnose` expose the effective exclusion set and its source layer.
+- **Stricter fail-closed** (#020): when the package manager is unavailable and a package-name boundary list is configured, core startup aborts (never fail-open). If core startup fails after upgrading, check `pm` availability first.
+- **Protection circuit breaker** (`92bdaab`/`9ff3ca9`, #021): the daemon monitor trips on sliding-window failure rate — re-applies the full-exclusion fallback (uid 0 + `0:9999` overlaid on the critical set) + cooldown lock + state persistence (`cache/circuit-breaker.json`); `breaker status` / `breaker reset` (manual recovery). `breaker inject` is a root-only diagnostic CLI (synthetic signals, not in the daemon whitelist, cannot be triggered by the App) and does not represent a real network failure.
+- **TTL rescue** (`2a6a3c2`/`5201fcb`, #022a): `rescue on [--ttl 10m]` (1m..60m, default 10m) opens a temporary full-exclusion window, auto-revoked on TTL expiry (daemon watch actively rebuilds + hot-reloads), `rescue off` ends it immediately; visible via `rescue status` and the `ttl_rescue` section of `status`. Rescue and breaker do not clear each other.
+- **app-policy schema 2 migration** (`fb3d4ec`/`0e93a51`, #022b): `config/app-policy.conf` introduces the `# app-policy-schema: 2` self-declaration directive; `init`/`merge` auto-migrate on all paths — **drops** old redundant exclusion rows (four phone/SMS packages + `com.miobpf.manager`), **explicitly records** evidence (`cache/app-policy-migration.json` + one service.log line + visible in `status`/`diagnose`/`init`, never silent); preserves user per-app choice rows, free comments and mode directives; idempotent; `schema: N` (N>2) is explicitly rejected at parse time; write failures roll back via txn capture/restore.
+- **Low-AID diagnostic snapshot** (`0a434a2`, #023): `mihomoctl diagnose` generates `data/logs/low_aid_snapshot.json` (0600, atomic overwrite; brand/ROM/kernel/low-AID presence list; if unavailable, explicitly annotate the reason, no guessing; local-only, no uploads). Generation failure does not block the main diagnose flow.
+
+#### Subscription/rule fetch zero-takeover (tasks #030/#031)
+
+- `c05816d` / `4cb81cd`: direct-egress sockets (subscription/rule fetch etc.) are registered in the core self-bypass map; subscription updates while the core is running are no longer taken over / fail (task030 baseline: direct connections taken over before the fix; functional evidence after the fix in task032 OnePlus real device "subscription update succeeds while core running").
+
+#### Controller
+
+- **Cold-start snapshot** (`9de629c`, #033): subscription/node data snapshots make the cold-start first frame already in data state, no "no subscriptions" empty-state flicker; snapshots sync after subscription update (savedAt/lastUpdated consistent with CLI), end-to-end verified.
+
+#### Version and docs
+
+- `09096e1`: module and controller bumped to v3.0.0 candidate (versionCode 20261282).
+- `3b2f4e5`: `docs/upgrade-v3.md` (breaking changes & recovery paths); `1347db0`/`e20ec00`/`2bbb869`: README v3.0.0 version line, upgrade notes, download/upgrade paths, docs table and package SHA/size backfill.
+
+### Breaking changes & upgrade notes
+
+Full entries in `docs/upgrade-v3.md` (Chinese); summary:
+
+1. **Root tools and phone-boundary package takeover behavior differ from v2**: root tools (KSU/Magisk/APatch) are no longer force-excluded and go through the proxy under policy; if you relied on "a certain package absolutely direct", switch to an explicit bypass row in `app-policy.conf`.
+2. **uid 0 no longer force-excluded**, `1:9999` no longer blanket-excluded: low-AID traffic is handled under normal UID policy; system-critical services are protected by the fixed critical set + DRM/OTA dynamic matching.
+3. **app-policy auto-migrates to schema 2 on first init/merge**: old redundant exclusion rows are dropped with a record (`cache/app-policy-migration.json`), user choice rows preserved; migration is never silent.
+4. **Stricter fail-closed**: core startup aborts when the package manager is unavailable and a package-name boundary list exists.
+5. **Upgrade**: v3.0.0 and v2.1.1 share the same official release signature (certificate SHA-256 `dce609…26e9`). You can flash the v3.0.0 ZIP directly over v2.1.1; configuration, subscriptions, rules and App local data are preserved, and the bundled controller auto-upgrades to 3.0.0 (20261282). After flashing, verify per-app policies and phone boundaries with `mihomoctl status` / `diagnose`.
+6. **Recovery paths**: when the proxy path is unavailable, `mihomoctl rescue on` for one-tap full exclusion (TTL auto-recovery or `rescue off` immediate revoke); after a breaker trip, `mihomoctl breaker reset` for manual recovery.
+7. **Rolling back to older versions**: after flashing the old zip, the lower old versionCode skips installing the existing App, so you must **manually uninstall the current App and reinstall the matching older APK**; old policy file compatibility and rollback notes in `docs/upgrade-v3.md` §4.3 (old CLI behavior on schema-2 files is a code-level conclusion, not tested with old binaries on real devices).
+
+### gstatic warnings (harmless)
+
+Core logs may show multiple lines:
+
+```
+level=warning msg="[TCP] dial DIRECT (match Domain/connectivitycheck.gstatic.com) … i/o timeout"
+```
+
+This is probe traffic for the Android connectivity-check domain (`connectivitycheck.gstatic.com`): since v3, the connectivity-check uid is no longer blanket-excluded and enters the rule engine, hitting the Domain rule via DIRECT, and direct connection to Google is blocked so it necessarily times out. **Judged harmless noise, not a v3 regression** (task032 §5 analysis): rule files (`rules.yaml`/`base.yaml`/`inbound.yaml`) have zero diff in merge scope, byte-identical before and after flashing; the same code lineage has been real-device verified with zero degradation since task028; warning-level, no functional impact (proxy data-plane user + proxy double-verified normal). No action needed; if you prefer, handle the domain yourself in rules.
+
+### Verification summary
+
+- **vivo V2217A (Android 16 / KernelSU)**: #019–#023 real-device verification — overlay split and phone boundaries not degraded; critical-set presence survey and exclusion table correct; uid 0 via proxy (github 200 + connection counts); self-bypass userspace socket-cookie without loop (core PID stable, no reconnect storm); schema-2 migration (preserve/drop+record/idempotent/future-version rejection/failure rollback); breaker trip→fallback→reset; rescue on/off and non-clearing; low_aid_snapshot persistence/fields/scope/masking/no-upload.
+- **OnePlus Ace 5 (PKG110, task032/033)**: after flashing v3.0.0/20261282 + reboot, core running, daemon new code; subscription update succeeds while core running (fetch-socket zero-takeover functional evidence); cold-start snapshot S=3/G=4/N=117 consistent with CLI; no empty-state flicker on cold start; UI data 40/25/52 and update timestamps match CLI item by item; subscription update→snapshot sync end-to-end confirmed; `firstInstallTime` unchanged, data preserved.
+- **Package verification (task033)**: zip 19 entries checked, 18 byte-identical to the task032 package except the controller APK; arm64 CLI `ebf72b24…` reproduced, core `a05434f3…` unchanged; APK badging 3.0.0/20261282, official signing certificate `dce609…26e9`.
+- **Unverified / caveats** (inherited from `docs/upgrade-v3.md` §6): real second hotspot client unverified (config-level smoke only); B3 kernel mechanism limitation (kernel 5.10.246 lacks 6 optional capabilities → inbound uses fallback, not introduced by this branch); drm/OTA dynamic matching has no AID<10000 hit sample on test devices.
+
+### Download checksums
+
+- `MioBPF-v3.0.0.zip` (29,917,886 B, sole Release attachment)
+  `7c483100ca12e3923c1a2517458d737b004cac98336dd88f9a83597c85e3bb61`
+- In-package `bin/mihomoctl`: `ebf72b247c575bc531fd46c74d77dcc43f3b621ec782a16af592e8d93a683586` (8,650,914 B, `cli.version=3.0.0`)
+- In-package `controller/MioBPF-Controller.apk`: `712121c9c5e06ab7116a5dd61a564c8f38b85e3c93e35277726914c5b1d7bd6a` (3,225,987 B, badging 3.0.0 / 20261282, official signing certificate `dce609…26e9`; local archive `dist/MioBPF-Controller-v3.0.0.apk`, not a standalone Release attachment)
+- In-package `bin/mihomo`: `a05434f30a0d20f0f7e4f709d5a9756b612d51dbca9b54eb5909b20af2882868` (70,166,808 B, `liuran001/mihomo v1.19.35-baka.1`, same as v2.1.1)
+- `module.prop`: `version=v3.0.0` / `versionCode=20261282`.
