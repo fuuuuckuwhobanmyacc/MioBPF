@@ -85,6 +85,23 @@ rm -f build/mihomoctl-arm64
     -o "$ROOT/build/mihomoctl-arm64" .
 )
 
+# ---- guard: arm64 ELF check (task050 lesson: a GOOS/GOARCH misbuild ships a
+# host PE binary that dies on device with "MZ...: not found"). Fail fast here
+# and again on the staged copy so a bad binary can never reach the zip. ----
+check_arm64_elf() {
+  python - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+with open(path, 'rb') as f:
+    head = f.read(20)
+if head[:4] != b'\x7fELF':
+    sys.exit(f'ERROR: {path} is not an ELF binary (magic={head[:4].hex()}); check GOOS/GOARCH')
+if head[18:20] != b'\xb7\x00':
+    sys.exit(f'ERROR: {path} e_machine={head[18:20].hex()}, expected b700 (aarch64)')
+PY
+}
+check_arm64_elf "$ROOT/build/mihomoctl-arm64"
+
 # Host build of the CLI (for local/unit tests, not shipped in the module zip).
 HOST_OS="$("$GO" env GOOS 2>/dev/null || echo unknown)"
 HOST_EXT=""
@@ -107,6 +124,7 @@ if [ ! -f "module/bin/mihomo" ]; then
 fi
 cp module/bin/mihomo build/module/bin/mihomo
 cp build/mihomoctl-arm64 build/module/bin/mihomoctl
+check_arm64_elf build/module/bin/mihomoctl
 chmod 0755 build/module/bin/mihomo build/module/bin/mihomoctl \
            build/module/customize.sh build/module/service.sh build/module/uninstall.sh \
            build/module/dns-guard.sh
