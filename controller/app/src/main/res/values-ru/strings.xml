@@ -132,8 +132,6 @@
     <string name="settings_autostart_summary">Запускать сервис автоматически после перезагрузки</string>
     <string name="settings_dns_ipv6">Глобальный двойной стек</string>
     <string name="settings_dns_ipv6_summary">Выкл: только IPv4 за границей; вкл: также приоритет IPv6-узлов</string>
-    <string name="settings_ipv6_prefer">Приоритет IPv6</string>
-    <string name="settings_ipv6_prefer_summary">Вкл: узлы подключаются с приоритетом IPv6; требуется глобальный двойной стек, при выключенном стеке недоступно</string>
     <string name="settings_theme">Тема</string>
     <string name="settings_logs">Логи</string>
     <string name="settings_logs_summary">Логи ядра и сервиса</string>
@@ -255,9 +253,6 @@
     <string name="notify_dualstack_on">Глобальный двойной стек включён: AAAA резолвится и для внутренних, и для зарубежных адресов</string>
     <string name="notify_dualstack_off">Глобальный двойной стек выключен: двойной стек внутри страны, только IPv4 за границей</string>
     <string name="err_dualstack_set_failed">Не удалось задать резолвинг AAAA</string>
-    <string name="notify_ipv6prefer_on">Приоритет IPv6 включён: узлы подключаются с приоритетом IPv6</string>
-    <string name="notify_ipv6prefer_off">Приоритет IPv6 выключен: подключение узлов вернулось к обычному двойному стеку</string>
-    <string name="err_ipv6prefer_set_failed">Не удалось задать приоритет IPv6</string>
     <string name="notify_nodes_index_missing">Индекс узлов ещё не построен: один раз обновите подписку</string>
     <string name="err_nodes_read_failed">Не удалось прочитать узлы</string>
     <string name="notify_node_switch_rolled_back">Переключение не удалось; восстановлен предыдущий узел</string>
