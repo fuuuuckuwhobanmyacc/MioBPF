@@ -1,5 +1,7 @@
 # 更新日志（Changelog）
 
+[English](CHANGELOG.en.md) | 中文
+
 > 版本历史全量自 README.md 移入（2026-12-27，任务包 #038 README 瘦身）。当前版本 **v3.0.0**；各版本完整变更、验证与下载校验见条目内链接的 docs/release-notes-*.md，发布包见 [GitHub Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases)。
 
 ## v3.0.0 更新说明

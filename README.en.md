@@ -10,7 +10,7 @@ English | [中文](README.md)
 No VPN, no TUN device: MioBPF uses eBPF to take over TCP/UDP and DNS traffic at the kernel level. Domestic (Chinese) traffic goes direct, overseas traffic goes through your proxy. Subscription management, smart routing, per-app policies and a status-bar quick tile are built in.
 
 - Module display name: `MioBPF` · Magisk module id: `mihomo-ebpf` (compatible with existing installs)
-- Current version: **module v3.0.0** (bundled controller v3.0.0, versionCode 20261282, same version number as the module; release-signed, same certificate as v2.1.1) · [version history](CHANGELOG.md) (Chinese)
+- Current version: **module v3.0.0** (bundled controller v3.0.0, versionCode 20261282, same version number as the module; release-signed, same certificate as v2.1.1) · [version history](CHANGELOG.en.md)
 - License: **GPL-3.0-only** — see [LICENSE](LICENSE)
 - Requirements: **Android 11+ / API 30+** · arm64-v8a · rooted device (**Magisk / KernelSU / APatch**) · kernel with eBPF and cgroup v2 support
 - Core: [`liuran001/mihomo`](https://github.com/liuran001/mihomo) smart + eBPF fixed build
@@ -87,7 +87,7 @@ A: `mihomoctl status` for status and the eBPF summary; `mihomoctl diagnose` to g
 
 | Document | Content |
 |---|---|
-| [CHANGELOG.md](CHANGELOG.md) | Full version history (v3.0.0 → v1.1.1, upgrade notes and checksum links per version; Chinese) |
+| [CHANGELOG.en.md](CHANGELOG.en.md) | Full version history (v3.0.0 → v1.1.1, upgrade notes and checksum links per version) |
 | [docs/controller.md](docs/controller.md) | Controller app guide: pages, status-bar tile, install & known limits (Chinese) |
 | [docs/development.md](docs/development.md) | Architecture, full CLI reference, build & tests, engineering details, directories & uninstall (Chinese) |
 | [docs/release-signing.md](docs/release-signing.md) | Official release signing, keystore backup/restore & release notes (Chinese) |
@@ -96,7 +96,7 @@ A: `mihomoctl status` for status and the eBPF summary; `mihomoctl diagnose` to g
 | [docs/real-device-test-2026-12-18.md](docs/real-device-test-2026-12-18.md) | Real-device test coverage matrix (Chinese) |
 | [docs/handover.md](docs/handover.md) | Project handover document (Chinese) |
 
-Release notes for older versions (v2.1.1 … v1.1.1) are linked inside each entry of [CHANGELOG.md](CHANGELOG.md) (Chinese).
+Release notes for older versions (v2.1.1 … v1.1.1) are linked inside each entry of [CHANGELOG.en.md](CHANGELOG.en.md).
 
 ## License
 
