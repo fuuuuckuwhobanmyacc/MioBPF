@@ -52,11 +52,11 @@
     <string name="sub_updated">更新于 %1$s</string>
     <string name="sub_update_now">更新订阅</string>
     <string name="sub_other_enabled">另有 %1$d 个启用订阅</string>
-    <string name="warn_no_root">未获得 Root 授权：请在 KernelSU / APatch / Magisk 中允许 MioBPF 使用 Root，然后点此重新检测</string>
+    <string name="warn_no_root">核心不可用：请确认 daemon 在运行，或在 KernelSU / APatch / Magisk 中允许 MioBPF 使用 Root，然后点此重新检测</string>
     <string name="warn_no_module">未找到 MioBPF 模块（/data/adb/modules/mihomo-ebpf），请先刷入模块并重启</string>
     <!-- Root permission guide -->
     <string name="root_dialog_title">需要 Root 权限</string>
-    <string name="root_dialog_body">MioBPF 需要 Root 权限才能管理内核与订阅。\n\nKernelSU / APatch 用户请在管理器 → 超级用户中手动为 MioBPF 开启超级用户权限；Magisk 用户点击下方按钮触发授权弹窗。</string>
+    <string name="root_dialog_body">MioBPF 日常管理经常驻 daemon 完成，无需 Root；仅当 daemon 不可达时回落到 su 才需要 Root 授权。\n\nKernelSU / APatch 用户请在管理器 → 超级用户中手动为 MioBPF 开启超级用户权限；Magisk 用户点击下方按钮触发授权弹窗。</string>
     <string name="root_dialog_body_nosu">未检测到 Root 环境（su 不存在）。MioBPF 需要在已 Root 的设备上使用，请先完成 Root 并刷入 MioBPF 模块。</string>
     <string name="root_dialog_retry">请求 / 重新检测</string>
     <string name="root_checking">正在等待授权…</string>
@@ -256,9 +256,9 @@
     <string name="notify_root_granted_no_module">已获得 Root 权限，但未检测到 MioBPF 模块：请刷入模块并重启</string>
     <string name="notify_root_not_granted_kernelsu">仍未获得 Root 授权：请到 KernelSU / APatch 管理器中为 MioBPF 开启超级用户</string>
     <string name="notify_root_env_missing">未检测到 Root 环境（su 不存在）：请先获取 Root 并刷入 MioBPF 模块</string>
-    <string name="notify_need_root">请先授予 MioBPF Root 权限</string>
+    <string name="notify_need_root">核心不可用：请确认 daemon 在运行，或授予 MioBPF Root 权限</string>
     <string name="notify_need_module">未检测到 MioBPF 模块，请先刷入并重启</string>
-    <string name="notify_need_root_module_ready">请先授予 Root 权限并确认模块已就绪</string>
+    <string name="notify_need_root_module_ready">请确认核心可用（daemon 运行或已授权 Root）且模块已就绪</string>
     <string name="err_refresh_failed">刷新失败</string>
     <string name="err_operation_failed">操作失败</string>
     <string name="notify_mode_switched">出站模式已切换为 %1$s</string>

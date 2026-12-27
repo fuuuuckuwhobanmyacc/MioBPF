@@ -47,10 +47,10 @@
     <string name="sub_updated">Updated %1$s</string>
     <string name="sub_update_now">Update subscription</string>
     <string name="sub_other_enabled">%1$d more enabled subscriptions</string>
-    <string name="warn_no_root">Root not granted: allow MioBPF to use Root in KernelSU / APatch / Magisk, then tap here to re-check</string>
+    <string name="warn_no_root">Core unavailable: make sure the daemon is running, or allow MioBPF to use Root in KernelSU / APatch / Magisk, then tap here to re-check</string>
     <string name="warn_no_module">MioBPF module not found (/data/adb/modules/mihomo-ebpf): flash the module and reboot first</string>
     <string name="root_dialog_title">Root permission required</string>
-    <string name="root_dialog_body">MioBPF needs Root permission to manage the core and subscriptions.\n\nKernelSU / APatch users: enable superuser for MioBPF manually in the manager → superuser; Magisk users: tap the button below to trigger the authorization prompt.</string>
+    <string name="root_dialog_body">MioBPF manages the core and subscriptions via the resident daemon and needs no Root; Root is only required for the su fallback when the daemon is unreachable.\n\nKernelSU / APatch users: enable superuser for MioBPF manually in the manager → superuser; Magisk users: tap the button below to trigger the authorization prompt.</string>
     <string name="root_dialog_body_nosu">No Root environment detected (su not found). MioBPF requires a rooted device: complete Root and flash the MioBPF module first.</string>
     <string name="root_dialog_retry">Request / re-check</string>
     <string name="root_checking">Waiting for authorization…</string>
@@ -233,9 +233,9 @@
     <string name="notify_root_granted_no_module">Root granted, but the MioBPF module was not detected: flash the module and reboot</string>
     <string name="notify_root_not_granted_kernelsu">Root still not granted: enable superuser for MioBPF in the KernelSU / APatch manager</string>
     <string name="notify_root_env_missing">No Root environment detected (su not found): get Root first and flash the MioBPF module</string>
-    <string name="notify_need_root">Grant MioBPF Root permission first</string>
+    <string name="notify_need_root">Core unavailable: make sure the daemon is running, or grant MioBPF Root permission</string>
     <string name="notify_need_module">The MioBPF module was not detected: flash it and reboot first</string>
-    <string name="notify_need_root_module_ready">Grant Root permission and make sure the module is ready first</string>
+    <string name="notify_need_root_module_ready">Make sure the core is available (daemon running or Root granted) and the module is ready first</string>
     <string name="err_refresh_failed">Refresh failed</string>
     <string name="err_operation_failed">Operation failed</string>
     <string name="notify_mode_switched">Outbound mode switched to %1$s</string>
