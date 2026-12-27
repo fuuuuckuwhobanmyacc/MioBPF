@@ -99,19 +99,29 @@ func cmdRulesWithStdin(args []string, stdin io.Reader) (any, error) {
 		if rerr != nil {
 			return nil, rerr
 		}
-		regionInfo := map[string]any{"code": region, "selected": region != "", "providers": []any{}}
-		if region != "" {
-			provs := []any{}
-			for _, s := range regionx.Providers(region) {
-				provs = append(provs, map[string]any{
-					"name":     s.Name,
-					"url":      redact.String(s.URL),
-					"behavior": s.Behavior,
-					"present":  fsx.Exists(p.RuleFile(s.Name)),
-				})
-			}
-			regionInfo["providers"] = provs
-			regionInfo["ip_provider"] = regionx.IPProvider(region)
+		// The controller shows only the ACTIVE region's rule-sets (task #047 fix
+		// round): when no region is selected the effective region is the cn
+		// default, so report the effective region's providers and let the UI
+		// filter the on-disk file list by these names. `code`/`selected` keep the
+		// raw persisted state (empty code = never selected).
+		effective := region
+		if effective == "" {
+			effective = "cn"
+		}
+		provs := []any{}
+		for _, s := range regionx.Providers(effective) {
+			provs = append(provs, map[string]any{
+				"name":     s.Name,
+				"url":      redact.String(s.URL),
+				"behavior": s.Behavior,
+				"present":  fsx.Exists(p.RuleFile(s.Name)),
+			})
+		}
+		regionInfo := map[string]any{
+			"code":        region,
+			"selected":    region != "",
+			"providers":   provs,
+			"ip_provider": regionx.IPProvider(effective),
 		}
 		return obj(map[string]any{"sources": srcOut, "files": fileOut, "auto_update": rulesx.AutoUpdateStatus(p), "region": regionInfo}), nil
 	case "auto-update":

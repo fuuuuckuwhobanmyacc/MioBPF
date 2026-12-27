@@ -100,6 +100,38 @@ func TestRulesListIncludesRegion(t *testing.T) {
 	}
 }
 
+// TestRulesListDefaultRegionProviders verifies that with no region selected,
+// `rules list` reports the cn DEFAULT region's providers (the controller filters
+// the on-disk rule-file list by these names, so the cn files show by default).
+func TestRulesListDefaultRegionProviders(t *testing.T) {
+	setAutostartTestEnv(t)
+	got, err := cmdRules([]string{"list"})
+	if err != nil {
+		t.Fatalf("rules list: %v", err)
+	}
+	m := got.(map[string]any)
+	region, ok := m["region"].(map[string]any)
+	if !ok || region["code"] != "" || region["selected"] != false {
+		t.Fatalf("rules list region = %v, want code=\"\"/selected=false", m["region"])
+	}
+	provs, _ := region["providers"].([]any)
+	if len(provs) != 2 {
+		t.Fatalf("default providers = %v, want 2 (cn_ip, cn_domain)", provs)
+	}
+	set := map[string]bool{}
+	for _, p := range provs {
+		pm, _ := p.(map[string]any)
+		n, _ := pm["name"].(string)
+		set[n] = true
+	}
+	if !set["cn_ip"] || !set["cn_domain"] {
+		t.Fatalf("default providers = %v, want cn_ip+cn_domain", provs)
+	}
+	if region["ip_provider"] != "cn_ip" {
+		t.Fatalf("ip_provider = %v, want cn_ip", region["ip_provider"])
+	}
+}
+
 // TestApplyRegionRollbackOnBuildFailure verifies that when the merged config
 // cannot be built (here: no core binary for `mihomo -t`), the region switch is
 // rolled back: region.json and the freshly written rule files are removed so the

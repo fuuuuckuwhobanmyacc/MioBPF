@@ -397,7 +397,11 @@ class ModuleRepository(private val app: Context) {
             ipProvider = regionObj?.optString("ip_provider", "") ?: "",
             providerNames = providerNames,
         )
-        return RulesListResult(files, sources, auto, region)
+        // Task #047 fix: the rules screen shows only the ACTIVE region's rule-sets.
+        // The CLI reports the effective region's provider names (cn default when
+        // none selected); keep only those files so a selected region (e.g. ru)
+        // hides the cn fallback files.
+        return RulesListResult(filterRulesByRegion(files, providerNames), sources, auto, region)
     }
 
     suspend fun rulesSetAutoUpdate(enabled: Boolean) {
@@ -661,4 +665,16 @@ class ModuleRepository(private val app: Context) {
         for (i in 0 until a.length()) out.add(a.optInt(i, 0))
         return out
     }
+}
+
+/**
+ * Task #047 fix: keep only the rule files belonging to the active direct-connect
+ * region. `providerNames` is the effective region's provider list from `rules list`
+ * (the cn default when no region was selected); an empty list keeps everything
+ * (defensive fallback for an unexpected CLI shape).
+ */
+internal fun filterRulesByRegion(files: List<RuleFileInfo>, providerNames: List<String>): List<RuleFileInfo> {
+    if (providerNames.isEmpty()) return files
+    val keep = providerNames.toSet()
+    return files.filter { it.name in keep }
 }

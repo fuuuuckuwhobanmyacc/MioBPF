@@ -128,20 +128,69 @@ fi
 chmod 600 "$DATA/config/base.yaml" 2>/dev/null
 
 # 5) 任务 #047：直连旁路地区选择（安装期）。
-#    有 TTY 时交互选择，否则默认 cn；只下载/落盘所选地区（cn 为内置默认，无需下载）。
-#    说明：Magisk/KernelSU/APatch 安装 shell 无音量键输入通道，交互路径用 TTY 提示实现；
-#    非交互（常见安装器）直接默认 cn。也可用 MIHOMO_BYPASS_REGION 环境变量预置。
+#    优先级：MIHOMO_BYPASS_REGION 预置 > 音量键选择（getevent 读 /dev/input，
+#    不依赖 TTY；音量+/音量- 循环切换预置地区，窗口超时未按键则默认 cn）>
+#    TTY 交互（read，无音量键设备时回落）> 默认 cn。只下载/落盘所选地区
+#    （cn 为内置默认，无需下载）。音量键窗口时长可用 MIHOMO_REGION_PICK_SECS 覆盖。
+REGION_PRESETS="cn ru ir mm tm by pk"
+
+# 返回第一个上报音量键的输入设备路径；无则非零退出。
+find_volume_dev() {
+  for e in /dev/input/event*; do
+    [ -r "$e" ] || continue
+    if getevent -i "$e" 2>/dev/null | grep -q "KEY_VOLUMEUP"; then
+      echo "$e"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# 在 $secs 窗口内监听音量键事件：音量+ 向后、音量- 向前循环预置列表；
+# 窗口结束（超时）提交当前选择；全程未按键 → cn（默认）。仅输出所选地区码。
+pick_region_volume() {
+  dev="$1"
+  secs="${MIHOMO_REGION_PICK_SECS:-10}"
+  tmp="${MIHOMO_TMPDIR:-/data/local/tmp}/mihomo-region-events.$$"
+  timeout "$secs" getevent -ql "$dev" >"$tmp" 2>/dev/null &
+  gpid=$!
+  wait "$gpid" 2>/dev/null
+  ups=$(grep -c "KEY_VOLUMEUP" "$tmp" 2>/dev/null)
+  downs=$(grep -c "KEY_VOLUMEDOWN" "$tmp" 2>/dev/null)
+  rm -f "$tmp" 2>/dev/null
+  case "$ups" in ''|*[!0-9]*) ups=0 ;; esac
+  case "$downs" in ''|*[!0-9]*) downs=0 ;; esac
+  n=0
+  for r in $REGION_PRESETS; do n=$((n+1)); done
+  delta=$(( (ups - downs) % n ))
+  [ "$delta" -lt 0 ] && delta=$(( delta + n ))
+  i=0
+  for r in $REGION_PRESETS; do
+    if [ "$i" -eq "$delta" ]; then echo "$r"; return 0; fi
+    i=$(( i + 1 ))
+  done
+  echo "cn"
+}
+
 if [ -x "$MODDIR/bin/mihomoctl" ]; then
   REGION="${MIHOMO_BYPASS_REGION:-}"
-  if [ -z "$REGION" ] && [ -t 0 ]; then
-    ui_print "- 选择直连旁路地区（默认 cn）:"
-    ui_print "  1) cn  2) ru  3) ir  4) mm  5) tm  6) by  7) pk"
-    CHOSEN=""
-    if read -r -t 15 CHOSEN; then
-      case "$CHOSEN" in
-        1|cn) REGION="cn" ;; 2|ru) REGION="ru" ;; 3|ir) REGION="ir" ;;
-        4|mm) REGION="mm" ;; 5|tm) REGION="tm" ;; 6|by) REGION="by" ;; 7|pk) REGION="pk" ;;
-      esac
+  if [ -z "$REGION" ]; then
+    VDEV="$(find_volume_dev 2>/dev/null || true)"
+    if [ -n "$VDEV" ] && command -v getevent >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
+      ui_print "- 音量键选择直连地区（${MIHOMO_REGION_PICK_SECS:-10}s 内按 音量+/音量- 切换，超时默认 cn）:"
+      ui_print "  $REGION_PRESETS"
+      REGION="$(pick_region_volume "$VDEV")"
+      ui_print "- 地区选择（音量键）: ${REGION}"
+    elif [ -t 0 ]; then
+      ui_print "- 选择直连旁路地区（默认 cn）:"
+      ui_print "  1) cn  2) ru  3) ir  4) mm  5) tm  6) by  7) pk"
+      CHOSEN=""
+      if read -r -t 15 CHOSEN; then
+        case "$CHOSEN" in
+          1|cn) REGION="cn" ;; 2|ru) REGION="ru" ;; 3|ir) REGION="ir" ;;
+          4|mm) REGION="mm" ;; 5|tm) REGION="tm" ;; 6|by) REGION="by" ;; 7|pk) REGION="pk" ;;
+        esac
+      fi
     fi
   fi
   [ -z "$REGION" ] && REGION="cn"
