@@ -107,7 +107,7 @@ func IsRunning(p paths.Paths) (bool, int) {
 	if pid <= 0 {
 		return false, 0
 	}
-	if !Alive(pid) {
+	if !Alive(pid) || !pidIdentity(pid, p.CoreBin) {
 		_ = os.Remove(p.PidFile())
 		return false, 0
 	}
