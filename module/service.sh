@@ -20,13 +20,13 @@ LOG_KEEP=3
 # live file for the next append.
 rotate_log() {
   mkdir "$LOG.rotate.lock" 2>/dev/null || return 0
-  trap 'rmdir "$LOG.rotate.lock" 2>/dev/null' RETURN 2>/dev/null
   [ -f "$LOG" ] || { rmdir "$LOG.rotate.lock" 2>/dev/null; return 0; }
   size="$(wc -c < "$LOG" 2>/dev/null | tr -d ' ')"
-  case "$size" in ''|*[!0-9]*) return 0;; esac
-  [ "$size" -lt "$LOG_MAX_BYTES" ] && return 0
+  case "$size" in ''|*[!0-9]*) rmdir "$LOG.rotate.lock" 2>/dev/null; return 0;; esac
+  [ "$size" -lt "$LOG_MAX_BYTES" ] && { rmdir "$LOG.rotate.lock" 2>/dev/null; return 0; }
   if [ "$LOG_KEEP" -le 1 ]; then
     : > "$LOG"
+    rmdir "$LOG.rotate.lock" 2>/dev/null
     return 0
   fi
   i=$((LOG_KEEP - 1))
