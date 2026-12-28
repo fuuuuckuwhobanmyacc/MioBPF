@@ -7,7 +7,7 @@ English | [中文](README.md) | [Русский](README.ru.md)
 [![Release](https://img.shields.io/github/v/release/fuuuuckuwhobanmyacc/MioBPF)](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/latest)
 [![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue)](LICENSE)
 
-No VPN, no TUN device: MioBPF uses eBPF to take over TCP/UDP and DNS traffic at the kernel level. Domestic (Chinese) traffic goes direct, overseas traffic goes through your proxy. Subscription management, smart routing, per-app policies and a status-bar quick tile are built in.
+No VPN, no TUN device: MioBPF uses eBPF to take over TCP/UDP and DNS traffic at the kernel level. Local traffic for your selected region (cn/ru/ir/mm/tm/by/pk) bypasses the proxy, other traffic goes through your proxy. Subscription management, smart routing, per-app policies and a status-bar quick tile are built in.
 
 - Module display name: `MioBPF` · Magisk module id: `mihomo-ebpf` (compatible with existing installs)
 - Current version: **module v3.1.0** (bundled controller v3.1.0, versionCode 20261283, same version number as the module; release-signed, same certificate as v2.1.1) · [version history](CHANGELOG.en.md)
