@@ -19,7 +19,9 @@ LOG_KEEP=3
 # only generations retained; exceeding the hard cap never leaves an oversized
 # live file for the next append.
 rotate_log() {
-  [ -f "$LOG" ] || return 0
+  mkdir "$LOG.rotate.lock" 2>/dev/null || return 0
+  trap 'rmdir "$LOG.rotate.lock" 2>/dev/null' RETURN 2>/dev/null
+  [ -f "$LOG" ] || { rmdir "$LOG.rotate.lock" 2>/dev/null; return 0; }
   size="$(wc -c < "$LOG" 2>/dev/null | tr -d ' ')"
   case "$size" in ''|*[!0-9]*) return 0;; esac
   [ "$size" -lt "$LOG_MAX_BYTES" ] && return 0
@@ -37,6 +39,7 @@ rotate_log() {
   mv -f "$LOG" "$LOG.1" 2>/dev/null
   : > "$LOG"
   chmod 600 "$LOG" 2>/dev/null
+  rmdir "$LOG.rotate.lock" 2>/dev/null
   return 0
 }
 log() {
