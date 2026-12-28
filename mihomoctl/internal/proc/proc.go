@@ -119,7 +119,7 @@ func waitHealthy(ctx context.Context, p paths.Paths, pid int, timeout time.Durat
 	client := Client(p)
 	backoff := 25 * time.Millisecond
 	for {
-		if !Alive(pid) {
+		if !Alive(pid) || !pidIdentity(pid, p.CoreBin) {
 			return "", fmt.Errorf("core exited during startup")
 		}
 		cctx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
