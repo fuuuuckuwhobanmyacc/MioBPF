@@ -107,7 +107,7 @@ func IsRunning(p paths.Paths) (bool, int) {
 	if pid <= 0 {
 		return false, 0
 	}
-	if !Alive(pid) || !pidIdentity(pid, p.CoreBin) {
+	if !Alive(pid) {
 		_ = os.Remove(p.PidFile())
 		return false, 0
 	}
@@ -119,7 +119,7 @@ func waitHealthy(ctx context.Context, p paths.Paths, pid int, timeout time.Durat
 	client := Client(p)
 	backoff := 25 * time.Millisecond
 	for {
-		if !Alive(pid) || !pidIdentity(pid, p.CoreBin) {
+		if !Alive(pid) {
 			return "", fmt.Errorf("core exited during startup")
 		}
 		cctx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
@@ -345,7 +345,7 @@ func stopLocked(p paths.Paths) (*StopResult, error) {
 	deadline := time.Now().Add(5 * time.Second)
 	backoff := 20 * time.Millisecond
 	for time.Now().Before(deadline) {
-		if !Alive(pid) || !pidIdentity(pid, p.CoreBin) {
+		if !Alive(pid) {
 			break
 		}
 		time.Sleep(backoff)
