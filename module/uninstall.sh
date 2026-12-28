@@ -47,6 +47,7 @@ else
   fi
 fi
 
+case "$RT" in ""|"/"|"/dev"|"/data"|"/data/adb") echo "uninstall: refusing unsafe runtime path: $RT" >&2; exit 1;; */mihomo-ebpf) ;; *) echo "uninstall: refusing unexpected runtime path: $RT" >&2; exit 1;; esac
 rm -rf "$RT"
 
 if [ "${MIHOMO_UNINSTALL_KEEP_DATA:-0}" = "1" ]; then
