@@ -131,6 +131,7 @@ func setBypassRuleSet(lm map[string]any, provider string) {
 		}
 	}
 }
+
 // injectRegionDNS rewrites the direct-side DNS for a non-cn region. The
 // static dns.yaml defaults are cn-flavored; without this, an overseas user
 // who switched the bypass region would still resolve node domains through
