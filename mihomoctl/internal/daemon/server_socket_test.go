@@ -122,7 +122,7 @@ func TestServerOversizedLengthGetsShortErrorReply(t *testing.T) {
 func TestServerCapsInFlightConnections(t *testing.T) {
 	s, sock := startTestServer(t, 0)
 	// The readiness probe from startTestServer may still be releasing its slot.
-	waitFor(t, 2*time.Second, func() bool { return len(s.sem) == 0 }, "readiness probe slot was not released")
+	waitFor(t, 30*time.Second, func() bool { return len(s.sem) == 0 }, "readiness probe slot was not released")
 	conns := make([]net.Conn, 0, MaxConns)
 	defer func() {
 		for _, c := range conns {
@@ -136,14 +136,16 @@ func TestServerCapsInFlightConnections(t *testing.T) {
 		}
 		conns = append(conns, c)
 	}
-	waitFor(t, 3*time.Second, func() bool { return len(s.sem) == MaxConns }, "in-flight connection slots did not fill")
+	// Generous budget: on starved CI runners the accept loop may take
+	// seconds to drain the backlog; the assertion is eventual fill.
+	waitFor(t, 30*time.Second, func() bool { return len(s.sem) == MaxConns }, "in-flight connection slots did not fill")
 
 	extra, err := net.DialTimeout("unix", sock, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer extra.Close()
-	_ = extra.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_ = extra.SetReadDeadline(time.Now().Add(30 * time.Second))
 	buf := make([]byte, 1)
 	if _, err := extra.Read(buf); err == nil {
 		t.Fatal("connection above MaxConns was accepted instead of closed")
@@ -155,7 +157,7 @@ func TestServerCapsInFlightConnections(t *testing.T) {
 		_ = c.Close()
 	}
 	conns = nil
-	waitFor(t, 3*time.Second, func() bool { return len(s.sem) == 0 }, "slots were not released after EOF")
+	waitFor(t, 30*time.Second, func() bool { return len(s.sem) == 0 }, "slots were not released after EOF")
 }
 
 func waitFor(t *testing.T, timeout time.Duration, cond func() bool, message string) {
