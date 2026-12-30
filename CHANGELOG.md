@@ -2,7 +2,15 @@
 
 [English](CHANGELOG.en.md) | 中文
 
-> 版本历史全量自 README.md 移入（2026-12-27，任务包 #038 README 瘦身）。当前版本 **v3.1.0**；各版本完整变更、验证与下载校验见条目内链接的 docs/release-notes-*.md 或 GitHub Release，发布包见 [GitHub Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases)。
+> 版本历史全量自 README.md 移入（2026-12-27，任务包 #038 README 瘦身）。当前版本 **v3.1.1**；各版本完整变更、验证与下载校验见条目内链接的 docs/release-notes-*.md 或 GitHub Release，发布包见 [GitHub Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases)。
+
+## v3.1.1 更新说明
+
+> **升级前必读**：与 v3.1.0 同一正式发布签名，可直接刷入，配置、订阅、规则与 App 数据保留，控制器自动升级到 3.1.1（versionCode 20261284）。无破坏性改动。
+
+- **冷启动异步测速预热**：核心全新启动/重启后，后台对当前选择的具体节点做 delay test 预热（Smart 跳过、不切节点），缓解长闲置后首次连接需手动测速的问题。
+- **DNS 地区化**：非 cn 旁路区域的直连侧 DNS 不再写死国内解析（223.5.5.5/119.29.29.29、AliDNS/DNSPod DoH），改用 1.1.1.1/8.8.8.8 与 Cloudflare/Google 直连 DoH；用户自定义解析器保留，cn 行为不变。
+- **修复**：日志轮转竞态（L5）、waitHealthy 身份误判回退（L7，保留 IsRunning PID 复用保护）、uninstall.sh RT 危险路径校验（L8）；CI 绿（Linux 测试与 txn ENOTDIR 回滚修复）。
 
 ## v3.1.0 更新说明
 
