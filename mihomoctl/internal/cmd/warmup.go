@@ -109,15 +109,28 @@ func runWarmup() int {
 		_, hasAll := info["all"]
 		return now, hasAll, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	var proxy map[string]any
-	err := client.GetJSON(ctx, "/proxies/PROXY", nil, &proxy)
-	cancel()
-	if err != nil {
-		warmupLog(p, "skip: read PROXY selection failed: %v", err)
-		return 0
+	// First read can 404 on a true cold start: controller API is up but
+	// the PROXY group is not loaded yet. Poll like the settle loop.
+	var selected string
+	for poll := 0; ; poll++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		var proxy map[string]any
+		err := client.GetJSON(ctx, "/proxies/PROXY", nil, &proxy)
+		cancel()
+		if err == nil {
+			selected, _ = proxy["now"].(string)
+			break
+		}
+		if poll >= warmupSettlePolls {
+			warmupLog(p, "skip: read PROXY selection failed: %v", err)
+			return 0
+		}
+		time.Sleep(warmupSettleWait)
+		if running, _ := proc.IsRunning(p); !running {
+			warmupLog(p, "abort: core stopped while waiting for PROXY group")
+			return 0
+		}
 	}
-	selected, _ := proxy["now"].(string)
 	target, err := resolveWarmupTarget(selected, fetch)
 	if err != nil {
 		warmupLog(p, "skip: resolve selection %q failed: %v", selected, err)
