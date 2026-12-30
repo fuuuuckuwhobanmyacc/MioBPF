@@ -14,7 +14,9 @@ import (
 //   - injects the region's rule-providers (type file, format mrs, absolute path),
 //   - overrides every listener's bypass-rule-set with the region's ipcidr
 //     provider (single-region replacement: the default cn BPF bypass is removed),
-//   - appends the region's DIRECT rule-set rules just before the trailing MATCH.
+//   - appends the region's DIRECT rule-set rules just before the trailing MATCH,
+//   - regionalizes the direct-side DNS (bootstrap/proxy-server resolvers and
+//     direct DoH policy) so overseas regions stop using the cn defaults.
 //
 // When no region is selected, or cn is selected, nothing is injected: the static
 // defaults (inbound.yaml `bypass-rule-set: [cn_ip]`, rules.yaml cn rules) stay in
@@ -30,6 +32,7 @@ func injectRegionRules(merged map[string]any, p paths.Paths) ([]string, error) {
 	if region == "" || region == "cn" {
 		return nil, nil
 	}
+	injectRegionDNS(merged, region)
 	specs := regionx.Providers(region)
 	ipProvider := regionx.IPProvider(region)
 	var warnings []string
@@ -127,4 +130,73 @@ func setBypassRuleSet(lm map[string]any, provider string) {
 			sub["bypass-rule-set"] = []any{provider}
 		}
 	}
+}
+// injectRegionDNS rewrites the direct-side DNS for a non-cn region. The
+// static dns.yaml defaults are cn-flavored; without this, an overseas user
+// who switched the bypass region would still resolve node domains through
+// plaintext 223.5.5.5/119.29.29.29 and direct domains through AliDNS/DNSPod
+// DoH. Only the known cn defaults are rewritten: a user custom.yaml that
+// deliberately sets its own resolvers keeps them, except the exact cn
+// default DoH pair in nameserver-policy (injected for custom direct rules),
+// which follows the region. The #PROXY overseas DoH in nameserver and the
+// Play policy entries are untouched.
+func injectRegionDNS(merged map[string]any, region string) {
+	dns, ok := merged["dns"].(map[string]any)
+	if !ok {
+		return
+	}
+	bootstrap := regionx.BootstrapDNS(region)
+	for _, key := range []string{"default-nameserver", "proxy-server-nameserver"} {
+		if isStringList(dns[key], regionx.BootstrapDNS("cn")) {
+			dns[key] = toAnyList(bootstrap)
+		}
+	}
+	policy, _ := dns["nameserver-policy"].(map[string]any)
+	if policy == nil {
+		policy = map[string]any{}
+		dns["nameserver-policy"] = policy
+	}
+	// cn_domain no longer decides direct routing outside cn; its domestic
+	// DoH policy goes away with it.
+	delete(policy, "rule-set:cn_domain")
+	// Custom direct rules were injected earlier with the cn DoH pair.
+	for key, value := range policy {
+		if isStringList(value, regionx.DirectDoH("cn")) {
+			policy[key] = toAnyList(regionx.DirectDoH(region))
+		}
+	}
+	// The region's own domain rule-sets resolve via direct overseas DoH so
+	// local domains get local CDN answers.
+	for _, spec := range regionx.Providers(region) {
+		if spec.Behavior != "domain" {
+			continue
+		}
+		key := "rule-set:" + spec.Name
+		if _, exists := policy[key]; !exists {
+			policy[key] = toAnyList(regionx.DirectDoH(region))
+		}
+	}
+}
+
+func toAnyList(items []string) []any {
+	out := make([]any, len(items))
+	for i, item := range items {
+		out[i] = item
+	}
+	return out
+}
+
+// isStringList reports whether value is a YAML list of exactly want, in order.
+func isStringList(value any, want []string) bool {
+	list, ok := value.([]any)
+	if !ok || len(list) != len(want) {
+		return false
+	}
+	for i, item := range list {
+		s, ok := item.(string)
+		if !ok || s != want[i] {
+			return false
+		}
+	}
+	return true
 }

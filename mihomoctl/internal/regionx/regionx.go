@@ -178,3 +178,31 @@ func SaveRegion(p paths.Paths, code string) error {
 	data = append(data, '\n')
 	return fsx.AtomicWriteFile(p.RulesRegionState(), data, 0o600)
 }
+
+// DNS upstreams per region. The static defaults in module/defaults/dns.yaml
+// are cn-flavored (AliDNS/DNSPod); for any other region the direct-side DNS
+// must not keep asking Chinese resolvers — node-domain bootstrap queries
+// would travel in plaintext to 223.5.5.5/119.29.29.29, which is slow from
+// overseas and may be blocked or hijacked in the very regions the bypass
+// presets target. cn (and no selection) keeps the historical defaults so an
+// upgrade never changes behavior for existing users.
+
+// BootstrapDNS returns the plain-IP resolvers used for default-nameserver,
+// proxy-server-nameserver and the core-stopped subscription fallback.
+func BootstrapDNS(code string) []string {
+	if Normalize(code) == "" || Normalize(code) == "cn" {
+		return []string{"223.5.5.5", "119.29.29.29"}
+	}
+	return []string{"1.1.1.1", "8.8.8.8"}
+}
+
+// DirectDoH returns the DoH upstreams for domains routed DIRECT (region
+// domain rule-sets and user direct rules). Overseas regions use
+// Cloudflare/Google without the #PROXY suffix so local domains resolve to
+// local CDN answers over a direct connection.
+func DirectDoH(code string) []string {
+	if Normalize(code) == "" || Normalize(code) == "cn" {
+		return []string{"https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"}
+	}
+	return []string{"https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query"}
+}

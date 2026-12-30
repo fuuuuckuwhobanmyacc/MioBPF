@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"mihomoctl/internal/androidnet"
+	"mihomoctl/internal/paths"
+	"mihomoctl/internal/regionx"
 )
 
 const (
@@ -22,13 +24,24 @@ const (
 	androidDNSDialTimeout    = 1 * time.Second
 )
 
-// publicFallbackDNSServers mirrors config/dns.yaml default-nameserver. It is
-// consulted only on Android with the core stopped, when dumpsys-provided
-// servers are missing or unusable, so the pure-Go resolver never has to fall
-// back to the dead loopback:53 address.
-var publicFallbackDNSServers = []netip.Addr{
-	netip.MustParseAddr("223.5.5.5"),
-	netip.MustParseAddr("119.29.29.29"),
+// publicFallbackDNSServers mirrors the region's bootstrap DNS (the same set
+// configx writes into default-nameserver). It is consulted only on Android
+// with the core stopped, when dumpsys-provided servers are missing or
+// unusable, so the pure-Go resolver never has to fall back to the dead
+// loopback:53 address. A corrupt region state degrades to the cn defaults
+// rather than failing resolution outright.
+func publicFallbackDNSServers(p paths.Paths) []netip.Addr {
+	region, err := regionx.LoadRegion(p)
+	if err != nil {
+		region = ""
+	}
+	var out []netip.Addr
+	for _, server := range regionx.BootstrapDNS(region) {
+		if ip, perr := netip.ParseAddr(server); perr == nil {
+			out = append(out, ip)
+		}
+	}
+	return out
 }
 
 // isAndroidHost reports whether this process runs on Android. A statically

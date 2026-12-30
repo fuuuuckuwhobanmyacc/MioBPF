@@ -40,7 +40,7 @@ type coreDirectResolver struct {
 
 func (r *coreDirectResolver) lookupIP(ctx context.Context, host string) ([]netip.Addr, error) {
 	if running, _ := proc.IsRunning(r.p); !running {
-		return lookupSystemAddrs(ctx, host)
+		return lookupSystemAddrs(ctx, host, r.p)
 	}
 	ips, err := r.lookupViaCore(ctx, host)
 	if err == nil {
@@ -52,7 +52,7 @@ func (r *coreDirectResolver) lookupIP(ctx context.Context, host string) ([]netip
 	if running, _ := proc.IsRunning(r.p); running {
 		return nil, err
 	}
-	sysIPs, sysErr := lookupSystemAddrs(ctx, host)
+	sysIPs, sysErr := lookupSystemAddrs(ctx, host, r.p)
 	if sysErr != nil {
 		return nil, fmt.Errorf("core DNS failed (%v); core stopped and system DNS failed: %w", err, sysErr)
 	}
@@ -155,14 +155,14 @@ func lookupCoreDNSFamily(ctx context.Context, client *apix.Client, host, qtype s
 	return nil, fmt.Errorf("%s CNAME chain exceeded %d hops", qtype, maxCNAMEHops)
 }
 
-func lookupSystemAddrs(ctx context.Context, host string) ([]netip.Addr, error) {
+func lookupSystemAddrs(ctx context.Context, host string, p paths.Paths) ([]netip.Addr, error) {
 	// On Android, net.DefaultResolver has no /etc/resolv.conf and falls back to
 	// loopback:53, which is dead while the core is stopped. Its "default
 	// resolver" branch is therefore never a usable fallback there: query the
 	// real network DNS and the public bootstrap servers directly instead.
 	if isAndroidHost() {
 		servers := androidSystemDNSServers(ctx)
-		ips, err := lookupAndroidSystemAddrs(ctx, host, servers, lookupViaAndroidDNSServer)
+		ips, err := lookupAndroidSystemAddrs(ctx, host, servers, publicFallbackDNSServers(p), lookupViaAndroidDNSServer)
 		if err != nil {
 			return nil, fmt.Errorf("system DNS lookup %q: %w", host, err)
 		}
@@ -186,8 +186,8 @@ func lookupSystemAddrs(ctx context.Context, host string) ([]netip.Addr, error) {
 // the public bootstrap servers. All candidates are queried concurrently so a
 // slow system server cannot starve the public fallback. Keeping this as a
 // separate function makes the fallback chain testable without an Android host.
-func lookupAndroidSystemAddrs(ctx context.Context, host string, servers []netip.Addr, lookup systemServerLookup) ([]netip.Addr, error) {
-	candidates := dedupeAddrs(append(append([]netip.Addr(nil), servers...), publicFallbackDNSServers...))
+func lookupAndroidSystemAddrs(ctx context.Context, host string, servers, fallback []netip.Addr, lookup systemServerLookup) ([]netip.Addr, error) {
+	candidates := dedupeAddrs(append(append([]netip.Addr(nil), servers...), fallback...))
 	return lookupWithSystemDNSServers(ctx, host, candidates, lookup)
 }
 

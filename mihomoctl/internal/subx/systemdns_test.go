@@ -10,6 +10,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"mihomoctl/internal/paths"
+	"mihomoctl/internal/regionx"
 )
 
 func TestParseAndroidDNSServers(t *testing.T) {
@@ -180,6 +183,7 @@ func TestLookupWithSystemDNSServersSlowFirstDoesNotStarve(t *testing.T) {
 // network-provided DNS list is empty (e.g. dumpsys failed) and only the public
 // bootstrap servers can answer.
 func TestLookupAndroidSystemAddrsPublicDNSFallback(t *testing.T) {
+	cnFallback := publicFallbackDNSServers(paths.Paths{DataDir: t.TempDir()})
 	var queried []string
 	var mu sync.Mutex
 	lookup := func(_ context.Context, _ string, server netip.Addr) ([]netip.Addr, error) {
@@ -187,12 +191,12 @@ func TestLookupAndroidSystemAddrsPublicDNSFallback(t *testing.T) {
 		queried = append(queried, server.String())
 		mu.Unlock()
 		// Only the two public bootstrap servers answer.
-		if server == publicFallbackDNSServers[0] {
+		if server == cnFallback[0] {
 			return []netip.Addr{netip.MustParseAddr("203.0.113.20")}, nil
 		}
 		return nil, errors.New("unreachable")
 	}
-	ips, err := lookupAndroidSystemAddrs(context.Background(), "sub.invalid", nil, lookup)
+	ips, err := lookupAndroidSystemAddrs(context.Background(), "sub.invalid", nil, cnFallback, lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,12 +205,13 @@ func TestLookupAndroidSystemAddrsPublicDNSFallback(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(queried) != len(publicFallbackDNSServers) {
+	if len(queried) != len(cnFallback) {
 		t.Fatalf("queried = %v, want both public DNS servers", queried)
 	}
 }
 
 func TestLookupAndroidSystemAddrsDedupesPublicServer(t *testing.T) {
+	cnFallback := publicFallbackDNSServers(paths.Paths{DataDir: t.TempDir()})
 	// If the network already advertises a public bootstrap server it must not
 	// be queried twice.
 	var mu sync.Mutex
@@ -217,8 +222,8 @@ func TestLookupAndroidSystemAddrsDedupesPublicServer(t *testing.T) {
 		mu.Unlock()
 		return []netip.Addr{netip.MustParseAddr("203.0.113.30")}, nil
 	}
-	servers := []netip.Addr{publicFallbackDNSServers[0], netip.MustParseAddr("192.0.2.53")}
-	ips, err := lookupAndroidSystemAddrs(context.Background(), "sub.invalid", servers, lookup)
+	servers := []netip.Addr{cnFallback[0], netip.MustParseAddr("192.0.2.53")}
+	ips, err := lookupAndroidSystemAddrs(context.Background(), "sub.invalid", servers, cnFallback, lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,8 +232,21 @@ func TestLookupAndroidSystemAddrsDedupesPublicServer(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	want := len(servers) + len(publicFallbackDNSServers) - 1 // one duplicate
+	want := len(servers) + len(cnFallback) - 1 // one duplicate
 	if count != want {
 		t.Fatalf("queried %d servers, want %d (deduped)", count, want)
+	}
+}
+
+func TestPublicFallbackDNSServersFollowsRegion(t *testing.T) {
+	p := paths.Paths{DataDir: t.TempDir()}
+	if got := fmt.Sprint(publicFallbackDNSServers(p)); got != "[223.5.5.5 119.29.29.29]" {
+		t.Fatalf("no region fallback = %s, want cn defaults", got)
+	}
+	if err := regionx.SaveRegion(p, "ru"); err != nil {
+		t.Fatalf("SaveRegion: %v", err)
+	}
+	if got := fmt.Sprint(publicFallbackDNSServers(p)); got != "[1.1.1.1 8.8.8.8]" {
+		t.Fatalf("ru fallback = %s, want overseas bootstrap", got)
 	}
 }

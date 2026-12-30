@@ -180,3 +180,70 @@ func TestInjectRegionRulesCorruptState(t *testing.T) {
 		t.Fatalf("corrupt region.json should fail the build, not be guessed")
 	}
 }
+func TestInjectRegionDNSRegionalizesDirectSide(t *testing.T) {
+	p := paths.Paths{DataDir: t.TempDir()}
+	if err := regionx.SaveRegion(p, "ru"); err != nil {
+		t.Fatalf("SaveRegion: %v", err)
+	}
+	merged := regionTestConfig()
+	merged["dns"] = map[string]any{
+		"default-nameserver":      []any{"223.5.5.5", "119.29.29.29"},
+		"proxy-server-nameserver": []any{"223.5.5.5", "119.29.29.29"},
+		"nameserver":              []any{"https://dns.google/dns-query#PROXY"},
+		"nameserver-policy": map[string]any{
+			"rule-set:cn_domain": []any{"https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"},
+			"+.example.com":      []any{"https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"},
+			"+.googleapis.com":   []any{"https://dns.google/dns-query#PROXY"},
+		},
+	}
+	if _, err := injectRegionRules(merged, p); err != nil {
+		t.Fatalf("injectRegionRules: %v", err)
+	}
+	dns := merged["dns"].(map[string]any)
+	for _, key := range []string{"default-nameserver", "proxy-server-nameserver"} {
+		if !isStringList(dns[key], []string{"1.1.1.1", "8.8.8.8"}) {
+			t.Errorf("%s = %v, want overseas bootstrap", key, dns[key])
+		}
+	}
+	if !isStringList(dns["nameserver"], []string{"https://dns.google/dns-query#PROXY"}) {
+		t.Errorf("nameserver should stay #PROXY DoH, got %v", dns["nameserver"])
+	}
+	policy := dns["nameserver-policy"].(map[string]any)
+	if _, ok := policy["rule-set:cn_domain"]; ok {
+		t.Errorf("cn_domain DNS policy should be removed outside cn")
+	}
+	overseas := []string{"https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query"}
+	if !isStringList(policy["+.example.com"], overseas) {
+		t.Errorf("custom direct policy = %v, want overseas direct DoH", policy["+.example.com"])
+	}
+	for _, key := range []string{"rule-set:ru_whitelist_domain", "rule-set:ru_prefer_direct"} {
+		if !isStringList(policy[key], overseas) {
+			t.Errorf("%s policy = %v, want overseas direct DoH", key, policy[key])
+		}
+	}
+	if !isStringList(policy["+.googleapis.com"], []string{"https://dns.google/dns-query#PROXY"}) {
+		t.Errorf("Play policy should stay #PROXY, got %v", policy["+.googleapis.com"])
+	}
+}
+
+func TestInjectRegionDNSKeepsUserResolvers(t *testing.T) {
+	p := paths.Paths{DataDir: t.TempDir()}
+	if err := regionx.SaveRegion(p, "ir"); err != nil {
+		t.Fatalf("SaveRegion: %v", err)
+	}
+	merged := regionTestConfig()
+	merged["dns"] = map[string]any{
+		"default-nameserver": []any{"9.9.9.9"},
+	}
+	if _, err := injectRegionRules(merged, p); err != nil {
+		t.Fatalf("injectRegionRules: %v", err)
+	}
+	dns := merged["dns"].(map[string]any)
+	if !isStringList(dns["default-nameserver"], []string{"9.9.9.9"}) {
+		t.Errorf("user resolver should be kept, got %v", dns["default-nameserver"])
+	}
+	policy := dns["nameserver-policy"].(map[string]any)
+	if !isStringList(policy["rule-set:ir_domain"], regionx.DirectDoH("ir")) {
+		t.Errorf("ir_domain policy = %v, want overseas direct DoH", policy["rule-set:ir_domain"])
+	}
+}
