@@ -29,6 +29,21 @@ const (
 
 var warmupBackoff = []time.Duration{2 * time.Second, 5 * time.Second}
 
+// Built-in policies are never warm-up targets. Right after a fresh start,
+// PROXY.now can transiently read DIRECT: the group's default-selected is a
+// subscription-provider node that is not a member until providers finish
+// loading (seconds), so mihomo falls back to the first explicit member.
+// Wait for the selection to settle instead of delay-testing DIRECT.
+var warmupBuiltin = map[string]bool{
+	"DIRECT": true, "REJECT": true, "REJECT-DROP": true,
+	"PASS": true, "COMPATIBLE": true, "GLOBAL": true,
+}
+
+const (
+	warmupSettlePolls = 8
+	warmupSettleWait  = 2 * time.Second
+)
+
 // isSmartSelection reports whether a PROXY selection is a Smart group, which
 // probes on its own and needs no warm-up.
 func isSmartSelection(name string) bool {
@@ -102,7 +117,28 @@ func runWarmup() int {
 		warmupLog(p, "skip: resolve selection %q failed: %v", selected, err)
 		return 0
 	}
-	if target == "" {
+	for poll := 0; warmupBuiltin[target] && poll < warmupSettlePolls; poll++ {
+		time.Sleep(warmupSettleWait)
+		if running, _ := proc.IsRunning(p); !running {
+			warmupLog(p, "abort: core stopped while waiting for selection to settle")
+			return 0
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		var again map[string]any
+		err := client.GetJSON(ctx, "/proxies/PROXY", nil, &again)
+		cancel()
+		if err != nil {
+			warmupLog(p, "skip: re-read PROXY selection failed: %v", err)
+			return 0
+		}
+		selected, _ = again["now"].(string)
+		target, err = resolveWarmupTarget(selected, fetch)
+		if err != nil {
+			warmupLog(p, "skip: resolve selection %q failed: %v", selected, err)
+			return 0
+		}
+	}
+	if target == "" || warmupBuiltin[target] {
 		warmupLog(p, "skip: selection %q needs no warm-up", selected)
 		return 0
 	}
