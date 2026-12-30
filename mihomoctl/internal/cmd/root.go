@@ -255,6 +255,9 @@ func Run(args []string) int {
 	if args[0] == "__logpipe" {
 		return runLogPipe(args[1:])
 	}
+	if args[0] == "__warmup" {
+		return runWarmup()
+	}
 	if args[0] == "__core-launch" {
 		return runCoreLaunch(args[1:])
 	}
@@ -638,6 +641,9 @@ func cmdStart(args []string) (any, error) {
 		out["oplus_gms"] = g
 	}
 	_ = spawnRulesWatch(p)
+	if res.Running && !res.AlreadyRunning {
+		spawnWarmup(p)
+	}
 	return out, nil
 }
 
@@ -689,6 +695,9 @@ func cmdRestart(args []string) (any, error) {
 		out["oplus_gms"] = g
 	}
 	_ = spawnRulesWatch(p)
+	if res.Running {
+		spawnWarmup(p)
+	}
 	return out, nil
 }
 
