@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"mihomoctl/internal/configx"
+	"mihomoctl/internal/nodesx"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/proc"
 )
@@ -97,6 +98,11 @@ func runWarmup() int {
 		defer cancel()
 		var info map[string]any
 		if err := client.GetJSON(ctx, "/proxies/"+url.PathEscape(name), nil, &info); err != nil {
+			// Provider-derived nodes are not in /proxies on this core
+			// (404); a name that cannot be fetched is a concrete node.
+			if strings.Contains(err.Error(), "404") {
+				return "", false, nil
+			}
 			return "", false, err
 		}
 		now, _ := info["now"].(string)
@@ -149,6 +155,15 @@ func runWarmup() int {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		res, derr := client.DelayProxy(ctx, target, defaultTestURL, warmupTimeoutMs)
+		if derr != nil {
+			// Same provider fallback as cmdDelay: provider-only nodes
+			// healthcheck via /providers/proxies/:provider/:name.
+			if idx, ierr := nodesx.Load(p); ierr == nil {
+				if nd, ok := idx.Nodes[target]; ok && nd.Provider != "" {
+					res, derr = client.DelayProviderProxy(ctx, nd.Provider, target, defaultTestURL, warmupTimeoutMs)
+				}
+			}
+		}
 		cancel()
 		if derr == nil {
 			warmupLog(p, "ok: %q delay=%vms attempt=%d", target, res["delay"], attempt)
