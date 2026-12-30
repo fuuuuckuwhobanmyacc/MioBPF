@@ -3,9 +3,11 @@
 package txn
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"mihomoctl/internal/fsx"
 )
@@ -35,7 +37,7 @@ func Capture(paths ...string) *Snapshot {
 		}
 		st, err := os.Stat(p)
 		if err != nil {
-			if !os.IsNotExist(err) && s.failed == nil {
+			if !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTDIR) && s.failed == nil {
 				s.failed = fmt.Errorf("snapshot %s: %w", p, err)
 			}
 			s.files[p] = fileState{exists: false}

@@ -88,8 +88,10 @@ func controllerHostOf(t *testing.T, raw string) string {
 
 func withFakeCore(t *testing.T, p paths.Paths) paths.Paths {
 	t.Helper()
-	core := filepath.Join(t.TempDir(), "mihomo")
-	if err := os.WriteFile(core, []byte("test placeholder"), 0o755); err != nil {
+	// Tests write their own PID as the core PID; on Linux IsRunning verifies
+	// /proc/<pid>/exe against CoreBin, so point it at the test binary itself.
+	core, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
 	p.CoreBin = core
