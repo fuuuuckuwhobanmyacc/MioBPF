@@ -44,7 +44,7 @@ func writeRuleFile(t *testing.T, p paths.Paths, name string, data []byte) string
 	return srv.URL + "/" + name + ".mrs"
 }
 
-var businessRuleNames = []string{"openai", "anthropic", "google-gemini", "youtube", "github", "google"}
+var businessRuleNames = []string{"openai", "anthropic", "google-gemini", "youtube", "github", "google", "netflix", "disney", "hulu", "hbo", "primevideo", "telegram", "telegram-ip"}
 
 // seedBusinessRules stages the business rule-sets as unchanged fixtures and
 // returns their source entries pointing at one staged file with same bytes.

@@ -13,18 +13,38 @@ import (
 // default-selected is persisted, as a stub entry in config/proxy-groups.yaml
 // written by `nodes preselect`. RuleSets are MetaCubeX meta-rules-dat geosite
 // .mrs files bundled in module/defaults and refreshed by `rules update`.
+type BusinessRuleSet struct {
+	Name     string
+	Behavior string // "domain" (geosite) or "ipcidr" (geoip)
+}
+
 type BusinessGroup struct {
 	Name     string
-	RuleSets []string
+	RuleSets []BusinessRuleSet
+}
+
+func domainSets(names ...string) []BusinessRuleSet {
+	out := make([]BusinessRuleSet, len(names))
+	for i, n := range names {
+		out[i] = BusinessRuleSet{Name: n, Behavior: "domain"}
+	}
+	return out
 }
 
 // BusinessGroups is the fixed business-group set (v1). Order is the tab
 // order in the controller and the rule order in the merged config.
 var BusinessGroups = []BusinessGroup{
-	{Name: "AI", RuleSets: []string{"openai", "anthropic", "google-gemini"}},
-	{Name: "YouTube", RuleSets: []string{"youtube"}},
-	{Name: "GitHub", RuleSets: []string{"github"}},
-	{Name: "Google", RuleSets: []string{"google"}},
+	{Name: "AI", RuleSets: domainSets("openai", "anthropic", "google-gemini")},
+	{Name: "YouTube", RuleSets: domainSets("youtube")},
+	{Name: "GitHub", RuleSets: domainSets("github")},
+	{Name: "Google", RuleSets: domainSets("google")},
+	{Name: "Streaming", RuleSets: domainSets("netflix", "disney", "hulu", "hbo", "primevideo")},
+	// Telegram clients dial DC IPs directly, so domain rules alone leak:
+	// pair the geosite set with the geoip set (ipcidr behavior).
+	{Name: "Telegram", RuleSets: []BusinessRuleSet{
+		{Name: "telegram", Behavior: "domain"},
+		{Name: "telegram-ip", Behavior: "ipcidr"},
+	}},
 }
 
 // IsBusinessGroup reports whether name is a managed business group.
@@ -43,9 +63,9 @@ func BusinessRuleSetNames() []string {
 	out := []string{}
 	for _, g := range BusinessGroups {
 		for _, rs := range g.RuleSets {
-			if !seen[rs] {
-				seen[rs] = true
-				out = append(out, rs)
+			if !seen[rs.Name] {
+				seen[rs.Name] = true
+				out = append(out, rs.Name)
 			}
 		}
 	}
@@ -72,18 +92,23 @@ func injectBusinessRules(merged map[string]any, p paths.Paths) []string {
 		providers = map[string]any{}
 	}
 	available := map[string]bool{}
-	for _, rs := range BusinessRuleSetNames() {
-		path := filepath.Join(p.RulesDir(), rs+".mrs")
-		if _, err := os.Stat(path); err != nil {
-			warnings = append(warnings, "business rule-set "+rs+".mrs not on disk yet; its rules are skipped until module init copies the baseline")
-			continue
-		}
-		available[rs] = true
-		providers[rs] = map[string]any{
-			"type":     "file",
-			"behavior": "domain",
-			"format":   "mrs",
-			"path":     path,
+	for _, g := range BusinessGroups {
+		for _, rs := range g.RuleSets {
+			if available[rs.Name] {
+				continue
+			}
+			path := filepath.Join(p.RulesDir(), rs.Name+".mrs")
+			if _, err := os.Stat(path); err != nil {
+				warnings = append(warnings, "business rule-set "+rs.Name+".mrs not on disk yet; its rules are skipped until module init copies the baseline")
+				continue
+			}
+			available[rs.Name] = true
+			providers[rs.Name] = map[string]any{
+				"type":     "file",
+				"behavior": rs.Behavior,
+				"format":   "mrs",
+				"path":     path,
+			}
 		}
 	}
 	merged["rule-providers"] = providers
@@ -91,7 +116,7 @@ func injectBusinessRules(merged map[string]any, p paths.Paths) []string {
 	managed := map[string]bool{}
 	for _, g := range BusinessGroups {
 		for _, rs := range g.RuleSets {
-			managed[businessRuleLine(rs, g.Name)] = true
+			managed[businessRuleLine(rs.Name, g.Name)] = true
 		}
 	}
 	rules := []any{}
@@ -112,8 +137,8 @@ func injectBusinessRules(merged map[string]any, p paths.Paths) []string {
 	lines := []any{}
 	for _, g := range BusinessGroups {
 		for _, rs := range g.RuleSets {
-			if available[rs] {
-				lines = append(lines, businessRuleLine(rs, g.Name))
+			if available[rs.Name] {
+				lines = append(lines, businessRuleLine(rs.Name, g.Name))
 			}
 		}
 	}

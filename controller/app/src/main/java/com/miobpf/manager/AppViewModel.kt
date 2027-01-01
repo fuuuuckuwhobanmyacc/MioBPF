@@ -830,7 +830,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (delays.isEmpty()) notify(tr(R.string.notify_no_latency_data))
             } catch (e: Exception) {
                 update { it.copy(testingGroup = null) }
-                notify(e.message ?: tr(R.string.err_probe_failed))
+                notify(tr(R.string.err_probe_failed))
             }
         }
     }
@@ -872,7 +872,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         failedDelays = it.failedDelays + node,
                     )
                 }
-                notify(e.message ?: tr(R.string.err_probe_failed))
+                notify(tr(R.string.err_probe_failed))
             }
         }
     }
