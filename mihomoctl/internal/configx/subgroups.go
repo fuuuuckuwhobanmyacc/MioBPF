@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -199,8 +200,10 @@ func ApplySubscriptionOverlay(merged map[string]any, p paths.Paths, state *subme
 	for _, name := range names {
 		valid[SmartGroupName(name)] = true
 	}
+	nodeSub := map[string]string{}
 	for _, n := range rawNodes {
 		valid[n.name] = true
+		nodeSub[n.name] = n.subName
 	}
 	firstSmart := ""
 	if len(names) > 0 {
@@ -284,23 +287,43 @@ func ApplySubscriptionOverlay(merged map[string]any, p paths.Paths, state *subme
 		}
 		candidates := []any{}
 		useAll := false
+		// Concrete provider nodes cannot be referenced by name in proxies:
+		// mihomo only registers groups/builtins at top level, provider
+		// nodes exist solely through use:. Render picked nodes as
+		// use:<their providers> + filter:<exact-name alternation>.
+		nodeMembers := []string{}
+		nodeProviders := []any{}
+		seenProvider := map[string]bool{}
 		for _, m := range cg.Members {
 			switch {
 			case m == customgroups.MemberAll:
 				useAll = true
-			case m == "PROXY" || valid[m] || IsBusinessGroup(m):
-				candidates = append(candidates, m)
+			case m == "PROXY" || IsBusinessGroup(m) || strings.HasPrefix(m, SmartGroupPrefix):
+				if m == "PROXY" || IsBusinessGroup(m) || valid[m] {
+					candidates = append(candidates, m)
+				} else {
+					warnings = append(warnings, "custom group "+cg.Name+" member "+m+" is no longer available; dropped")
+				}
+			case valid[m]:
+				nodeMembers = append(nodeMembers, m)
+				if sub, ok := nodeSub[m]; ok && !seenProvider[sub] {
+					seenProvider[sub] = true
+					nodeProviders = append(nodeProviders, sub)
+				}
 			default:
 				warnings = append(warnings, "custom group "+cg.Name+" member "+m+" is no longer available; dropped")
 			}
 		}
-		if len(candidates) == 0 && !useAll {
+		if len(candidates) == 0 && len(nodeMembers) == 0 && !useAll {
 			candidates = append(candidates, "PROXY")
 			warnings = append(warnings, "custom group "+cg.Name+" has no available members; fell back to PROXY")
 		}
 		memberSet := map[string]bool{}
 		for _, c := range candidates {
 			memberSet[c.(string)] = true
+		}
+		for _, m := range nodeMembers {
+			memberSet[m] = true
 		}
 		def := customDefaults[cg.Name]
 		if def == "" || (!memberSet[def] && !(useAll && valid[def])) {
@@ -311,6 +334,8 @@ func ApplySubscriptionOverlay(merged map[string]any, p paths.Paths, state *subme
 				def = "PROXY"
 			} else if len(candidates) > 0 {
 				def = candidates[0].(string)
+			} else if len(nodeMembers) > 0 {
+				def = nodeMembers[0]
 			} else {
 				// useAll with no explicit candidates: first Smart group,
 				// or PROXY when there are no subscriptions at all.
@@ -324,11 +349,20 @@ func ApplySubscriptionOverlay(merged map[string]any, p paths.Paths, state *subme
 		group := map[string]any{
 			"name":             cg.Name,
 			"type":             "select",
-			"proxies":          candidates,
 			"default-selected": def,
+		}
+		if len(candidates) > 0 {
+			group["proxies"] = candidates
 		}
 		if useAll {
 			group["use"] = proxyUse
+		} else if len(nodeMembers) > 0 {
+			escaped := make([]string, len(nodeMembers))
+			for i, m := range nodeMembers {
+				escaped[i] = regexp.QuoteMeta(m)
+			}
+			group["use"] = nodeProviders
+			group["filter"] = "^(" + strings.Join(escaped, "|") + ")$"
 		}
 		newGroups = append(newGroups, group)
 	}
