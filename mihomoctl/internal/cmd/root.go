@@ -234,6 +234,8 @@ func Dispatch(args []string, stdin io.Reader) (any, error) {
 		return cmdSmart(rest)
 	case "apps":
 		return cmdApps(rest, stdin)
+	case "groups":
+		return cmdGroups(paths.Load(), rest, stdin)
 	case "system-dns":
 		return cmdSystemDNS(rest)
 	case "shared":

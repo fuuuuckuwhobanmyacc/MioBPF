@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+	"mihomoctl/internal/customgroups"
 	"mihomoctl/internal/fsx"
 	"mihomoctl/internal/paths"
 	"mihomoctl/internal/submeta"
@@ -117,6 +118,12 @@ func ApplySubscriptionOverlay(merged map[string]any, p paths.Paths, state *subme
 	// carries a stub with the persisted default-selected (written by
 	// `nodes preselect`); capture it and regenerate the full group.
 	businessDefaults := map[string]string{}
+	customFile, cgErr := customgroups.Load(p)
+	if cgErr != nil {
+		return "", nil, cgErr
+	}
+	customEnabled := customFile.EnabledNames()
+	customDefaults := map[string]string{}
 	otherGroups := make([]any, 0, len(oldGroups)+len(names)+1)
 	for _, item := range oldGroups {
 		g := mapOf(item)
@@ -130,6 +137,10 @@ func ApplySubscriptionOverlay(merged map[string]any, p paths.Paths, state *subme
 		}
 		if IsBusinessGroup(name) {
 			businessDefaults[name] = strings.TrimSpace(stringOf(g["default-selected"]))
+			continue
+		}
+		if customEnabled[name] {
+			customDefaults[name] = strings.TrimSpace(stringOf(g["default-selected"]))
 			continue
 		}
 		// SMART was the old global group. All Smart · * groups are managed by
@@ -261,6 +272,65 @@ func ApplySubscriptionOverlay(merged map[string]any, p paths.Paths, state *subme
 			"use":              proxyUse,
 			"default-selected": def,
 		})
+	}
+	// Custom policy groups: members are exactly what the user picked.
+	// MemberAll expands to use: of every provider; concrete members that
+	// no longer exist (node renamed, subscription removed) are dropped
+	// with a warning, and a group left empty falls back to PROXY so the
+	// build never breaks and traffic never silently goes DIRECT.
+	for _, cg := range customFile.Groups {
+		if !cg.Enabled {
+			continue
+		}
+		candidates := []any{}
+		useAll := false
+		for _, m := range cg.Members {
+			switch {
+			case m == customgroups.MemberAll:
+				useAll = true
+			case m == "PROXY" || valid[m] || IsBusinessGroup(m):
+				candidates = append(candidates, m)
+			default:
+				warnings = append(warnings, "custom group "+cg.Name+" member "+m+" is no longer available; dropped")
+			}
+		}
+		if len(candidates) == 0 && !useAll {
+			candidates = append(candidates, "PROXY")
+			warnings = append(warnings, "custom group "+cg.Name+" has no available members; fell back to PROXY")
+		}
+		memberSet := map[string]bool{}
+		for _, c := range candidates {
+			memberSet[c.(string)] = true
+		}
+		def := customDefaults[cg.Name]
+		if def == "" || (!memberSet[def] && !(useAll && valid[def])) {
+			if def != "" {
+				warnings = append(warnings, "custom group "+cg.Name+" default-selected "+def+" is no longer available; fell back")
+			}
+			if memberSet["PROXY"] {
+				def = "PROXY"
+			} else if len(candidates) > 0 {
+				def = candidates[0].(string)
+			} else {
+				// useAll with no explicit candidates: first Smart group,
+				// or PROXY when there are no subscriptions at all.
+				def = firstSmart
+				if def == "" {
+					candidates = append(candidates, "PROXY")
+					def = "PROXY"
+				}
+			}
+		}
+		group := map[string]any{
+			"name":             cg.Name,
+			"type":             "select",
+			"proxies":          candidates,
+			"default-selected": def,
+		}
+		if useAll {
+			group["use"] = proxyUse
+		}
+		newGroups = append(newGroups, group)
 	}
 	// Smart's IPv6 preference must follow the global dual-stack switch (the
 	// "全局双栈（海外 AAAA）" option). That switch is OFF when a #PROXY nameserver
