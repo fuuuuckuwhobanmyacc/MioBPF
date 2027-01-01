@@ -152,7 +152,7 @@ func Normalize(rules []Rule) ([]Rule, error) {
 		r := Rule{
 			ID:      strings.TrimSpace(raw.ID),
 			Enabled: raw.Enabled,
-			Action:  strings.ToUpper(strings.TrimSpace(raw.Action)),
+			Action:  normalizeAction(raw.Action),
 			Type:    strings.ToUpper(strings.TrimSpace(raw.Type)),
 			Value:   strings.TrimSpace(raw.Value),
 			Note:    strings.TrimSpace(raw.Note),
@@ -175,7 +175,12 @@ func Normalize(rules []Rule) ([]Rule, error) {
 		switch r.Action {
 		case ActionProxy, ActionDirect, ActionReject:
 		default:
-			return nil, errs.New(errs.CodeValidate, "rule %s: action %q must be PROXY, DIRECT or REJECT", r.ID, raw.Action)
+			// A policy-group name (fixed business group or custom group).
+			// Existence is checked by the caller, which knows the groups;
+			// here only the shape is validated.
+			if !validGroupAction(r.Action) {
+				return nil, errs.New(errs.CodeValidate, "rule %s: action %q must be PROXY, DIRECT, REJECT or a policy group name", r.ID, raw.Action)
+			}
 		}
 		var verr error
 		switch r.Type {
@@ -219,6 +224,27 @@ func validID(id string) bool {
 		default:
 			return false
 		}
+	}
+	return true
+}
+
+// normalizeAction upper-cases built-in actions and keeps policy-group
+// names verbatim (group names are case-sensitive).
+func normalizeAction(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	switch strings.ToUpper(trimmed) {
+	case ActionProxy, ActionDirect, ActionReject:
+		return strings.ToUpper(trimmed)
+	}
+	return trimmed
+}
+
+func validGroupAction(action string) bool {
+	if action == "" || len([]rune(action)) > 64 {
+		return false
+	}
+	if strings.ContainsAny(action, ",") || hasControl(action) {
+		return false
 	}
 	return true
 }
@@ -440,7 +466,8 @@ func DNSPolicy(rules []Rule, proxyAAAAOff bool) (map[string][]string, []string) 
 			continue
 		}
 		var servers []string
-		if r.Action == ActionProxy {
+		if r.Action != ActionDirect {
+			// PROXY and policy-group actions resolve via proxy upstreams.
 			for _, s := range ProxyDNS {
 				if proxyAAAAOff {
 					s += AAAAFilter

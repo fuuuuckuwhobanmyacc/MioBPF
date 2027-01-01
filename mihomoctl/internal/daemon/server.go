@@ -227,7 +227,8 @@ func usesAppsApplyStdin(argv []string) bool {
 }
 
 func usesCustomRulesStdin(argv []string) bool {
-	return len(argv) == 4 && argv[0] == "rules" && argv[1] == "custom" && argv[2] == "apply" && argv[3] == "--stdin"
+	return (len(argv) == 4 && argv[0] == "rules" && argv[1] == "custom" && argv[2] == "apply" && argv[3] == "--stdin") ||
+		(len(argv) == 3 && argv[0] == "groups" && argv[1] == "apply" && argv[2] == "--stdin")
 }
 
 func hasHeadersFileArg(argv []string) bool {

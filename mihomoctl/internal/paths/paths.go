@@ -163,6 +163,12 @@ func (p Paths) CustomRulesFile() string {
 	return filepath.Join(p.ConfigDir(), "custom-rules.json")
 }
 
+// CustomGroupsFile stores the controller-managed custom policy groups
+// (schema-versioned JSON), separate from hand-written YAML like custom rules.
+func (p Paths) CustomGroupsFile() string {
+	return filepath.Join(p.ConfigDir(), "custom-groups.json")
+}
+
 // SystemDNSPolicyState stores the last non-empty mobile/IMS DNS selection for
 // the +.3gppnetwork.org nameserver-policy. It is separate from user config so
 // network changes do not rewrite config/dns.yaml.
