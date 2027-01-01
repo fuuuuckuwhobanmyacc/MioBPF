@@ -267,7 +267,7 @@ fun NodesScreen(
                 ) {
                     Box(
                         Modifier.size(8.dp).clip(RoundedCornerShape(4.dp))
-                            .background(if (exit.connections > 0) colorScheme.primary else colorScheme.onSurfaceVariant)
+                            .background(if (exit.connections > 0) colorScheme.primary else colorScheme.onSurfaceVariantSummary)
                     )
                     Spacer(Modifier.size(8.dp))
                     Text(
@@ -275,7 +275,7 @@ fun NodesScreen(
                             stringResource(R.string.group_actual_exit, exit.nodes.joinToString(" / "), exit.connections)
                         else stringResource(R.string.group_no_connections),
                         style = MiuixTheme.textStyles.body2,
-                        color = colorScheme.onSurfaceVariant,
+                        color = colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
