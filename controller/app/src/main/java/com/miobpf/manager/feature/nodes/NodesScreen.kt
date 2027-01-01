@@ -134,6 +134,8 @@ fun NodesScreen(
     val viewedCustom = viewedGroup?.let { g ->
         state.customGroups.firstOrNull { it.enabled && it.name == g }
     }
+    val followDefaultSummary = stringResource(R.string.node_follow_default)
+    val directSummary = stringResource(R.string.node_direct)
     val cardModels: List<NodeCardModel> = buildList {
         if (viewedCustom != null) {
             // Custom group: exactly the members the user picked ("*" expands
@@ -146,7 +148,7 @@ fun NodesScreen(
                         NodeCardModel(
                             title = "PROXY",
                             protocol = "select",
-                            summary = stringResource(R.string.node_follow_default),
+                            summary = followDefaultSummary,
                             key = key,
                             selectable = true,
                             isSpecial = true,
@@ -192,7 +194,7 @@ fun NodesScreen(
                 NodeCardModel(
                     title = "PROXY",
                     protocol = "select",
-                    summary = stringResource(R.string.node_follow_default),
+                    summary = followDefaultSummary,
                     key = "PROXY",
                     selectable = true,
                     isSpecial = true,
@@ -236,7 +238,7 @@ fun NodesScreen(
                 NodeCardModel(
                     title = "DIRECT",
                     protocol = "direct",
-                    summary = stringResource(R.string.node_direct),
+                    summary = directSummary,
                     key = "DIRECT",
                     selectable = true,
                     isSpecial = true,
@@ -406,4 +408,3 @@ fun NodesScreen(
         )
     }
 }
-
