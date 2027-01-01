@@ -178,7 +178,7 @@ func TestUpdateDueBaselineNotDueAndSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("due updateDue: %v", err)
 	}
-	if !out.OK || out.Skipped != "" || len(out.Results) != 8 {
+	if !out.OK || out.Skipped != "" || len(out.Results) != 15 {
 		t.Fatalf("due outcome = %+v", out)
 	}
 	if *reloaded != 2 {
