@@ -43,7 +43,6 @@ import com.miobpf.manager.R
 import com.miobpf.manager.UiState
 import com.miobpf.manager.core.BUSINESS_GROUPS
 import com.miobpf.manager.core.NodeInfo
-import com.miobpf.manager.core.activeGroupExit
 import com.miobpf.manager.core.activeSmartNodes
 import com.miobpf.manager.core.activeSubscriptionFor
 import com.miobpf.manager.core.nodeDisplayName
@@ -257,48 +256,6 @@ fun NodesScreen(
                 },
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
             )
-            // Actual-exit confirmation for the viewed business group, from
-            // live /connections chains: selected != routed until seen here.
-            viewedGroup?.let { g ->
-                val exit = activeGroupExit(
-                    state.traffic, g, state.nodes,
-                    groupSelected = state.groupNow[g]
-                        ?: state.nodes.group(g)?.defaultSelected.orEmpty(),
-                    proxyNow = effectiveProxyNow,
-                )
-                Row(
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(8.dp).clip(RoundedCornerShape(4.dp))
-                            .background(if (exit.currentConnections > 0) colorScheme.primary else colorScheme.onSurfaceVariant)
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        text = when {
-                            exit.currentConnections > 0 -> {
-                                val base = stringResource(
-                                    R.string.group_actual_exit,
-                                    exit.currentNode, exit.currentConnections,
-                                )
-                                if (exit.drainingConnections > 0) base + stringResource(
-                                    R.string.group_exit_draining, exit.drainingConnections,
-                                ) else base
-                            }
-                            exit.drainingConnections > 0 -> stringResource(
-                                R.string.group_exit_only_draining,
-                                exit.drainingNode, exit.drainingConnections,
-                            )
-                            else -> stringResource(R.string.group_no_connections)
-                        },
-                        style = MiuixTheme.textStyles.body2,
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
             Spacer(Modifier.height(8.dp))
             val directHint = viewModel.directProxyHintTarget()
             if (directHint != null) {
