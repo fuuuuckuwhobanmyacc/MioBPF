@@ -74,8 +74,6 @@
     <string name="node_smart_auto">SMART（自动选路）</string>
     <string name="node_direct">直连</string>
     <string name="group_default">默认</string>
-    <string name="group_actual_exit">实际出口：%1$s · %2$d 条连接</string>
-    <string name="group_no_connections">暂无连接，打开对应 App 后回来确认</string>
     <string name="node_follow_default">跟随默认</string>
     <string name="node_none">未选择</string>
     <string name="node_count">%1$d 节点</string>

@@ -279,25 +279,3 @@ data class DelayOutcome(
     val delays: Map<String, Long> = emptyMap(),
     val errors: List<String> = emptyList(),
 )
-
-/**
- * Live exit summary for one business group: distinct outbound nodes and the
- * connection count, from /connections chains containing the group name.
- * Lets the user confirm selected traffic really leaves via the chosen node
- * without reading logs. Empty nodes = no live connection through the group.
- */
-data class GroupExit(val nodes: List<String>, val connections: Int)
-
-fun activeGroupExit(
-    traffic: MihomoApi.Traffic?,
-    group: String,
-    nodes: NodesData,
-): GroupExit {
-    val chains = traffic?.chains ?: return GroupExit(emptyList(), 0)
-    val mine = chains.filter { group in it }
-    val exits = mine.mapNotNull { it.firstOrNull() }
-        .filter { it.isNotBlank() && !it.startsWith(SMART_GROUP_PREFIX) && it !in BUSINESS_GROUPS && it != "PROXY" }
-        .map { raw -> nodes.nodes[raw]?.let { nodeDisplayName(it) } ?: stripProviderPrefix(raw) }
-        .distinct()
-    return GroupExit(exits, mine.size)
-}

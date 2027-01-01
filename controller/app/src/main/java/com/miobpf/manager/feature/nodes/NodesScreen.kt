@@ -43,7 +43,6 @@ import com.miobpf.manager.R
 import com.miobpf.manager.UiState
 import com.miobpf.manager.core.BUSINESS_GROUPS
 import com.miobpf.manager.core.NodeInfo
-import com.miobpf.manager.core.activeGroupExit
 import com.miobpf.manager.core.activeSmartNodes
 import com.miobpf.manager.core.activeSubscriptionFor
 import com.miobpf.manager.core.nodeDisplayName
@@ -257,30 +256,6 @@ fun NodesScreen(
                 },
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
             )
-            // Actual-exit confirmation for the viewed business group, from
-            // live /connections chains: selected != routed until seen here.
-            viewedGroup?.let { g ->
-                val exit = activeGroupExit(state.traffic, g, state.nodes)
-                Row(
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(8.dp).clip(RoundedCornerShape(4.dp))
-                            .background(if (exit.connections > 0) colorScheme.primary else colorScheme.onSurfaceVariantSummary)
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        text = if (exit.connections > 0 && exit.nodes.isNotEmpty())
-                            stringResource(R.string.group_actual_exit, exit.nodes.joinToString(" / "), exit.connections)
-                        else stringResource(R.string.group_no_connections),
-                        style = MiuixTheme.textStyles.body2,
-                        color = colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
             Spacer(Modifier.height(8.dp))
             val directHint = viewModel.directProxyHintTarget()
             if (directHint != null) {
