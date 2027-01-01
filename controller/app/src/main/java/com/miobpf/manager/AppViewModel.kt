@@ -15,6 +15,7 @@ import com.miobpf.manager.core.BUSINESS_GROUPS
 import com.miobpf.manager.core.BypassRegion
 import com.miobpf.manager.core.ColdStartSnapshot
 import com.miobpf.manager.core.CoreStatus
+import com.miobpf.manager.core.CustomGroup
 import com.miobpf.manager.core.CustomRule
 import com.miobpf.manager.core.DaemonClient
 import com.miobpf.manager.core.DiagnosticResult
@@ -117,6 +118,9 @@ data class UiState(
     val customRulesRevision: String = "",
     val customRulesLoaded: Boolean = false,
     val customRulesSaving: Boolean = false,
+    val customGroups: List<CustomGroup> = emptyList(),
+    val customGroupsLoaded: Boolean = false,
+    val customGroupsSaving: Boolean = false,
     val probe: List<ProbeItem> = emptyList(),
     val logs: String = "",
     val logsTarget: String = "core",
@@ -374,7 +378,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val running = status.running && status.reachable
             val polledProxyNow = if (running) MihomoApi.proxyNow("PROXY") else null
             val polledGroupNow = if (running) {
-                BUSINESS_GROUPS.mapNotNull { g -> MihomoApi.proxyNow(g)?.let { g to it } }.toMap()
+                (BUSINESS_GROUPS + _state.value.customGroups.filter { it.enabled }.map { it.name })
+                    .distinct()
+                    .mapNotNull { g -> MihomoApi.proxyNow(g)?.let { g to it } }.toMap()
             } else emptyMap()
             val traffic = if (running) MihomoApi.traffic() else null
             val metrics = if (status.pid > 0) procMetrics(status.pid) else null
@@ -608,7 +614,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     else -> persisted.ifBlank { s.proxyNow }
                 }
                 if (!running) confirmedProxyNow = resolved
-                val groupDefaults = BUSINESS_GROUPS.mapNotNull { g ->
+                val groupDefaults = (BUSINESS_GROUPS +
+                    _state.value.customGroups.filter { it.enabled }.map { it.name })
+                    .distinct().mapNotNull { g ->
                     nodes.group(g)?.defaultSelected?.takeIf { it.isNotBlank() }?.let { g to it }
                 }.toMap()
                 update {
@@ -714,9 +722,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Select a member of a fixed business group (AI/YouTube/GitHub/Google). */
+    /** Select a member of a fixed business group or an enabled custom group. */
     fun selectBusiness(group: String, target: String) {
-        if (group !in BUSINESS_GROUPS || _state.value.busy) return
+        val known = group in BUSINESS_GROUPS ||
+            _state.value.customGroups.any { it.enabled && it.name == group }
+        if (!known || _state.value.busy) return
         if (!readyOrHint()) return
         val wanted = target.trim()
         if (wanted.isBlank()) return
@@ -1326,6 +1336,51 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             customRulesLoaded = true,
                         )
                     }
+                }
+            }
+        }
+    }
+
+    // ---- custom policy groups ----
+
+    fun loadCustomGroups(showError: Boolean = false) {
+        viewModelScope.launch {
+            try {
+                val (groups, _) = repo.customGroupsList()
+                update { it.copy(customGroups = groups, customGroupsLoaded = true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (showError) notify(e.message ?: tr(R.string.err_groups_load_failed))
+            }
+        }
+    }
+
+    fun saveCustomGroups(next: List<CustomGroup>, successMessage: String) {
+        if (_state.value.customGroupsSaving) return
+        if (!readyOrHint()) return
+        viewModelScope.launch {
+            update { it.copy(customGroupsSaving = true) }
+            try {
+                val (groups, _) = repo.customGroupsApply(next)
+                update {
+                    it.copy(
+                        customGroups = groups,
+                        customGroupsLoaded = true,
+                        customGroupsSaving = false,
+                    )
+                }
+                notify(successMessage)
+                loadNodes()
+                runCatching { doRefresh(true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update { it.copy(customGroupsSaving = false) }
+                notify(e.message ?: tr(R.string.err_groups_save_failed))
+                runCatching {
+                    val (groups, _) = repo.customGroupsList()
+                    update { it.copy(customGroups = groups, customGroupsLoaded = true) }
                 }
             }
         }

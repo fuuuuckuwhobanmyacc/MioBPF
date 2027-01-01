@@ -354,4 +354,25 @@
     <string name="probe_label_default_route">默认路由</string>
     <string name="probe_label_architecture">架构支持</string>
     <string name="subs_interval_hours">%1$d 小时</string>
+    <string name="groups_manage_title">管理策略组</string>
+    <string name="groups_manage_hint">策略组是出口选择器；建好后到设置→路由规则，添加指向该组的规则才会生效。被规则引用的组不能删除或停用。</string>
+    <string name="groups_custom_title">自定义策略组</string>
+    <string name="groups_add">新建策略组</string>
+    <string name="groups_edit">编辑策略组</string>
+    <string name="groups_empty">暂无自定义策略组，点击 + 新建</string>
+    <string name="groups_name_label">组名</string>
+    <string name="groups_members_label">成员（自己勾选）</string>
+    <string name="groups_member_search">搜索节点</string>
+    <string name="groups_member_all">全部节点</string>
+    <string name="groups_member_count">%1$d 个成员</string>
+    <string name="groups_select_sub">全选</string>
+    <string name="groups_delete_title">删除策略组</string>
+    <string name="groups_delete_confirm_fmt">确定删除策略组「%1$s」？</string>
+    <string name="groups_saved">策略组已保存</string>
+    <string name="groups_deleted">策略组已删除</string>
+    <string name="groups_err_name_empty">请输入组名</string>
+    <string name="groups_err_members_empty">至少勾选一个成员</string>
+    <string name="groups_err_name_dup">已有同名策略组</string>
+    <string name="err_groups_load_failed">读取策略组失败</string>
+    <string name="err_groups_save_failed">保存策略组失败</string>
 </resources>

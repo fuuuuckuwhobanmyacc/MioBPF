@@ -250,6 +250,17 @@ data class CustomRule(
     val note: String = "",
 )
 
+/** One controller-managed custom policy group (config/custom-groups.json). */
+data class CustomGroup(
+    val id: String = "",
+    val name: String = "",
+    val enabled: Boolean = true,
+    /** Runtime member names; "*" means every subscription node. */
+    val members: List<String> = emptyList(),
+)
+
+const val MEMBER_ALL_NODES = "*"
+
 data class CoreStatus(
     val path: String = "",
     val sha256: String = "",

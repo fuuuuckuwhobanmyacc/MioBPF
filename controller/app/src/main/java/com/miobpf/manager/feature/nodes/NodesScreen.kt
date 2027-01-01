@@ -41,7 +41,10 @@ import androidx.compose.ui.unit.dp
 import com.miobpf.manager.AppViewModel
 import com.miobpf.manager.R
 import com.miobpf.manager.UiState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
 import com.miobpf.manager.core.BUSINESS_GROUPS
+import com.miobpf.manager.core.MEMBER_ALL_NODES
 import com.miobpf.manager.core.NodeInfo
 import com.miobpf.manager.core.activeSmartNodes
 import com.miobpf.manager.core.activeSubscriptionFor
@@ -87,6 +90,13 @@ fun NodesScreen(
     var viewedSub by rememberSaveable { mutableStateOf<String?>(null) }
     // Null = the default PROXY group; otherwise a fixed business group tab.
     var viewedGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    var showGroupManage by rememberSaveable { mutableStateOf(false) }
+    val customGroupNames = state.customGroups.filter { it.enabled }.map { it.name }
+    val allGroupNames = BUSINESS_GROUPS + customGroupNames
+    LaunchedEffect(Unit) { viewModel.loadCustomGroups() }
+    LaunchedEffect(allGroupNames) {
+        if (viewedGroup != null && viewedGroup !in allGroupNames) viewedGroup = null
+    }
     LaunchedEffect(subNames, activeSub) {
         if (viewedSub == null || viewedSub !in subNames) {
             viewedSub = activeSub ?: subNames.firstOrNull()
@@ -121,8 +131,61 @@ fun NodesScreen(
         else -> stringResource(R.string.node_smart_more, activeSmart[0], activeSmart.size - 1)
     }
 
+    val viewedCustom = viewedGroup?.let { g ->
+        state.customGroups.firstOrNull { it.enabled && it.name == g }
+    }
     val cardModels: List<NodeCardModel> = buildList {
-        if (displaySub != null && currentSmart != null && viewedGroup != null) {
+        if (viewedCustom != null) {
+            // Custom group: exactly the members the user picked ("*" expands
+            // to every subscription node).
+            val seen = HashSet<String>()
+            fun addMember(key: String) {
+                if (!seen.add(key)) return
+                when {
+                    key == "PROXY" -> add(
+                        NodeCardModel(
+                            title = "PROXY",
+                            protocol = "select",
+                            summary = stringResource(R.string.node_follow_default),
+                            key = key,
+                            selectable = true,
+                            isSpecial = true,
+                        )
+                    )
+                    key in BUSINESS_GROUPS || key.startsWith("Smart · ") -> add(
+                        NodeCardModel(
+                            title = key,
+                            protocol = if (key.startsWith("Smart · ")) "smart" else "select",
+                            summary = "",
+                            key = key,
+                            selectable = true,
+                            isSpecial = true,
+                            isSmart = key.startsWith("Smart · "),
+                        )
+                    )
+                    else -> state.nodes.nodes[key]?.let { node ->
+                        add(
+                            NodeCardModel(
+                                title = nodeDisplayName(node),
+                                protocol = node.type.ifBlank { "node" },
+                                summary = node.provider,
+                                key = node.name,
+                                selectable = true,
+                            )
+                        )
+                    }
+                }
+            }
+            viewedCustom.members.forEach { member ->
+                if (member == MEMBER_ALL_NODES) {
+                    state.subs.forEach { sub ->
+                        state.nodes.providerNodes(sub.name).forEach { addMember(it.name) }
+                    }
+                } else {
+                    addMember(member)
+                }
+            }
+        } else if (displaySub != null && currentSmart != null && viewedGroup != null) {
             // Business group: follow-default (PROXY) first, then this
             // subscription's Smart group and nodes. No DIRECT member.
             add(
@@ -200,6 +263,13 @@ fun NodesScreen(
                     title = stringResource(R.string.nodes_title),
                     color = barColor,
                     actions = {
+                        IconButton(onClick = { showGroupManage = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = stringResource(R.string.groups_manage_title),
+                                tint = colorScheme.onSurface,
+                            )
+                        }
                         val testing = state.testingGroup != null
                         val canTest = !testing && currentSmart != null && state.status.reachable
                         IconButton(
@@ -247,12 +317,12 @@ fun NodesScreen(
                     modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
                 )
             }
-            val groupLabels = listOf(stringResource(R.string.group_default)) + BUSINESS_GROUPS
+            val groupLabels = listOf(stringResource(R.string.group_default)) + allGroupNames
             SelectionTabs(
                 labels = groupLabels,
-                selectedIndex = viewedGroup?.let { BUSINESS_GROUPS.indexOf(it) + 1 } ?: 0,
+                selectedIndex = viewedGroup?.let { allGroupNames.indexOf(it) + 1 } ?: 0,
                 onSelected = { idx ->
-                    viewedGroup = if (idx == 0) null else BUSINESS_GROUPS.getOrNull(idx - 1)
+                    viewedGroup = if (idx == 0) null else allGroupNames.getOrNull(idx - 1)
                 },
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
             )
@@ -327,6 +397,13 @@ fun NodesScreen(
                 }
             }
         }
+    }
+    if (showGroupManage) {
+        GroupsManageDialog(
+            state = state,
+            viewModel = viewModel,
+            onDismiss = { showGroupManage = false },
+        )
     }
 }
 
