@@ -166,7 +166,8 @@ func TestRulesListMarksMissingSources(t *testing.T) {
 			}
 		}
 	}
-	if !missing["cn_ip"] || !missing["cn_domain"] || len(missing) != 2 {
-		t.Fatalf("missing entries = %#v, want cn_ip + cn_domain", missing)
+	// cn pair + six business rule-sets, all default sources.
+	if !missing["cn_ip"] || !missing["cn_domain"] || !missing["openai"] || len(missing) != 8 {
+		t.Fatalf("missing entries = %#v, want cn pair + business rule-sets", missing)
 	}
 }

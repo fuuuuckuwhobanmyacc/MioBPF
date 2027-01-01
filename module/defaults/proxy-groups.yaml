@@ -8,6 +8,10 @@
 #                       empty-fallback: REJECT
 # 每个 provider 还带 override.additional-prefix: "[<sub_name>] " 防重名。
 #
+# 固定业务组 AI/YouTube/GitHub/Google 同样由 mihomoctl 合并时生成
+# （select: PROXY + Smart 组 + 全部订阅节点，无 DIRECT，默认跟随 PROXY）；
+# 本文件只以 stub 形式持久化其 default-selected，由 nodes preselect 写入。
+#
 # 日常切订阅/切节点只改运行态 PUT /proxies/PROXY，并防抖回写本文件的
 # default-selected；不会重载核心或重写 runtime/config.yaml。
 proxy-groups:

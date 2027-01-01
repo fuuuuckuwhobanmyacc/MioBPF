@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.miobpf.manager.core.AppsPolicy
 import com.miobpf.manager.core.AppsPolicyDraft
+import com.miobpf.manager.core.BUSINESS_GROUPS
 import com.miobpf.manager.core.BypassRegion
 import com.miobpf.manager.core.ColdStartSnapshot
 import com.miobpf.manager.core.CoreStatus
@@ -79,6 +80,8 @@ data class UiState(
     val mode: String = "rule",
     val sharedMode: String = "local",
     val proxyNow: String = "",
+    /** Live/persisted selection per fixed business group (AI/YouTube/GitHub/Google). */
+    val groupNow: Map<String, String> = emptyMap(),
     val traffic: MihomoApi.Traffic? = null,
     val uploadSpeed: Long = 0,
     val downloadSpeed: Long = 0,
@@ -370,6 +373,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val now = System.currentTimeMillis()
             val running = status.running && status.reachable
             val polledProxyNow = if (running) MihomoApi.proxyNow("PROXY") else null
+            val polledGroupNow = if (running) {
+                BUSINESS_GROUPS.mapNotNull { g -> MihomoApi.proxyNow(g)?.let { g to it } }.toMap()
+            } else emptyMap()
             val traffic = if (running) MihomoApi.traffic() else null
             val metrics = if (status.pid > 0) procMetrics(status.pid) else null
             val mode = if (now - lastModeAt > 10_000 || !silent) {
@@ -453,6 +459,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     mode = mode,
                     sharedMode = status.sharedMode.ifBlank { "local" },
                     proxyNow = resolvedProxyNow,
+                    groupNow = if (polledGroupNow.isNotEmpty()) polledGroupNow else it.groupNow,
                     traffic = traffic,
                     uploadSpeed = upSpeed,
                     downloadSpeed = downSpeed,
@@ -601,7 +608,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     else -> persisted.ifBlank { s.proxyNow }
                 }
                 if (!running) confirmedProxyNow = resolved
-                update { it.copy(nodes = nodes, proxyNow = resolved) }
+                val groupDefaults = BUSINESS_GROUPS.mapNotNull { g ->
+                    nodes.group(g)?.defaultSelected?.takeIf { it.isNotBlank() }?.let { g to it }
+                }.toMap()
+                update {
+                    it.copy(
+                        nodes = nodes,
+                        proxyNow = resolved,
+                        groupNow = if (running && it.groupNow.isNotEmpty()) it.groupNow else groupDefaults,
+                    )
+                }
                 persistNodes(nodes, resolved)
                 onDone?.invoke()
             } catch (e: CancellationException) {
@@ -698,6 +714,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Select a member of a fixed business group (AI/YouTube/GitHub/Google). */
+    fun selectBusiness(group: String, target: String) {
+        if (group !in BUSINESS_GROUPS || _state.value.busy) return
+        if (!readyOrHint()) return
+        val wanted = target.trim()
+        if (wanted.isBlank()) return
+        val previous = _state.value.groupNow[group]
+            ?: _state.value.nodes.group(group)?.defaultSelected.orEmpty()
+        update { it.copy(groupNow = it.groupNow + (group to wanted)) }
+        val running = _state.value.status.running && _state.value.status.reachable
+        viewModelScope.launch {
+            try {
+                if (running && !MihomoApi.switchProxy(group, wanted)) {
+                    update { it.copy(groupNow = it.groupNow + (group to previous)) }
+                    notify(tr(R.string.notify_node_switch_rolled_back))
+                    return@launch
+                }
+                repo.preselectProxy(wanted, group)
+                update { st ->
+                    val groups = st.nodes.groups.map {
+                        if (it.name == group) it.copy(defaultSelected = wanted) else it
+                    }
+                    st.copy(nodes = st.nodes.copy(groups = groups))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notify(e.message ?: tr(R.string.err_selection_save_failed))
+            }
+        }
+    }
+
     private fun schedulePersistSelection(target: String) {
         pendingPersistTarget = target
         selectionRevision += 1
@@ -782,7 +830,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (delays.isEmpty()) notify(tr(R.string.notify_no_latency_data))
             } catch (e: Exception) {
                 update { it.copy(testingGroup = null) }
-                notify(e.message ?: tr(R.string.err_probe_failed))
+                notify(tr(R.string.err_probe_failed))
             }
         }
     }
@@ -824,7 +872,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         failedDelays = it.failedDelays + node,
                     )
                 }
-                notify(e.message ?: tr(R.string.err_probe_failed))
+                notify(tr(R.string.err_probe_failed))
             }
         }
     }

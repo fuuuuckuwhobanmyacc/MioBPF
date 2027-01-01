@@ -298,6 +298,10 @@ func build(p paths.Paths, validate bool) (*BuildResult, error) {
 		return nil, regionErr
 	}
 	res.Warnings = append(res.Warnings, regionWarnings...)
+	// Fixed business policy groups (AI/YouTube/GitHub/Google): rule-providers
+	// + routing rules, inserted after the Play exceptions and before the
+	// cn_domain DIRECT rule.
+	res.Warnings = append(res.Warnings, injectBusinessRules(merged, p)...)
 
 	sharedInfo, err := iface.ApplyMerge(merged)
 	if err != nil {

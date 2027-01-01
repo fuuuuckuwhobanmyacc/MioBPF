@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,7 +41,9 @@ import androidx.compose.ui.unit.dp
 import com.miobpf.manager.AppViewModel
 import com.miobpf.manager.R
 import com.miobpf.manager.UiState
+import com.miobpf.manager.core.BUSINESS_GROUPS
 import com.miobpf.manager.core.NodeInfo
+import com.miobpf.manager.core.activeGroupExit
 import com.miobpf.manager.core.activeSmartNodes
 import com.miobpf.manager.core.activeSubscriptionFor
 import com.miobpf.manager.core.nodeDisplayName
@@ -83,6 +86,8 @@ fun NodesScreen(
     // current PROXY selection. DIRECT is not owned by any subscription, so
     // deriving it from activeSub would reset the page to the first tab.
     var viewedSub by rememberSaveable { mutableStateOf<String?>(null) }
+    // Null = the default PROXY group; otherwise a fixed business group tab.
+    var viewedGroup by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(subNames, activeSub) {
         if (viewedSub == null || viewedSub !in subNames) {
             viewedSub = activeSub ?: subNames.firstOrNull()
@@ -118,7 +123,42 @@ fun NodesScreen(
     }
 
     val cardModels: List<NodeCardModel> = buildList {
-        if (displaySub != null && currentSmart != null) {
+        if (displaySub != null && currentSmart != null && viewedGroup != null) {
+            // Business group: follow-default (PROXY) first, then this
+            // subscription's Smart group and nodes. No DIRECT member.
+            add(
+                NodeCardModel(
+                    title = "PROXY",
+                    protocol = "select",
+                    summary = stringResource(R.string.node_follow_default),
+                    key = "PROXY",
+                    selectable = true,
+                    isSpecial = true,
+                )
+            )
+            add(
+                NodeCardModel(
+                    title = currentSmart,
+                    protocol = "smart",
+                    summary = smartSummary,
+                    key = currentSmart,
+                    selectable = true,
+                    isSpecial = true,
+                    isSmart = true,
+                )
+            )
+            displayedNodes.forEach { node ->
+                add(
+                    NodeCardModel(
+                        title = nodeDisplayName(node),
+                        protocol = node.type.ifBlank { "node" },
+                        summary = "",
+                        key = node.name,
+                        selectable = true,
+                    )
+                )
+            }
+        } else if (displaySub != null && currentSmart != null) {
             add(
                 NodeCardModel(
                     title = currentSmart,
@@ -200,11 +240,46 @@ fun NodesScreen(
                         val chosen = subNames.getOrNull(idx)
                         if (chosen != null) {
                             viewedSub = chosen
-                            if (activeSub != chosen) viewModel.selectProxy(smartGroupName(chosen))
+                            if (viewedGroup == null && activeSub != chosen) {
+                                viewModel.selectProxy(smartGroupName(chosen))
+                            }
                         }
                     },
                     modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
                 )
+            }
+            val groupLabels = listOf(stringResource(R.string.group_default)) + BUSINESS_GROUPS
+            SelectionTabs(
+                labels = groupLabels,
+                selectedIndex = viewedGroup?.let { BUSINESS_GROUPS.indexOf(it) + 1 } ?: 0,
+                onSelected = { idx ->
+                    viewedGroup = if (idx == 0) null else BUSINESS_GROUPS.getOrNull(idx - 1)
+                },
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
+            )
+            // Actual-exit confirmation for the viewed business group, from
+            // live /connections chains: selected != routed until seen here.
+            viewedGroup?.let { g ->
+                val exit = activeGroupExit(state.traffic, g, state.nodes)
+                Row(
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(8.dp).clip(RoundedCornerShape(4.dp))
+                            .background(if (exit.connections > 0) colorScheme.primary else colorScheme.onSurfaceVariant)
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = if (exit.connections > 0 && exit.nodes.isNotEmpty())
+                            stringResource(R.string.group_actual_exit, exit.nodes.joinToString(" / "), exit.connections)
+                        else stringResource(R.string.group_no_connections),
+                        style = MiuixTheme.textStyles.body2,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Spacer(Modifier.height(8.dp))
             val directHint = viewModel.directProxyHintTarget()
@@ -239,7 +314,10 @@ fun NodesScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(cardModels, key = { it.key }) { card ->
-                        val selected = effectiveProxyNow.isNotBlank() && card.key == effectiveProxyNow
+                        val groupSelected = viewedGroup?.let { g ->
+                            state.groupNow[g] ?: state.nodes.group(g)?.defaultSelected.orEmpty()
+                        } ?: effectiveProxyNow
+                        val selected = groupSelected.isNotBlank() && card.key == groupSelected
                         val groupTesting = state.testingGroup != null
                         val singleTesting = state.testingNode == card.key
                         val latency = if (card.isSpecial) {
@@ -263,7 +341,11 @@ fun NodesScreen(
                             itemSize = 2,
                             onLatencyClick = if (card.isSpecial) null else ({ viewModel.testSingleNode(card.key) }),
                             onClick = {
-                                if (card.selectable) viewModel.selectProxy(card.key)
+                                if (card.selectable) {
+                                    val g = viewedGroup
+                                    if (g == null) viewModel.selectProxy(card.key)
+                                    else viewModel.selectBusiness(g, card.key)
+                                }
                             },
                         )
                     }
