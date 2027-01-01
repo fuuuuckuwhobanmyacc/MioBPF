@@ -260,20 +260,38 @@ fun NodesScreen(
             // Actual-exit confirmation for the viewed business group, from
             // live /connections chains: selected != routed until seen here.
             viewedGroup?.let { g ->
-                val exit = activeGroupExit(state.traffic, g, state.nodes)
+                val exit = activeGroupExit(
+                    state.traffic, g, state.nodes,
+                    groupSelected = state.groupNow[g]
+                        ?: state.nodes.group(g)?.defaultSelected.orEmpty(),
+                    proxyNow = effectiveProxyNow,
+                )
                 Row(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         Modifier.size(8.dp).clip(RoundedCornerShape(4.dp))
-                            .background(if (exit.connections > 0) colorScheme.primary else colorScheme.onSurfaceVariant)
+                            .background(if (exit.currentConnections > 0) colorScheme.primary else colorScheme.onSurfaceVariant)
                     )
                     Spacer(Modifier.size(8.dp))
                     Text(
-                        text = if (exit.connections > 0 && exit.nodes.isNotEmpty())
-                            stringResource(R.string.group_actual_exit, exit.nodes.joinToString(" / "), exit.connections)
-                        else stringResource(R.string.group_no_connections),
+                        text = when {
+                            exit.currentConnections > 0 -> {
+                                val base = stringResource(
+                                    R.string.group_actual_exit,
+                                    exit.currentNode, exit.currentConnections,
+                                )
+                                if (exit.drainingConnections > 0) base + stringResource(
+                                    R.string.group_exit_draining, exit.drainingConnections,
+                                ) else base
+                            }
+                            exit.drainingConnections > 0 -> stringResource(
+                                R.string.group_exit_only_draining,
+                                exit.drainingNode, exit.drainingConnections,
+                            )
+                            else -> stringResource(R.string.group_no_connections)
+                        },
                         style = MiuixTheme.textStyles.body2,
                         color = colorScheme.onSurfaceVariant,
                         maxLines = 1,

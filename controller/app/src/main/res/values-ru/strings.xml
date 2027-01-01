@@ -68,6 +68,8 @@
     <string name="group_default">По умолчанию</string>
     <string name="group_actual_exit">Фактический выход: %1$s · %2$d соед.</string>
     <string name="group_no_connections">Нет активных соединений</string>
+    <string name="group_exit_draining"> (ещё %1$d соед. до переключения)</string>
+    <string name="group_exit_only_draining">Фактический выход: новых соед. пока нет · %2$d старых через %1$s</string>
     <string name="node_follow_default">Как по умолчанию</string>
     <string name="node_none">Не выбран</string>
     <string name="node_count">%1$d узлов</string>

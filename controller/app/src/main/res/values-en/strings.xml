@@ -68,6 +68,8 @@
     <string name="group_default">Default</string>
     <string name="group_actual_exit">Actual exit: %1$s · %2$d connections</string>
     <string name="group_no_connections">No live connections yet</string>
+    <string name="group_exit_draining"> (%1$d pre-switch connections draining)</string>
+    <string name="group_exit_only_draining">Actual exit: no new connections yet · %2$d old ones still via %1$s</string>
     <string name="node_follow_default">Follow default</string>
     <string name="node_none">Not selected</string>
     <string name="node_count">%1$d nodes</string>
