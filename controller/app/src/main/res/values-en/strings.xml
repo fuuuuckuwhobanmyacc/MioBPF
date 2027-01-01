@@ -331,4 +331,25 @@
     <string name="probe_label_default_route">Default route</string>
     <string name="probe_label_architecture">Architecture support</string>
     <string name="subs_interval_hours">%1$d h</string>
+    <string name="groups_manage_title">Manage policy groups</string>
+    <string name="groups_manage_hint">A policy group is an exit selector. After creating one, add a routing rule pointing at it (Settings → Routing rules). Groups referenced by rules cannot be deleted or disabled.</string>
+    <string name="groups_custom_title">Custom policy groups</string>
+    <string name="groups_add">New policy group</string>
+    <string name="groups_edit">Edit policy group</string>
+    <string name="groups_empty">No custom policy groups yet. Tap + to create one.</string>
+    <string name="groups_name_label">Group name</string>
+    <string name="groups_members_label">Members (pick your own)</string>
+    <string name="groups_member_search">Search nodes</string>
+    <string name="groups_member_all">All nodes</string>
+    <string name="groups_member_count">%1$d members</string>
+    <string name="groups_select_sub">Select all</string>
+    <string name="groups_delete_title">Delete policy group</string>
+    <string name="groups_delete_confirm_fmt">Delete policy group "%1$s"?</string>
+    <string name="groups_saved">Policy group saved</string>
+    <string name="groups_deleted">Policy group deleted</string>
+    <string name="groups_err_name_empty">Enter a group name</string>
+    <string name="groups_err_members_empty">Pick at least one member</string>
+    <string name="groups_err_name_dup">A group with this name already exists</string>
+    <string name="err_groups_load_failed">Failed to load policy groups</string>
+    <string name="err_groups_save_failed">Failed to save policy group</string>
 </resources>

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.miobpf.manager.AppViewModel
 import com.miobpf.manager.R
 import com.miobpf.manager.UiState
+import com.miobpf.manager.core.BUSINESS_GROUPS
 import com.miobpf.manager.core.CustomRule
 import com.miobpf.manager.ui.component.HintCard
 import com.miobpf.manager.ui.component.SecondaryTopBar
@@ -75,7 +76,12 @@ fun RouteRulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit
     val toggleOffText = stringResource(R.string.route_rules_toggle_off)
     val deletedText = stringResource(R.string.route_rules_deleted)
 
-    LaunchedEffect(Unit) { viewModel.loadCustomRules(showError = true) }
+    LaunchedEffect(Unit) {
+        viewModel.loadCustomRules(showError = true)
+        viewModel.loadCustomGroups()
+    }
+    val groupActions = BUSINESS_GROUPS +
+        state.customGroups.filter { it.enabled }.map { it.name }
 
     val rules = state.customRules
     val saving = state.customRulesSaving
@@ -165,6 +171,7 @@ fun RouteRulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit
         RuleEditorDialog(
             initial = editing,
             existing = rules,
+            groupActions = groupActions,
             saving = saving,
             onDismiss = {
                 showEditor = false
@@ -231,7 +238,8 @@ fun RouteRulesScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Unit
 private fun actionLabelOf(action: String): String = when (action) {
     "DIRECT" -> stringResource(R.string.route_rules_action_direct)
     "REJECT" -> stringResource(R.string.route_rules_action_reject)
-    else -> stringResource(R.string.route_rules_action_proxy)
+    "PROXY" -> stringResource(R.string.route_rules_action_proxy)
+    else -> action
 }
 
 @Composable
@@ -317,6 +325,7 @@ private fun RuleCard(
 private fun RuleEditorDialog(
     initial: CustomRule?,
     existing: List<CustomRule>,
+    groupActions: List<String>,
     saving: Boolean,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)?,
@@ -324,8 +333,9 @@ private fun RuleEditorDialog(
 ) {
     val resources = LocalResources.current
     val isEdit = initial != null
+    val allActions = RULE_ACTIONS + groupActions
     var actionIndex by remember(initial?.id) {
-        mutableStateOf(RULE_ACTIONS.indexOf(initial?.action ?: "PROXY").coerceAtLeast(0))
+        mutableStateOf(allActions.indexOf(initial?.action ?: "PROXY").coerceAtLeast(0))
     }
     var typeIndex by remember(initial?.id) {
         val mapped = when (initial?.type) {
@@ -338,13 +348,13 @@ private fun RuleEditorDialog(
     var text by remember(initial?.id) { mutableStateOf(initial?.value ?: "") }
     var error by remember(initial?.id) { mutableStateOf<String?>(null) }
 
-    val action = RULE_ACTIONS[actionIndex]
+    val action = allActions[actionIndex.coerceIn(0, allActions.lastIndex)]
     val type = RULE_TYPES[typeIndex]
     val actionLabels = listOf(
         stringResource(R.string.route_rules_action_proxy),
         stringResource(R.string.route_rules_action_direct),
         stringResource(R.string.route_rules_action_reject),
-    )
+    ) + groupActions
     val typeLabels = listOf(
         stringResource(R.string.route_rules_type_suffix),
         stringResource(R.string.route_rules_type_domain),
@@ -429,7 +439,7 @@ private fun RuleEditorDialog(
                     actionIndex = it
                     error = null
                 },
-                equalWidth = true,
+                wrap = true,
                 emphasized = true,
             )
             Text(

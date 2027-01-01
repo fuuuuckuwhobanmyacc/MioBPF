@@ -331,4 +331,25 @@
     <string name="probe_label_default_route">Маршрут по умолчанию</string>
     <string name="probe_label_architecture">Поддержка архитектуры</string>
     <string name="subs_interval_hours">%1$d ч</string>
+    <string name="groups_manage_title">Управление группами</string>
+    <string name="groups_manage_hint">Группа — это селектор выхода. После создания добавьте правило маршрутизации, указывающее на неё (Настройки → Правила). Группы, на которые ссылаются правила, нельзя удалить или отключить.</string>
+    <string name="groups_custom_title">Пользовательские группы</string>
+    <string name="groups_add">Новая группа</string>
+    <string name="groups_edit">Изменить группу</string>
+    <string name="groups_empty">Пока нет пользовательских групп. Нажмите +, чтобы создать.</string>
+    <string name="groups_name_label">Название группы</string>
+    <string name="groups_members_label">Участники (выберите сами)</string>
+    <string name="groups_member_search">Поиск узлов</string>
+    <string name="groups_member_all">Все узлы</string>
+    <string name="groups_member_count">Участников: %1$d</string>
+    <string name="groups_select_sub">Выбрать все</string>
+    <string name="groups_delete_title">Удалить группу</string>
+    <string name="groups_delete_confirm_fmt">Удалить группу «%1$s»?</string>
+    <string name="groups_saved">Группа сохранена</string>
+    <string name="groups_deleted">Группа удалена</string>
+    <string name="groups_err_name_empty">Введите название группы</string>
+    <string name="groups_err_members_empty">Выберите хотя бы одного участника</string>
+    <string name="groups_err_name_dup">Группа с таким названием уже существует</string>
+    <string name="err_groups_load_failed">Не удалось загрузить группы</string>
+    <string name="err_groups_save_failed">Не удалось сохранить группу</string>
 </resources>

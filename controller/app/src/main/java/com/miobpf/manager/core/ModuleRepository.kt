@@ -552,6 +552,50 @@ class ModuleRepository(private val app: Context) {
         return out
     }
 
+    // ---- custom policy groups ----
+
+    suspend fun customGroupsList(): Pair<List<CustomGroup>, String> {
+        val j = cli("groups", "list").requireOk()
+        return parseCustomGroups(j) to j.optString("revision", "")
+    }
+
+    suspend fun customGroupsApply(groups: List<CustomGroup>): Pair<List<CustomGroup>, String> {
+        val arr = JSONArray()
+        for (g in groups) {
+            val members = JSONArray()
+            g.members.forEach { members.put(it) }
+            arr.put(
+                JSONObject()
+                    .put("id", g.id)
+                    .put("name", g.name)
+                    .put("enabled", g.enabled)
+                    .put("members", members)
+            )
+        }
+        val payload = JSONObject().put("schema", 1).put("groups", arr).toString()
+        val res = cli("groups", "apply", "--stdin", timeoutSec = 60, stdin = payload)
+        if (!res.ok) cliErr(res)
+        val j = res.json ?: return customGroupsList()
+        return parseCustomGroups(j) to j.optString("revision", "")
+    }
+
+    private fun parseCustomGroups(j: JSONObject): List<CustomGroup> {
+        val arr = j.optJSONArray("groups") ?: return emptyList()
+        val out = ArrayList<CustomGroup>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out.add(
+                CustomGroup(
+                    id = o.optString("id"),
+                    name = o.optString("name"),
+                    enabled = o.optBoolean("enabled", true),
+                    members = strList(o.optJSONArray("members")),
+                )
+            )
+        }
+        return out
+    }
+
     // ---- probe / diagnose ----
 
     suspend fun probe(): List<ProbeItem> {
