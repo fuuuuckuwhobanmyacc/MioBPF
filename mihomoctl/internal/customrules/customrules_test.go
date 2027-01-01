@@ -125,7 +125,7 @@ func TestNormalizeRejectsBadFields(t *testing.T) {
 	cases := [][]Rule{
 		{rule("ab", ActionProxy, TypeDomain, "a.com")},                             // short id
 		{rule("bad id!", ActionProxy, TypeDomain, "a.com")},                        // invalid id
-		{rule("r_0001", "BOGUS", TypeDomain, "a.com")},                             // bad action
+		{rule("r_0001", "BAD,ACTION", TypeDomain, "a.com")},                        // bad action: comma not allowed in a group name
 		{rule("r_0001", ActionProxy, "BOGUS", "a.com")},                            // bad type
 		{rule("r_0001", ActionProxy, TypeDomain, "3gppnetwork.org")},               // protected
 		{rule("r_0001", ActionProxy, TypeDomainSuffix, "ims.3gppnetwork.org")},     // protected suffix
