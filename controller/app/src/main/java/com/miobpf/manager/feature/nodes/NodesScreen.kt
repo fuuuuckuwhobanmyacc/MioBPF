@@ -229,15 +229,6 @@ fun NodesScreen(
                 .fillMaxSize()
                 .padding(top = innerPadding.calculateTopPadding()),
         ) {
-            val groupLabels = listOf(stringResource(R.string.group_default)) + BUSINESS_GROUPS
-            SelectionTabs(
-                labels = groupLabels,
-                selectedIndex = viewedGroup?.let { BUSINESS_GROUPS.indexOf(it) + 1 } ?: 0,
-                onSelected = { idx ->
-                    viewedGroup = if (idx == 0) null else BUSINESS_GROUPS.getOrNull(idx - 1)
-                },
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
-            )
             if (subNames.isNotEmpty()) {
                 val selectedIndex = subNames.indexOf(displaySub).coerceAtLeast(0)
                 SelectionTabs(
@@ -255,6 +246,15 @@ fun NodesScreen(
                     modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
                 )
             }
+            val groupLabels = listOf(stringResource(R.string.group_default)) + BUSINESS_GROUPS
+            SelectionTabs(
+                labels = groupLabels,
+                selectedIndex = viewedGroup?.let { BUSINESS_GROUPS.indexOf(it) + 1 } ?: 0,
+                onSelected = { idx ->
+                    viewedGroup = if (idx == 0) null else BUSINESS_GROUPS.getOrNull(idx - 1)
+                },
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
+            )
             Spacer(Modifier.height(8.dp))
             val directHint = viewModel.directProxyHintTarget()
             if (directHint != null) {
