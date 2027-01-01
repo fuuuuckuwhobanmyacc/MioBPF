@@ -467,7 +467,7 @@ func cmdInitLocked(p paths.Paths) (any, error) {
 		return fail(errs.Wrap(errs.CodeInternal, rbErr, "init rules-auto-update baseline"))
 	}
 	// Offline rule baselines.
-	for _, name := range []string{"cn_ip.mrs", "cn_domain.mrs"} {
+	for _, name := range []string{"cn_ip.mrs", "cn_domain.mrs", "openai.mrs", "anthropic.mrs", "google-gemini.mrs", "youtube.mrs", "github.mrs", "google.mrs"} {
 		dst := filepath.Join(p.RulesDir(), name)
 		if fsx.Exists(dst) {
 			preserved = append(preserved, "rules/"+name)

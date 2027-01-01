@@ -44,6 +44,21 @@ func writeRuleFile(t *testing.T, p paths.Paths, name string, data []byte) string
 	return srv.URL + "/" + name + ".mrs"
 }
 
+var businessRuleNames = []string{"openai", "anthropic", "google-gemini", "youtube", "github", "google"}
+
+// seedBusinessRules stages the business rule-sets as unchanged fixtures and
+// returns their source entries pointing at one staged file with same bytes.
+func seedBusinessRules(t *testing.T, p paths.Paths, data []byte) map[string]string {
+	t.Helper()
+	url := writeRuleFile(t, p, "src_business", data)
+	out := map[string]string{}
+	for _, name := range businessRuleNames {
+		seedRule(t, p, name, data)
+		out[name] = url
+	}
+	return out
+}
+
 func seedRule(t *testing.T, p paths.Paths, name string, data []byte) {
 	t.Helper()
 	if err := os.WriteFile(p.RuleFile(name), data, 0o600); err != nil {
@@ -153,21 +168,21 @@ func TestUpdateDueBaselineNotDueAndSuccess(t *testing.T) {
 	oldDomain, newDomain := fakeMRS(0x81), fakeMRS(0x82)
 	seedRule(t, p, "cn_ip", oldIP)
 	seedRule(t, p, "cn_domain", oldDomain)
-	writeRuleSources(t, p, map[string]string{
-		"cn_ip":     writeRuleFile(t, p, "src_ip", newIP),
-		"cn_domain": writeRuleFile(t, p, "src_domain", newDomain),
-	})
+	sources := seedBusinessRules(t, p, fakeMRS(0x91))
+	sources["cn_ip"] = writeRuleFile(t, p, "src_ip", newIP)
+	sources["cn_domain"] = writeRuleFile(t, p, "src_domain", newDomain)
+	writeRuleSources(t, p, sources)
 
 	dueAt := now.Add(24 * time.Hour)
 	out, err = updateDue(p, dueAt, ops)
 	if err != nil {
 		t.Fatalf("due updateDue: %v", err)
 	}
-	if !out.OK || out.Skipped != "" || len(out.Results) != 2 {
+	if !out.OK || out.Skipped != "" || len(out.Results) != 8 {
 		t.Fatalf("due outcome = %+v", out)
 	}
 	if *reloaded != 2 {
-		t.Fatalf("reload=%d, want 2 (cn_ip + cn_domain both hot reload)", *reloaded)
+		t.Fatalf("reload=%d, want 2 (only changed cn_ip + cn_domain hot reload)", *reloaded)
 	}
 	if ip := resultByName(t, out, "cn_ip"); !ip.HotReloaded || !ip.ProviderUpdated || ip.BPFSync != BPFSyncAsync || ip.Restarted || !ip.OK {
 		t.Fatalf("cn_ip result must be hot provider update with async bpf sync: %+v", ip)
@@ -196,10 +211,10 @@ func TestUpdateDueUnchangedEverywhereNoRestart(t *testing.T) {
 	ip, domain := fakeMRS(0x11), fakeMRS(0x21)
 	seedRule(t, p, "cn_ip", ip)
 	seedRule(t, p, "cn_domain", domain)
-	writeRuleSources(t, p, map[string]string{
-		"cn_ip":     writeRuleFile(t, p, "same_ip", ip),
-		"cn_domain": writeRuleFile(t, p, "same_domain", domain),
-	})
+	sources := seedBusinessRules(t, p, fakeMRS(0x31))
+	sources["cn_ip"] = writeRuleFile(t, p, "same_ip", ip)
+	sources["cn_domain"] = writeRuleFile(t, p, "same_domain", domain)
+	writeRuleSources(t, p, sources)
 	seedAutoState(t, p, now.Add(-time.Minute).Unix())
 	ops, reloaded := autoTestOps()
 	out, err := updateDue(p, now, ops)

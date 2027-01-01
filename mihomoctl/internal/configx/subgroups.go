@@ -113,6 +113,10 @@ func ApplySubscriptionOverlay(merged map[string]any, p paths.Paths, state *subme
 
 	oldGroups, _ := merged["proxy-groups"].([]any)
 	oldProxy := map[string]any(nil)
+	// Business groups are managed by this overlay too. The fragment only
+	// carries a stub with the persisted default-selected (written by
+	// `nodes preselect`); capture it and regenerate the full group.
+	businessDefaults := map[string]string{}
 	otherGroups := make([]any, 0, len(oldGroups)+len(names)+1)
 	for _, item := range oldGroups {
 		g := mapOf(item)
@@ -122,6 +126,10 @@ func ApplySubscriptionOverlay(merged map[string]any, p paths.Paths, state *subme
 		name := stringOf(g["name"])
 		if name == "PROXY" {
 			oldProxy = g
+			continue
+		}
+		if IsBusinessGroup(name) {
+			businessDefaults[name] = strings.TrimSpace(stringOf(g["default-selected"]))
 			continue
 		}
 		// SMART was the old global group. All Smart · * groups are managed by
@@ -228,6 +236,32 @@ func ApplySubscriptionOverlay(merged map[string]any, p paths.Paths, state *subme
 		"default-selected": defaultSelected,
 	})
 	newGroups = append(newGroups, otherGroups...)
+	// Fixed business groups: select over PROXY (follow the main selection,
+	// the default) + every Smart group + all subscription nodes. No DIRECT
+	// member, so business traffic can never silently bypass the proxy.
+	// A persisted selection that no longer exists (airport switched or node
+	// renamed) falls back to PROXY instead of breaking the build.
+	for _, bg := range BusinessGroups {
+		candidates := make([]any, 0, len(names)+1)
+		candidates = append(candidates, "PROXY")
+		for _, name := range names {
+			candidates = append(candidates, SmartGroupName(name))
+		}
+		def := businessDefaults[bg.Name]
+		if def == "" || def == "DIRECT" || (def != "PROXY" && !valid[def]) {
+			if def != "" && def != "PROXY" {
+				warnings = append(warnings, "business group "+bg.Name+" default-selected "+def+" is no longer available; fell back to PROXY")
+			}
+			def = "PROXY"
+		}
+		newGroups = append(newGroups, map[string]any{
+			"name":             bg.Name,
+			"type":             "select",
+			"proxies":          candidates,
+			"use":              proxyUse,
+			"default-selected": def,
+		})
+	}
 	// Smart's IPv6 preference must follow the global dual-stack switch (the
 	// "全局双栈（海外 AAAA）" option). That switch is OFF when a #PROXY nameserver
 	// carries the AAAA-suppression filter (same detector as custom-rule DNS

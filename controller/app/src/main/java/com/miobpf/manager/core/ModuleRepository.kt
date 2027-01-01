@@ -146,8 +146,8 @@ class ModuleRepository(private val app: Context) {
     }
 
     /** Lightweight stopped-core persistence: yaml.v3 patch only, never builds. */
-    suspend fun preselectProxy(node: String) {
-        val r = cli("nodes", "preselect", "PROXY", node)
+    suspend fun preselectProxy(node: String, group: String = "PROXY") {
+        val r = cli("nodes", "preselect", group, node)
         if (!r.ok) cliErr(r)
     }
 
