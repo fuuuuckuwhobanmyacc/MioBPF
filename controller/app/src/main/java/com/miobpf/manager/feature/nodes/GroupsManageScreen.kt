@@ -633,16 +633,19 @@ private fun EditPage(
                                 }
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextField(
-                                value = ruleInput,
-                                onValueChange = onRuleInputChange,
-                                label = stringResource(R.string.groups_rule_input_hint),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
+                        TextField(
+                            value = ruleInput,
+                            onValueChange = onRuleInputChange,
+                            label = stringResource(R.string.groups_rule_input_hint),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
                             TextButton(
-                                text = stringResource(R.string.groups_add_member),
+                                text = stringResource(R.string.groups_rule_add),
                                 enabled = ruleInput.isNotBlank(),
                                 onClick = onAddRule,
                             )

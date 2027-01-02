@@ -332,13 +332,13 @@
     <string name="probe_label_architecture">Поддержка архитектуры</string>
     <string name="subs_interval_hours">%1$d ч</string>
     <string name="groups_manage_title">Управление группами</string>
-    <string name="groups_manage_hint">Группа — это селектор выхода. После создания добавьте правило маршрутизации, указывающее на неё (Настройки → Правила). Группы, на которые ссылаются правила, нельзя удалить или отключить.</string>
+    <string name="groups_manage_hint">Группа — это селектор выхода. Добавьте правила, чтобы совпавший трафик шёл через эту группу. Группы, на которые ссылаются правила, нельзя удалить или отключить.</string>
     <string name="groups_custom_title">Пользовательские группы</string>
     <string name="groups_add">Новая группа</string>
     <string name="groups_edit">Изменить группу</string>
     <string name="groups_empty">Пока нет пользовательских групп. Нажмите +, чтобы создать.</string>
     <string name="groups_name_label">Название группы</string>
-    <string name="groups_members_label">Участники (выберите сами)</string>
+    <string name="groups_members_label">Участники</string>
     <string name="groups_member_search">Поиск узлов</string>
     <string name="groups_member_all">Все узлы</string>
     <string name="groups_member_count">Участников: %1$d</string>
@@ -359,6 +359,7 @@
     <string name="groups_rules_title">Правила маршрутизации</string>
     <string name="groups_rules_hint">Совпадения идут в эту группу</string>
     <string name="groups_rule_input_hint">Домен, напр. youtube.com</string>
+    <string name="groups_rule_add">Добавить</string>
     <string name="err_groups_load_failed">Не удалось загрузить группы</string>
     <string name="err_groups_save_failed">Не удалось сохранить группу</string>
 </resources>
