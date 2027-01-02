@@ -10,7 +10,7 @@
 无需开启 VPN / TUN，基于 eBPF 在内核层接管本机（及热点）流量；国内直连、海外走代理，支持订阅、智能选路、分应用策略与状态栏快捷开关。
 
 - 模块显示名：`MioBPF`　·　Magisk 模块 id：`mihomo-ebpf`（兼容既有安装）
-- 当前版本：**模块 v3.1.1**（内置控制器 v3.1.1，versionCode 20261284，与模块同版本号；正式发布签名，证书与 v2.1.1 一致）· [版本历史](CHANGELOG.md)
+- 当前版本：**模块 v3.2.0**（内置控制器 v3.2.0，versionCode 20261285，与模块同版本号；正式发布签名，证书与 v2.1.1 一致）· [版本历史](CHANGELOG.md)
 - 许可证：**GPL-3.0-only**（见 [LICENSE](LICENSE)）
 - 适用：**Android 11+ / API 30+** · arm64-v8a · 已 Root（Magisk / KernelSU / APatch）· 内核提供 eBPF/cgroup v2 能力
 - 核心：`liuran001/mihomo` smart + eBPF 固定构建
@@ -45,7 +45,7 @@
 
 ### 三步开始使用
 
-1. **下载刷入**：[Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 下载 `MioBPF-v3.1.1.zip`（29,956,922 B，SHA-256 `9C593E…481E`，完整校验见 [GitHub Release v3.1.1](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v3.1.1)），用 Magisk / KernelSU / APatch 刷入并重启；控制器 App 已内置在模块包中，刷入时自动安装/升级，无需单独下载 APK。
+1. **下载刷入**：[Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases) 下载 `MioBPF-v3.2.0.zip`（30,027,962 B，SHA-256 `B6E87F…5715`，完整校验见 [GitHub Release v3.2.0](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases/tag/v3.2.0)），用 Magisk / KernelSU / APatch 刷入并重启；控制器 App 已内置在模块包中，刷入时自动安装/升级，无需单独下载 APK。
 2. **添加订阅**：启动 **MioBPF** →「订阅」→ `+`，粘贴订阅链接（名称可留空，自动使用机场名）→「保存并更新」；所有已导入订阅默认挂载，无需启用。
 3. **开始使用**：「节点」页顶部选择订阅或具体节点；仪表盘或状态栏磁贴启停代理。日常使用无需给 App 授 Root（控制操作由模块的常驻 UDS daemon 代理）；仅当 daemon 不可达回退 RootShell 时，才需要在 Root 管理器中允许 App 取得 Root。
 
@@ -87,7 +87,7 @@ A：`mihomoctl status` 看状态与 eBPF 概要；`mihomoctl diagnose` 生成诊
 
 | 文档 | 内容 |
 |---|---|
-| [CHANGELOG.md](CHANGELOG.md) | 版本历史全量（v3.1.1 → v1.1.1，含各版升级必读与下载校验链接） |
+| [CHANGELOG.md](CHANGELOG.md) | 版本历史全量（v3.2.0 → v1.1.1，含各版升级必读与下载校验链接） |
 | [docs/controller.md](docs/controller.md) | 控制器 App 使用说明（页面功能、状态栏磁贴、安装与已知限制） |
 | [docs/development.md](docs/development.md) | 架构、CLI 全量命令、构建与测试、工程细节、目录与卸载 |
 | [docs/release-signing.md](docs/release-signing.md) | 正式 Release 签名、keystore 备份/恢复与发布注意事项 |
