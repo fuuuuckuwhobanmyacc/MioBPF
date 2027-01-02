@@ -2,7 +2,15 @@
 
 [English](CHANGELOG.en.md) | 中文
 
-> 版本历史全量自 README.md 移入（2026-12-27，任务包 #038 README 瘦身）。当前版本 **v3.1.1**；各版本完整变更、验证与下载校验见条目内链接的 docs/release-notes-*.md 或 GitHub Release，发布包见 [GitHub Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases)。
+> 版本历史全量自 README.md 移入（2026-12-27，任务包 #038 README 瘦身）。当前版本 **v3.2.0**；各版本完整变更、验证与下载校验见条目内链接的 docs/release-notes-*.md 或 GitHub Release，发布包见 [GitHub Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases)。
+
+## v3.2.0 更新说明
+
+> **升级前必读**：与 v3.1.1 同一正式发布签名，可直接刷入，配置、订阅、规则与 App 数据保留，控制器自动升级到 3.2.0（versionCode 20261285）。回滚旧版请完全卸载模块与控制器 App 后再安装旧版，不要覆盖刷入旧版模块（旧版不识别自定义策略组规则，会拒绝启动代理）。
+
+- **业务策略组**：新增 AI / YouTube / GitHub / Google / Streaming / Telegram 六个业务组，各自可独立选节点（默认跟随 PROXY），内置 MetaCubeX 规则集，解决自动选路下特定服务出口漂移（如 Google AI 不可用）的问题。
+- **自定义策略组**：可自建策略组、自由勾选成员（组或具体节点），全屏管理/编辑/成员选择界面；被规则引用的组不可删除。
+- **一站式路由规则**：在策略组编辑页直接添加域名规则（自动生成 DOMAIN-SUFFIX），建组与规则一次保存；改名自动同步规则指向，保存不影响无关规则。
 
 ## v3.1.1 更新说明
 

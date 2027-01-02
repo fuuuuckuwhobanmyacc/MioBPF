@@ -2,7 +2,15 @@
 
 English | [中文](CHANGELOG.md)
 
-> Full version history moved from README.md (2026-12-27, task packet #038 README slimming). Current version **v3.1.0**; for each version's full changes, verification and download checksums see the docs/release-notes-*.md or GitHub Release linked inside each entry; release packages at [GitHub Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases).
+> Full version history moved from README.md (2026-12-27, task packet #038 README slimming). Current version **v3.2.0**; for each version's full changes, verification and download checksums see the docs/release-notes-*.md or GitHub Release linked inside each entry; release packages at [GitHub Releases](https://github.com/fuuuuckuwhobanmyacc/MioBPF/releases).
+
+## v3.2.0 Release Notes
+
+> **Read before upgrading**: same official release signature as v3.1.1; flash directly over it — configuration, subscriptions, rules and app data are preserved, and the bundled controller auto-upgrades to 3.2.0 (versionCode 20261285). To roll back, fully uninstall the module and controller app first, then install the old version; do not flash an old module over this one (old versions reject custom-group rules and refuse to start the proxy).
+
+- **Business policy groups**: six built-in groups (AI / YouTube / GitHub / Google / Streaming / Telegram), each with its own node selection (following PROXY by default) and bundled MetaCubeX rule-sets, so specific services no longer drift with auto-selection.
+- **Custom policy groups**: create your own groups with freely picked members (groups or concrete nodes) in a full-screen manage/edit/member-picker UI; groups referenced by rules cannot be deleted.
+- **One-stop routing rules**: add domain rules (auto-generated DOMAIN-SUFFIX) right in the group editor; group and rules save atomically, renames sync rule targets, and unrelated rules are preserved.
 
 ## v3.1.0 Release Notes
 
