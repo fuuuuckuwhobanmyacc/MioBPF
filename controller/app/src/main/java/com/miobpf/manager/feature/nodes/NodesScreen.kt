@@ -258,6 +258,15 @@ fun NodesScreen(
         }
     }
 
+    if (showGroupManage) {
+        GroupsManageScreen(
+            state = state,
+            viewModel = viewModel,
+            onBack = { showGroupManage = false },
+        )
+        return
+    }
+
     Scaffold(
         topBar = {
             BlurredBar(blurBackdrop) {
@@ -399,12 +408,5 @@ fun NodesScreen(
                 }
             }
         }
-    }
-    if (showGroupManage) {
-        GroupsManageDialog(
-            state = state,
-            viewModel = viewModel,
-            onDismiss = { showGroupManage = false },
-        )
     }
 }

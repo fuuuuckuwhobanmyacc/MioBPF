@@ -350,6 +350,11 @@
     <string name="groups_err_name_empty">Enter a group name</string>
     <string name="groups_err_members_empty">Pick at least one member</string>
     <string name="groups_err_name_dup">A group with this name already exists</string>
+    <string name="groups_business_title">Built-in groups</string>
+    <string name="groups_referenced_fmt">Referenced by %1$d rules</string>
+    <string name="groups_pick_members">Pick members</string>
+    <string name="groups_add_member">Add members</string>
+    <string name="groups_enabled_label">Enabled</string>
     <string name="err_groups_load_failed">Failed to load policy groups</string>
     <string name="err_groups_save_failed">Failed to save policy group</string>
 </resources>

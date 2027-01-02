@@ -350,6 +350,11 @@
     <string name="groups_err_name_empty">Введите название группы</string>
     <string name="groups_err_members_empty">Выберите хотя бы одного участника</string>
     <string name="groups_err_name_dup">Группа с таким названием уже существует</string>
+    <string name="groups_business_title">Встроенные группы</string>
+    <string name="groups_referenced_fmt">Ссылок из правил: %1$d</string>
+    <string name="groups_pick_members">Выбор участников</string>
+    <string name="groups_add_member">Добавить участников</string>
+    <string name="groups_enabled_label">Включено</string>
     <string name="err_groups_load_failed">Не удалось загрузить группы</string>
     <string name="err_groups_save_failed">Не удалось сохранить группу</string>
 </resources>
