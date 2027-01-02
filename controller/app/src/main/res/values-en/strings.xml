@@ -355,6 +355,7 @@
     <string name="groups_pick_members">Pick members</string>
     <string name="groups_add_member">Add members</string>
     <string name="groups_enabled_label">Enabled</string>
+    <string name="groups_enabled_hint">When off, rules pointing to this group stop working</string>
     <string name="err_groups_load_failed">Failed to load policy groups</string>
     <string name="err_groups_save_failed">Failed to save policy group</string>
 </resources>

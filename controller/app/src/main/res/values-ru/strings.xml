@@ -355,6 +355,7 @@
     <string name="groups_pick_members">Выбор участников</string>
     <string name="groups_add_member">Добавить участников</string>
     <string name="groups_enabled_label">Включено</string>
+    <string name="groups_enabled_hint">Когда выключено, правила на эту группу не работают</string>
     <string name="err_groups_load_failed">Не удалось загрузить группы</string>
     <string name="err_groups_save_failed">Не удалось сохранить группу</string>
 </resources>

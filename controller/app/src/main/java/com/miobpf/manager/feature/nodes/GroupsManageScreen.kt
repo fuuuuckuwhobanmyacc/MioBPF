@@ -407,6 +407,7 @@ private fun ManagePage(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EditPage(
     isEdit: Boolean,
@@ -462,12 +463,18 @@ private fun EditPage(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = stringResource(R.string.groups_enabled_label),
-                                style = MiuixTheme.textStyles.body1,
-                                color = colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.groups_enabled_label),
+                                    style = MiuixTheme.textStyles.body1,
+                                    color = colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.groups_enabled_hint),
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
                             Switch(checked = enabled, onCheckedChange = onEnabledChange)
                         }
                     }
@@ -475,73 +482,77 @@ private fun EditPage(
                 AppCard {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            text = stringResource(R.string.groups_members_label),
-                            style = MiuixTheme.textStyles.body1,
-                            color = colorScheme.onSurface,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(R.string.groups_members_label),
+                                style = MiuixTheme.textStyles.body1,
+                                color = colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.groups_member_count, members.size),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 8.dp),
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable(onClick = onAddMembers)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = colorScheme.primary,
+                                )
+                                Text(
+                                    text = stringResource(R.string.groups_add_member),
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = colorScheme.primary,
+                                )
+                            }
+                        }
                         if (members.isEmpty()) {
                             Text(
                                 text = stringResource(R.string.groups_err_members_empty),
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = colorScheme.onSurfaceVariantSummary,
-                                modifier = Modifier.padding(vertical = 8.dp),
                             )
                         } else {
-                            members.forEach { key ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = labelByKey[key] ?: key,
-                                        style = MiuixTheme.textStyles.body2,
-                                        color = colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    IconButton(onClick = { onRemoveMember(key) }) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                members.forEach { key ->
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(colorScheme.primary.copy(alpha = 0.12f))
+                                            .clickable { onRemoveMember(key) }
+                                            .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = labelByKey[key] ?: key,
+                                            style = MiuixTheme.textStyles.body2,
+                                            color = colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
-                                            contentDescription = stringResource(
-                                                R.string.common_delete,
-                                            ),
-                                            tint = colorScheme.onSurfaceVariantSummary,
+                                            contentDescription = stringResource(R.string.common_delete),
+                                            tint = colorScheme.primary,
+                                            modifier = Modifier.padding(start = 4.dp),
                                         )
                                     }
                                 }
                             }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(onClick = onAddMembers)
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = colorScheme.primary,
-                            )
-                            Text(
-                                text = stringResource(R.string.groups_add_member),
-                                style = MiuixTheme.textStyles.body1,
-                                color = colorScheme.primary,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(start = 8.dp),
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = colorScheme.onSurfaceVariantSummary,
-                            )
                         }
                     }
                 }
@@ -554,29 +565,31 @@ private fun EditPage(
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (isEdit && onDelete != null) {
-                    TextButton(
-                        text = stringResource(R.string.common_delete),
-                        colors = ButtonDefaults.textButtonColors(textColor = colorScheme.error),
-                        enabled = !saving,
-                        onClick = onDelete,
+            if (isEdit && onDelete != null) {
+                Spacer(Modifier.height(12.dp))
+                AppCard {
+                    Text(
+                        text = stringResource(R.string.groups_delete_title),
+                        style = MiuixTheme.textStyles.body1,
+                        color = colorScheme.error,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !saving, onClick = onDelete)
+                            .padding(vertical = 14.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                 }
-                TextButton(
-                    text = stringResource(R.string.common_save),
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(
-                        disabledTextColor = colorScheme.onSurface.copy(alpha = 0.4f),
-                    ),
-                    enabled = !saving && name.isNotBlank(),
-                    onClick = onSave,
-                )
             }
+            Spacer(Modifier.height(16.dp))
+            TextButton(
+                text = stringResource(R.string.common_save),
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColorsPrimary(
+                    disabledTextColor = colorScheme.onSurface.copy(alpha = 0.4f),
+                ),
+                enabled = !saving && name.isNotBlank(),
+                onClick = onSave,
+            )
         }
     }
 }

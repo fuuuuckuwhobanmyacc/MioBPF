@@ -378,6 +378,7 @@
     <string name="groups_pick_members">选择成员</string>
     <string name="groups_add_member">添加成员</string>
     <string name="groups_enabled_label">启用</string>
+    <string name="groups_enabled_hint">停用后，指向该组的规则将失效</string>
     <string name="err_groups_load_failed">读取策略组失败</string>
     <string name="err_groups_save_failed">保存策略组失败</string>
 </resources>
