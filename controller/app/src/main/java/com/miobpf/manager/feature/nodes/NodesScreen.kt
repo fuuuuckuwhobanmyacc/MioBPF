@@ -79,6 +79,7 @@ fun NodesScreen(
     viewModel: AppViewModel,
     blurBackdrop: LayerBackdrop?,
     bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    onOpenGroups: () -> Unit = {},
 ) {
     val barColor = if (blurBackdrop != null) Color.Transparent else colorScheme.surface
 
@@ -90,7 +91,6 @@ fun NodesScreen(
     var viewedSub by rememberSaveable { mutableStateOf<String?>(null) }
     // Null = the default PROXY group; otherwise a fixed business group tab.
     var viewedGroup by rememberSaveable { mutableStateOf<String?>(null) }
-    var showGroupManage by rememberSaveable { mutableStateOf(false) }
     val customGroupNames = state.customGroups.filter { it.enabled }.map { it.name }
     val allGroupNames = BUSINESS_GROUPS + customGroupNames
     LaunchedEffect(Unit) { viewModel.loadCustomGroups() }
@@ -258,15 +258,6 @@ fun NodesScreen(
         }
     }
 
-    if (showGroupManage) {
-        GroupsManageScreen(
-            state = state,
-            viewModel = viewModel,
-            onBack = { showGroupManage = false },
-        )
-        return
-    }
-
     Scaffold(
         topBar = {
             BlurredBar(blurBackdrop) {
@@ -274,7 +265,7 @@ fun NodesScreen(
                     title = stringResource(R.string.nodes_title),
                     color = barColor,
                     actions = {
-                        IconButton(onClick = { showGroupManage = true }) {
+                        IconButton(onClick = onOpenGroups) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
                                 contentDescription = stringResource(R.string.groups_manage_title),

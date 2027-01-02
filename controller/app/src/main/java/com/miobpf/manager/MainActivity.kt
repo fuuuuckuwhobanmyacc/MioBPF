@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.miobpf.manager.feature.dashboard.DashboardScreen
+import com.miobpf.manager.feature.nodes.GroupsManageScreen
 import com.miobpf.manager.feature.nodes.NodesScreen
 import com.miobpf.manager.feature.root.RootPermissionDialog
 import com.miobpf.manager.feature.settings.AppsScreen
@@ -63,6 +64,7 @@ sealed interface Route {
     data object RouteRules : Route
     data object Probe : Route
     data object Logs : Route
+    data object Groups : Route
     data class SubscriptionEdit(val name: String) : Route
 }
 
@@ -161,6 +163,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenRouteRules = { push(Route.RouteRules) },
                                 onOpenProbe = { push(Route.Probe) },
                                 onOpenLogs = { push(Route.Logs) },
+                                onOpenGroups = { push(Route.Groups) },
                                 onOpenSubscriptionEditor = { name -> push(Route.SubscriptionEdit(name.orEmpty())) },
                                 onBottomBarHeight = { bottomBarHeight = it },
                             )
@@ -169,6 +172,7 @@ class MainActivity : ComponentActivity() {
                             Route.RouteRules -> RouteRulesScreen(state = state, viewModel = viewModel, onBack = pop)
                             Route.Probe -> ProbeScreen(state = state, viewModel = viewModel, onBack = pop)
                             Route.Logs -> LogsScreen(state = state, viewModel = viewModel, onBack = pop)
+                            Route.Groups -> GroupsManageScreen(state = state, viewModel = viewModel, onBack = pop)
                             is Route.SubscriptionEdit -> {
                                 val editName = (stack.last() as Route.SubscriptionEdit).name
                                 SubscriptionEditorScreen(
@@ -210,6 +214,7 @@ private fun MainPager(
     onOpenRouteRules: () -> Unit,
     onOpenProbe: () -> Unit,
     onOpenLogs: () -> Unit,
+    onOpenGroups: () -> Unit,
     onOpenSubscriptionEditor: (String?) -> Unit,
     onBottomBarHeight: (androidx.compose.ui.unit.Dp) -> Unit = {},
 ) {
@@ -275,6 +280,7 @@ private fun MainPager(
                     state = state,
                     viewModel = viewModel,
                     blurBackdrop = backdrop,
+                    onOpenGroups = onOpenGroups,
                 )
                 MainTab.Subscriptions -> SubscriptionsScreen(
                     state = state,
