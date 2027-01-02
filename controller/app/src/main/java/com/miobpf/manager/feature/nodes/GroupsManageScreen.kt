@@ -395,14 +395,6 @@ private fun ManagePage(
                     }
                 }
             }
-            item {
-                TextButton(
-                    text = stringResource(R.string.groups_add),
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !saving,
-                    onClick = onAdd,
-                )
-            }
         }
     }
 }
