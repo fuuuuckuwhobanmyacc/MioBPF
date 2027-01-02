@@ -45,6 +45,7 @@ import com.miobpf.manager.R
 import com.miobpf.manager.UiState
 import com.miobpf.manager.core.BUSINESS_GROUPS
 import com.miobpf.manager.core.CustomGroup
+import com.miobpf.manager.core.CustomRule
 import com.miobpf.manager.core.MEMBER_ALL_NODES
 import com.miobpf.manager.core.nodeDisplayName
 import com.miobpf.manager.core.smartGroupName
@@ -83,6 +84,8 @@ fun GroupsManageScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Un
     var draftEnabled by remember { mutableStateOf(true) }
     var draftMembers by remember { mutableStateOf<Set<String>>(setOf("PROXY")) }
     var draftError by remember { mutableStateOf<String?>(null) }
+    var draftRules by remember { mutableStateOf<List<CustomRule>>(emptyList()) }
+    var draftRuleInput by remember { mutableStateOf("") }
 
     val groups = state.customGroups
     val saving = state.customGroupsSaving
@@ -111,6 +114,9 @@ fun GroupsManageScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Un
         draftName = group?.name ?: ""
         draftEnabled = group?.enabled ?: true
         draftMembers = group?.members?.toSet() ?: setOf("PROXY")
+        draftRules = if (group == null) emptyList()
+            else state.customRules.filter { it.action == group.name }
+        draftRuleInput = ""
         draftError = null
         page = GroupsPage.Edit
     }
@@ -161,6 +167,27 @@ fun GroupsManageScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Un
                 enabled = draftEnabled,
                 members = draftMembers,
                 labelByKey = labelByKey,
+                rules = draftRules,
+                ruleInput = draftRuleInput,
+                onRuleInputChange = { draftRuleInput = it },
+                onAddRule = {
+                    val v = draftRuleInput.trim().lowercase()
+                        .removePrefix("https://").removePrefix("http://")
+                        .substringBefore("/").removePrefix("*.")
+                    if (v.isNotBlank() && draftRules.none { it.value == v }) {
+                        draftRules = draftRules + CustomRule(
+                            id = newGroupId(), enabled = true,
+                            action = draftName.trim(), type = "DOMAIN-SUFFIX", value = v,
+                        )
+                    }
+                    draftRuleInput = ""
+                },
+                onToggleRule = { rule, on ->
+                    draftRules = draftRules.map {
+                        if (it.id == rule.id) it.copy(enabled = on) else it
+                    }
+                },
+                onRemoveRule = { rule -> draftRules = draftRules.filterNot { it.id == rule.id } },
                 error = draftError,
                 saving = saving,
                 onBack = { page = GroupsPage.Manage },
@@ -194,8 +221,13 @@ fun GroupsManageScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Un
                             } else {
                                 groups + group
                             }
+                            val oldName = editing?.name
+                            val others = state.customRules.filterNot {
+                                it.action == oldName || it.action == trimmed
+                            }
+                            val mine = draftRules.map { it.copy(action = trimmed) }
                             page = GroupsPage.Manage
-                            viewModel.saveCustomGroups(next, savedText)
+                            viewModel.saveGroupWithRules(next, others + mine, savedText)
                         }
                     }
                 },
@@ -407,6 +439,12 @@ private fun EditPage(
     enabled: Boolean,
     members: Set<String>,
     labelByKey: Map<String, String>,
+    rules: List<CustomRule>,
+    ruleInput: String,
+    onRuleInputChange: (String) -> Unit,
+    onAddRule: () -> Unit,
+    onToggleRule: (CustomRule, Boolean) -> Unit,
+    onRemoveRule: (CustomRule) -> Unit,
     error: String?,
     saving: Boolean,
     onBack: () -> Unit,
@@ -545,6 +583,69 @@ private fun EditPage(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                AppCard {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(R.string.groups_rules_title),
+                                style = MiuixTheme.textStyles.body1,
+                                color = colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.groups_rules_hint),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
+                        rules.forEach { rule ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = rule.value,
+                                        style = MiuixTheme.textStyles.body2,
+                                        color = colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = rule.type,
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
+                                Switch(
+                                    checked = rule.enabled,
+                                    onCheckedChange = { onToggleRule(rule, it) },
+                                )
+                                IconButton(onClick = { onRemoveRule(rule) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.common_delete),
+                                        tint = colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextField(
+                                value = ruleInput,
+                                onValueChange = onRuleInputChange,
+                                label = stringResource(R.string.groups_rule_input_hint),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                text = stringResource(R.string.groups_add_member),
+                                enabled = ruleInput.isNotBlank(),
+                                onClick = onAddRule,
+                            )
                         }
                     }
                 }

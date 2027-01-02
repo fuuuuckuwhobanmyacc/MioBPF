@@ -1386,6 +1386,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Save groups then rules in one flow (group editor one-stop save). */
+    fun saveGroupWithRules(
+        groups: List<CustomGroup>,
+        rules: List<CustomRule>,
+        successMessage: String,
+    ) {
+        if (_state.value.customGroupsSaving) return
+        if (!readyOrHint()) return
+        viewModelScope.launch {
+            update { it.copy(customGroupsSaving = true) }
+            try {
+                val (savedGroups, _) = repo.customGroupsApply(groups)
+                update { it.copy(customGroups = savedGroups, customGroupsLoaded = true) }
+                val (savedRules, revision) = repo.customRulesApply(rules)
+                update {
+                    it.copy(
+                        customRules = savedRules,
+                        customRulesRevision = revision,
+                        customRulesLoaded = true,
+                        customGroupsSaving = false,
+                    )
+                }
+                notify(successMessage)
+                loadNodes()
+                runCatching { doRefresh(true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update { it.copy(customGroupsSaving = false) }
+                notify(e.message ?: tr(R.string.err_groups_save_failed))
+                runCatching {
+                    val (groupsNow, _) = repo.customGroupsList()
+                    val (rulesNow, revisionNow) = repo.customRulesList()
+                    update {
+                        it.copy(
+                            customGroups = groupsNow,
+                            customGroupsLoaded = true,
+                            customRules = rulesNow,
+                            customRulesRevision = revisionNow,
+                            customRulesLoaded = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun customRuleErrorText(e: Throwable): String {
         val code = (e as? RootShell.ModuleCommandException)?.code.orEmpty()
         val msg = e.message.orEmpty()

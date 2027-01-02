@@ -356,6 +356,9 @@
     <string name="groups_add_member">Добавить участников</string>
     <string name="groups_enabled_label">Включено</string>
     <string name="groups_enabled_hint">Когда выключено, правила на эту группу не работают</string>
+    <string name="groups_rules_title">Правила маршрутизации</string>
+    <string name="groups_rules_hint">Совпадения идут в эту группу</string>
+    <string name="groups_rule_input_hint">Домен, напр. youtube.com</string>
     <string name="err_groups_load_failed">Не удалось загрузить группы</string>
     <string name="err_groups_save_failed">Не удалось сохранить группу</string>
 </resources>
