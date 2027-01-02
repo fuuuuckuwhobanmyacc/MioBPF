@@ -329,6 +329,9 @@ func execAllowed(argv []string) bool {
 			return true
 		}
 		return false
+	case "groups":
+		return (len(argv) == 2 && argv[1] == "list") ||
+			(len(argv) == 3 && argv[1] == "apply" && argv[2] == "--stdin")
 	case "core":
 		return len(argv) == 2 && argv[1] == "status"
 	case "apps":
