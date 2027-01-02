@@ -1,5 +1,6 @@
 package com.miobpf.manager.feature.nodes
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -123,6 +124,14 @@ fun GroupsManageScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Un
                 }.toSet()
             on -> draftMembers + key
             else -> draftMembers - key
+        }
+    }
+
+    BackHandler {
+        when (page) {
+            GroupsPage.PickMembers -> page = GroupsPage.Edit
+            GroupsPage.Edit -> page = GroupsPage.Manage
+            GroupsPage.Manage -> onBack()
         }
     }
 
