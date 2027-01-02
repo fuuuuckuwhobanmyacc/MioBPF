@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +88,10 @@ fun GroupsManageScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Un
     var draftRules by remember { mutableStateOf<List<CustomRule>>(emptyList()) }
     var draftRuleInput by remember { mutableStateOf("") }
 
+    LaunchedEffect(Unit) {
+        viewModel.loadCustomGroups()
+        viewModel.loadCustomRules()
+    }
     val groups = state.customGroups
     val saving = state.customGroupsSaving
     val savedText = stringResource(R.string.groups_saved)
@@ -221,13 +226,10 @@ fun GroupsManageScreen(state: UiState, viewModel: AppViewModel, onBack: () -> Un
                             } else {
                                 groups + group
                             }
-                            val oldName = editing?.name
-                            val others = state.customRules.filterNot {
-                                it.action == oldName || it.action == trimmed
-                            }
                             val mine = draftRules.map { it.copy(action = trimmed) }
+                            val replace = listOfNotNull(editing?.name, trimmed).distinct()
                             page = GroupsPage.Manage
-                            viewModel.saveGroupWithRules(next, others + mine, savedText)
+                            viewModel.saveGroupWithRules(next, mine, replace, savedText)
                         }
                     }
                 },

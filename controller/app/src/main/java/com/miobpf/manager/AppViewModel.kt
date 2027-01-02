@@ -1390,6 +1390,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saveGroupWithRules(
         groups: List<CustomGroup>,
         rules: List<CustomRule>,
+        replaceActions: List<String>,
         successMessage: String,
     ) {
         if (_state.value.customGroupsSaving) return
@@ -1397,11 +1398,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             update { it.copy(customGroupsSaving = true) }
             try {
-                val (savedGroups, _) = repo.customGroupsApply(groups)
-                update { it.copy(customGroups = savedGroups, customGroupsLoaded = true) }
-                val (savedRules, revision) = repo.customRulesApply(rules)
+                val (savedGroups, savedRules, revision) =
+                    repo.customGroupsApplyWithRules(groups, rules, replaceActions)
                 update {
                     it.copy(
+                        customGroups = savedGroups,
+                        customGroupsLoaded = true,
                         customRules = savedRules,
                         customRulesRevision = revision,
                         customRulesLoaded = true,

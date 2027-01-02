@@ -24,6 +24,11 @@ import (
 type customGroupsApplySpec struct {
 	Schema int                  `json:"schema"`
 	Groups []customgroups.Group `json:"groups"`
+	// Optional one-stop editor payload: rules for ReplaceActions are
+	// replaced by Rules atomically with the groups (rename-safe); rules
+	// for other actions are read from disk and preserved.
+	Rules          *[]customrules.Rule `json:"rules,omitempty"`
+	ReplaceActions []string            `json:"replace_actions,omitempty"`
 }
 
 // cmdGroups implements the controller-facing custom policy group editor:
@@ -88,14 +93,15 @@ func cmdGroups(p paths.Paths, args []string, stdin io.Reader) (any, error) {
 			return fail(errs.New(errs.CodeUsage, "groups apply schema must be %d", customgroups.SchemaVersion))
 		}
 		return withLock(p, func() (any, error) {
-			return applyCustomGroups(p, spec.Groups)
+			return applyCustomGroups(p, spec)
 		})
 	default:
 		return fail(errs.New(errs.CodeUsage, "unknown groups subcommand %q", args[0]))
 	}
 }
 
-func applyCustomGroups(p paths.Paths, raw []customgroups.Group) (any, error) {
+func applyCustomGroups(p paths.Paths, spec customGroupsApplySpec) (any, error) {
+	raw := spec.Groups
 	reserved := map[string]bool{}
 	if state, _, err := submeta.Load(p); err == nil && state != nil {
 		for _, name := range state.Names() {
@@ -115,8 +121,29 @@ func applyCustomGroups(p paths.Paths, raw []customgroups.Group) (any, error) {
 			enabled[g.Name] = true
 		}
 	}
+	// Effective rule set after this apply.
+	var mergedRules []customrules.Rule
+	replace := map[string]bool{}
+	for _, a := range spec.ReplaceActions {
+		replace[a] = true
+	}
 	if rf, err := customrules.Load(p); err == nil {
 		for _, r := range rf.Rules {
+			if spec.Rules == nil || !replace[r.Action] {
+				mergedRules = append(mergedRules, r)
+			}
+		}
+	}
+	if spec.Rules != nil {
+		mergedRules = append(mergedRules, (*spec.Rules)...)
+		normalized, nerr := customrules.Normalize(mergedRules)
+		if nerr != nil {
+			return nil, nerr
+		}
+		mergedRules = normalized
+	}
+	{
+		for _, r := range mergedRules {
 			if !r.Enabled {
 				continue
 			}
@@ -131,10 +158,16 @@ func applyCustomGroups(p paths.Paths, raw []customgroups.Group) (any, error) {
 		}
 	}
 	path := p.CustomGroupsFile()
-	snap := txn.Capture(path, p.RuntimeConfig(), p.RuntimeConfigBak(), p.NodesIndex(), p.RevisionsFile())
+	snap := txn.Capture(path, p.CustomRulesFile(), p.RuntimeConfig(), p.RuntimeConfigBak(), p.NodesIndex(), p.RevisionsFile())
 	if err := customgroups.Save(p, &customgroups.File{Schema: customgroups.SchemaVersion, Groups: groups}); err != nil {
 		_ = snap.Restore()
 		return nil, err
+	}
+	if spec.Rules != nil {
+		if err := customrules.Save(p, &customrules.File{Schema: customrules.SchemaVersion, Rules: mergedRules}); err != nil {
+			_ = snap.Restore()
+			return nil, err
+		}
 	}
 	b, berr := configx.Build(p)
 	if berr != nil {
@@ -171,6 +204,7 @@ func applyCustomGroups(p paths.Paths, raw []customgroups.Group) (any, error) {
 		"runtime_sha256": b.SHA256,
 		"revision":       revision,
 		"warnings":       b.Warnings,
+		"rules":          mergedRules,
 	}), nil
 }
 

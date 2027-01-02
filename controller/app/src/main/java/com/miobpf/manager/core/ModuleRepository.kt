@@ -559,6 +559,50 @@ class ModuleRepository(private val app: Context) {
         return parseCustomGroups(j) to j.optString("revision", "")
     }
 
+    /** Atomic groups+rules apply for the one-stop editor. */
+    suspend fun customGroupsApplyWithRules(
+        groups: List<CustomGroup>,
+        rules: List<CustomRule>,
+        replaceActions: List<String>,
+    ): Triple<List<CustomGroup>, List<CustomRule>, String> {
+        val arr = JSONArray()
+        for (g in groups) {
+            val members = JSONArray()
+            g.members.forEach { members.put(it) }
+            arr.put(
+                JSONObject()
+                    .put("id", g.id)
+                    .put("name", g.name)
+                    .put("enabled", g.enabled)
+                    .put("members", members)
+            )
+        }
+        val ruleArr = JSONArray()
+        for (r in rules) {
+            ruleArr.put(
+                JSONObject()
+                    .put("id", r.id)
+                    .put("enabled", r.enabled)
+                    .put("action", r.action)
+                    .put("type", r.type)
+                    .put("value", r.value)
+                    .put("note", r.note)
+            )
+        }
+        val replaceArr = JSONArray()
+        replaceActions.forEach { replaceArr.put(it) }
+        val payload = JSONObject().put("schema", 1).put("groups", arr)
+            .put("rules", ruleArr).put("replace_actions", replaceArr).toString()
+        val res = cli("groups", "apply", "--stdin", timeoutSec = 60, stdin = payload)
+        if (!res.ok) cliErr(res)
+        val j = res.json ?: run {
+            val (g, rev) = customGroupsList()
+            val (r, _) = customRulesList()
+            return Triple(g, r, rev)
+        }
+        return Triple(parseCustomGroups(j), parseCustomRules(j), j.optString("revision", ""))
+    }
+
     suspend fun customGroupsApply(groups: List<CustomGroup>): Pair<List<CustomGroup>, String> {
         val arr = JSONArray()
         for (g in groups) {
